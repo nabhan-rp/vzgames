@@ -39,6 +39,16 @@ export const ALLOWED_BUILTIN_KEYS = new Set<BuiltinGameKey>([
   'neon-orbit',
   'sudoku-klasik',
   'sandi-memori',
+  'ranjau-logika',
+  'reversi-duel',
+  'catur-mini',
+  'nonogram-piksel',
+  'hitung-cepat',
+  'solitaire-santai',
+  'kuis-nusantara',
+  'tts-mini',
+  'ular-neon',
+  'pemecah-bata',
 ]);
 
 export const ALLOWED_STATUSES = new Set<GamePublishStatus>(['published', 'draft', 'unlisted']);

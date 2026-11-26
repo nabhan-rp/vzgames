@@ -25,11 +25,35 @@ import {
 } from './authAccess';
 import {
   ALL_AGE_SEGMENTS,
+  ALLOWED_BUILTIN_KEYS,
   mergeCatalogWithSeeds,
   normalizeGameRecord,
   normalizeScoreEntry,
   toggleAudienceSelection,
 } from './gameRecordMapper';
+import {
+  CROSSWORD_PUZZLES,
+  NONOGRAM_PUZZLES,
+  applyMiniChessMove,
+  applyReversiMove,
+  canPlaceOnFoundation,
+  canPlaceOnTableau,
+  checkMinesweeperWin,
+  computeLineClues,
+  countReversiPieces,
+  createEmptyMinesweeperBoard,
+  createMiniChessBoard,
+  createReversiBoard,
+  createSolitaireDeck,
+  dealSolitaire,
+  getMiniChessLegalMoves,
+  getReversiValidMoves,
+  isNonogramSolved,
+  pickMiniChessBotMove,
+  pickReversiBotMove,
+  placeMinesSafely,
+  revealMinesweeperCell,
+} from './classicGameEngines';
 import { SEED_GAMES } from '../data/seedGames';
 
 test('routingEngine keeps mini-games on games.vz.gay and routes standalone games to *.game.vz.gay', () => {
@@ -347,3 +371,132 @@ test('normalizeScoreEntry maps snake_case D1 score rows and clamps out-of-range 
   assert.equal(entry.playerName, 'Nadia');
   assert.equal(entry.score, 420);
 });
+
+test('classicGameEngines: Minesweeper guarantees safe first click, flood-fill, and win detection', () => {
+  const empty = createEmptyMinesweeperBoard(8, 8);
+  const mined = placeMinesSafely(empty, 8, 3, 3, () => 0.42);
+  assert.equal(mined[3][3].isMine, false);
+  const totalMines = mined.flat().filter((c) => c.isMine).length;
+  assert.equal(totalMines, 8);
+
+  const reveal = revealMinesweeperCell(mined, 3, 3);
+  assert.equal(reveal.hitMine, false);
+  assert.ok(reveal.revealedCount >= 1);
+
+  // Reveal all non-mine cells -> win
+  const allSafeRevealed = mined.map((row) =>
+    row.map((cell) => ({ ...cell, revealed: !cell.isMine })),
+  );
+  assert.equal(checkMinesweeperWin(allSafeRevealed), true);
+});
+
+test('classicGameEngines: Reversi computes legal flips and selects valid tactical bot moves', () => {
+  const board = createReversiBoard();
+  assert.deepEqual(countReversiPieces(board), { black: 2, white: 2, empty: 60 });
+
+  const moves = getReversiValidMoves(board, 1);
+  assert.equal(moves.length, 4);
+
+  const afterHuman = applyReversiMove(board, moves[0].r, moves[0].c, 1);
+  assert.equal(countReversiPieces(afterHuman).black, 4);
+  assert.equal(countReversiPieces(afterHuman).white, 1);
+
+  const botMove = pickReversiBotMove(afterHuman, 2);
+  assert.ok(botMove);
+  const afterBot = applyReversiMove(afterHuman, botMove.r, botMove.c, 2);
+  assert.ok(countReversiPieces(afterBot).white >= 3);
+});
+
+test('classicGameEngines: Mini Chess enforces legal moves, pawn auto-promotion, and bot replies', () => {
+  const board = createMiniChessBoard();
+  const whiteMoves = getMiniChessLegalMoves(board, 'w');
+  assert.ok(whiteMoves.length > 0);
+
+  const botMove = pickMiniChessBotMove(board, 'b');
+  assert.ok(botMove);
+
+  // Test pawn promotion on row 0
+  const promoBoard = createMiniChessBoard().map((r) => r.map(() => null as ReturnType<typeof createMiniChessBoard>[number][number]));
+  promoBoard[1][0] = { side: 'w', type: 'P' };
+  promoBoard[5][3] = { side: 'w', type: 'K' };
+  promoBoard[0][4] = { side: 'b', type: 'K' };
+  const promoMoves = getMiniChessLegalMoves(promoBoard, 'w').filter((m) => m.fromR === 1 && m.fromC === 0);
+  assert.equal(promoMoves[0].promoteTo, 'Q');
+  const promoted = applyMiniChessMove(promoBoard, promoMoves[0]);
+  assert.equal(promoted[0][0]?.type, 'Q');
+});
+
+test('classicGameEngines: Nonogram computes clues accurately and verifies solved puzzles', () => {
+  assert.deepEqual(computeLineClues([1, 1, 0, 1, 0]), [2, 1]);
+  assert.deepEqual(computeLineClues([0, 0, 0, 0, 0]), [0]);
+  for (const puzzle of NONOGRAM_PUZZLES) {
+    assert.equal(isNonogramSolved(puzzle.solution, puzzle.solution), true);
+  }
+});
+
+test('classicGameEngines: Solitaire deals 52 unique cards and enforces Klondike rules', () => {
+  const deck = createSolitaireDeck();
+  assert.equal(deck.length, 52);
+  const dealt = dealSolitaire(deck);
+  const dealtCount =
+    dealt.stock.length +
+    dealt.waste.length +
+    dealt.tableau.reduce((sum, col) => sum + col.length, 0);
+  assert.equal(dealtCount, 52);
+  assert.equal(dealt.tableau.length, 7);
+  assert.equal(dealt.tableau[6].length, 7);
+  assert.equal(dealt.tableau[6][6].faceUp, true);
+
+  assert.equal(canPlaceOnFoundation({ id: 'h-1', suit: 'hearts', rank: 1, faceUp: true }, []), true);
+  assert.equal(canPlaceOnFoundation({ id: 'h-2', suit: 'hearts', rank: 2, faceUp: true }, []), false);
+  assert.equal(
+    canPlaceOnTableau(
+      { id: 'h-6', suit: 'hearts', rank: 6, faceUp: true },
+      [{ id: 's-7', suit: 'spades', rank: 7, faceUp: true }],
+    ),
+    true,
+  );
+  assert.equal(
+    canPlaceOnTableau(
+      { id: 'd-6', suit: 'diamonds', rank: 6, faceUp: true },
+      [{ id: 'h-7', suit: 'hearts', rank: 7, faceUp: true }],
+    ),
+    false,
+  );
+});
+
+test('classicGameEngines: All 3 Crossword editions match grid intersections 100%', () => {
+  assert.equal(CROSSWORD_PUZZLES.length, 3);
+  for (const puzzle of CROSSWORD_PUZZLES) {
+    assert.equal(puzzle.grid.length, 7);
+    for (const clue of puzzle.clues) {
+      for (let i = 0; i < clue.answer.length; i += 1) {
+        const r = clue.direction === 'across' ? clue.row : clue.row + i;
+        const c = clue.direction === 'across' ? clue.col + i : clue.col;
+        assert.equal(
+          puzzle.grid[r][c],
+          clue.answer[i],
+          `Mismatch in ${puzzle.id} clue ${clue.number} ${clue.direction} at (${r},${c})`,
+        );
+      }
+    }
+  }
+});
+
+test('catalog integrity: all 16 built-in mini-games are client-only mini routes retained below D1 community games', () => {
+  const builtins = SEED_GAMES.filter((g) => Boolean(g.builtinKey));
+  assert.equal(builtins.length, 16);
+  assert.equal(ALLOWED_BUILTIN_KEYS.size, 16);
+  for (const game of builtins) {
+    assert.equal(game.routingKind, 'mini');
+    assert.ok(ALLOWED_BUILTIN_KEYS.has(game.builtinKey!));
+  }
+
+  const merged = mergeCatalogWithSeeds(
+    [{ id: 'd1-new', slug: 'karya-komunitas', title: 'Karya Komunitas', routing_kind: 'mini' }],
+    SEED_GAMES,
+  );
+  assert.equal(merged[0].slug, 'karya-komunitas');
+  assert.equal(merged.filter((g) => Boolean(g.builtinKey)).length, 16);
+});
+

@@ -26,7 +26,17 @@ export type BuiltinGameKey =
   | 'taktik-2048'
   | 'neon-orbit'
   | 'sudoku-klasik'
-  | 'sandi-memori';
+  | 'sandi-memori'
+  | 'ranjau-logika'
+  | 'reversi-duel'
+  | 'catur-mini'
+  | 'nonogram-piksel'
+  | 'hitung-cepat'
+  | 'solitaire-santai'
+  | 'kuis-nusantara'
+  | 'tts-mini'
+  | 'ular-neon'
+  | 'pemecah-bata';
 
 export interface GameRecord {
   id: string;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ExternalLink, Globe, ShieldCheck, Trophy } from 'lucide-react';
 import type { GameRecord, Language } from '../../types/games';
 import {
@@ -11,6 +11,37 @@ import { OrbitReflexGame } from './OrbitReflexGame';
 import { SandiMemoriGame } from './SandiMemoriGame';
 import { SudokuKlasikGame } from './SudokuKlasikGame';
 import { Taktik2048Game } from './Taktik2048Game';
+
+const RanjauLogikaGame = lazy(() =>
+  import('./RanjauLogikaGame').then((m) => ({ default: m.RanjauLogikaGame })),
+);
+const ReversiDuelGame = lazy(() =>
+  import('./ReversiDuelGame').then((m) => ({ default: m.ReversiDuelGame })),
+);
+const CaturMiniGame = lazy(() =>
+  import('./CaturMiniGame').then((m) => ({ default: m.CaturMiniGame })),
+);
+const NonogramPikselGame = lazy(() =>
+  import('./NonogramPikselGame').then((m) => ({ default: m.NonogramPikselGame })),
+);
+const HitungCepatGame = lazy(() =>
+  import('./HitungCepatGame').then((m) => ({ default: m.HitungCepatGame })),
+);
+const SolitaireSantaiGame = lazy(() =>
+  import('./SolitaireSantaiGame').then((m) => ({ default: m.SolitaireSantaiGame })),
+);
+const KuisNusantaraGame = lazy(() =>
+  import('./KuisNusantaraGame').then((m) => ({ default: m.KuisNusantaraGame })),
+);
+const TtsMiniGame = lazy(() =>
+  import('./TtsMiniGame').then((m) => ({ default: m.TtsMiniGame })),
+);
+const UlarNeonGame = lazy(() =>
+  import('./UlarNeonGame').then((m) => ({ default: m.UlarNeonGame })),
+);
+const PemecahBataGame = lazy(() =>
+  import('./PemecahBataGame').then((m) => ({ default: m.PemecahBataGame })),
+);
 
 interface GameArenaViewProps {
   game: GameRecord;
@@ -131,24 +162,62 @@ export function GameArenaView({
 
       {/* Playable Game Viewport */}
       <div className="mt-6">
-        {game.builtinKey === 'kata-nusantara' && (
-          <KataNusantaraGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-        )}
-        {game.builtinKey === 'cari-kata' && (
-          <CariKataGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-        )}
-        {game.builtinKey === 'neon-orbit' && (
-          <OrbitReflexGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-        )}
-        {game.builtinKey === 'taktik-2048' && (
-          <Taktik2048Game lang={lang} onScoreSubmit={handleScoreSubmit} />
-        )}
-        {game.builtinKey === 'sudoku-klasik' && (
-          <SudokuKlasikGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-        )}
-        {game.builtinKey === 'sandi-memori' && (
-          <SandiMemoriGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-        )}
+        <Suspense
+          fallback={
+            <div className="max-w-xl mx-auto p-10 rounded-2xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] text-center text-sm text-slate-500 dark:text-slate-400">
+              {lang === 'id' ? 'Memuat arena permainan...' : 'Loading game arena...'}
+            </div>
+          }
+        >
+          {game.builtinKey === 'kata-nusantara' && (
+            <KataNusantaraGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'cari-kata' && (
+            <CariKataGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'neon-orbit' && (
+            <OrbitReflexGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'taktik-2048' && (
+            <Taktik2048Game lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'sudoku-klasik' && (
+            <SudokuKlasikGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'sandi-memori' && (
+            <SandiMemoriGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'ranjau-logika' && (
+            <RanjauLogikaGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'reversi-duel' && (
+            <ReversiDuelGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'catur-mini' && (
+            <CaturMiniGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'nonogram-piksel' && (
+            <NonogramPikselGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'hitung-cepat' && (
+            <HitungCepatGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'solitaire-santai' && (
+            <SolitaireSantaiGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'kuis-nusantara' && (
+            <KuisNusantaraGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'tts-mini' && (
+            <TtsMiniGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'ular-neon' && (
+            <UlarNeonGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'pemecah-bata' && (
+            <PemecahBataGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+        </Suspense>
 
         {/* User-Authored Sandboxed HTML5 Runtime (Mini or Standalone) */}
         {!game.builtinKey && sandboxDoc && (

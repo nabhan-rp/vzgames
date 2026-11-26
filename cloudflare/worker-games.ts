@@ -8,13 +8,14 @@
  */
 
 import {
+  ALLOWED_BUILTIN_KEYS,
   ALLOWED_CATEGORIES,
   ALLOWED_THEMES,
   normalizeAudiences,
   normalizeGameRecord,
   normalizeScoreEntry,
 } from '../src/utils/gameRecordMapper';
-import type { GameRecord } from '../src/types/games';
+import type { BuiltinGameKey, GameRecord } from '../src/types/games';
 import {
   MAX_GAME_BUNDLE_BYTES,
   buildSandboxedGameDocument,
@@ -244,12 +245,7 @@ export default {
       const base = `https://${env.APP_DOMAIN || 'games.vz.gay'}`;
       const urls = [
         `${base}/`,
-        `${base}/play/kata-nusantara`,
-        `${base}/play/cari-kata`,
-        `${base}/play/neon-orbit`,
-        `${base}/play/taktik-2048`,
-        `${base}/play/sudoku-klasik`,
-        `${base}/play/sandi-memori`,
+        ...Array.from(ALLOWED_BUILTIN_KEYS).map((slug) => `${base}/play/${slug}`),
       ];
       if (env.GAMES_DB) {
         try {
@@ -418,6 +414,10 @@ export default {
       const slugCheck = validateGameSlug(String(body.slug || title));
       if (!slugCheck.valid) {
         return json({ error: slugCheck.errorId || slugCheck.errorEn || 'Slug tidak valid.' }, 400);
+      }
+
+      if (ALLOWED_BUILTIN_KEYS.has(slugCheck.normalized as BuiltinGameKey)) {
+        return json({ error: `Slug "${slugCheck.normalized}" dicadangkan untuk mini-game bawaan VZ Games.` }, 409);
       }
 
       const existingSlug = await env.GAMES_DB.prepare('SELECT id FROM games WHERE slug = ? LIMIT 1')
@@ -603,6 +603,9 @@ export default {
         }
 
         if (slugCheck.normalized !== existingSlug) {
+          if (ALLOWED_BUILTIN_KEYS.has(slugCheck.normalized as BuiltinGameKey)) {
+            return json({ error: `Slug "${slugCheck.normalized}" dicadangkan untuk mini-game bawaan VZ Games.` }, 409);
+          }
           const conflict = await env.GAMES_DB.prepare(
             'SELECT id FROM games WHERE slug = ? AND id != ? LIMIT 1'
           )
