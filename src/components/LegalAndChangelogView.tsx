@@ -16,6 +16,7 @@ import {
   SUB_PROCESSORS,
 } from '../data/legalData';
 import type {
+  AbuseEmailDeliveryStatus,
   AbuseReportPayload,
   AbuseReportRecord,
   Language,
@@ -41,6 +42,7 @@ export function LegalCenterView({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [receipt, setReceipt] = useState<AbuseReportRecord | null>(null);
+  const [emailDelivery, setEmailDelivery] = useState<AbuseEmailDeliveryStatus | null>(null);
 
   const tabs: { id: LegalTab; label: string; icon: typeof FileText }[] = [
     { id: 'terms', label: t.footer.terms, icon: FileText },
@@ -69,6 +71,7 @@ export function LegalCenterView({
         throw new Error(data.error || 'Gagal mengirim laporan.');
       }
       setReceipt(data.report);
+      setEmailDelivery(data.emailDelivery || null);
       setDetails('');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal mengirim laporan.');
@@ -250,6 +253,15 @@ export function LegalCenterView({
               </div>
               <p className="text-xs text-emerald-700 dark:text-emerald-300/90">
                 Target: <span className="font-mono">{receipt.targetUrl}</span>
+              </p>
+              <p className="text-xs text-emerald-700/90 dark:text-emerald-300/80">
+                {emailDelivery?.reporterConfirmed
+                  ? lang === 'id'
+                    ? `Salinan konfirmasi tiket telah dikirim ke ${receipt.reporterEmail} dan diteruskan ke tim moderasi.`
+                    : `A ticket confirmation copy has been sent to ${receipt.reporterEmail} and routed to our moderation team.`
+                  : lang === 'id'
+                  ? 'Tiket tercatat aman di antrean moderasi D1. Simpan nomor tiket di atas untuk tindak lanjut.'
+                  : 'Your ticket is safely logged in our moderation queue. Keep the ticket ID above for follow-up.'}
               </p>
             </div>
           )}

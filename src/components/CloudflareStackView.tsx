@@ -6,6 +6,7 @@ import {
   Globe,
   HardDrive,
   KeyRound,
+  Mail,
   Server,
   ShieldCheck,
 } from 'lucide-react';
@@ -217,6 +218,39 @@ export function CloudflareStackView({
         </div>
       </section>
 
+      {/* Brevo Transactional Email (imy.li) Secret Setup */}
+      <section className="p-6 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] space-y-3">
+        <div className="flex items-center gap-2">
+          <Mail className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+          <h2 className="font-display font-bold text-base text-slate-900 dark:text-white">
+            {lang === 'id'
+              ? 'Notifikasi Email Brevo API v3 (Domain Pengirim imy.li)'
+              : 'Brevo Transactional Email API v3 (imy.li Sender)'}
+          </h2>
+        </div>
+        <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+          {lang === 'id'
+            ? 'Laporan dari formulir Lapor Abuse / DMCA otomatis disimpan ke D1 (abuse_reports) lalu dikirim via Brevo API ke tim moderasi dan email konfirmasi pelapor. Tambahkan secret BREVO_API_KEY melalui Cloudflare Dashboard (Workers & Pages → vzgames → Settings → Variables and Secrets → Add Secret) atau Wrangler CLI.'
+            : 'Abuse / DMCA submissions are logged in D1 (abuse_reports) and dispatched via Brevo API to moderation plus a reporter receipt. Add the BREVO_API_KEY secret in Cloudflare Dashboard (Workers & Pages → vzgames → Settings → Variables and Secrets) or via Wrangler CLI.'}
+        </p>
+        <dl className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs pt-1">
+          <div className="p-3 rounded-lg bg-[#FAFAFA] dark:bg-[#0B0D11] border border-slate-200/80 dark:border-[#1E232F]">
+            <dt className="text-slate-500 dark:text-slate-400">Worker Secret (Wajib)</dt>
+            <dd className="mt-1 font-mono text-slate-900 dark:text-slate-100">BREVO_API_KEY</dd>
+          </div>
+          <div className="p-3 rounded-lg bg-[#FAFAFA] dark:bg-[#0B0D11] border border-slate-200/80 dark:border-[#1E232F]">
+            <dt className="text-slate-500 dark:text-slate-400">BREVO_SENDER_EMAIL</dt>
+            <dd className="mt-1 font-mono text-slate-900 dark:text-slate-100">noreply@imy.li</dd>
+          </div>
+          <div className="p-3 rounded-lg bg-[#FAFAFA] dark:bg-[#0B0D11] border border-slate-200/80 dark:border-[#1E232F]">
+            <dt className="text-slate-500 dark:text-slate-400">BREVO_MODERATION_RECIPIENTS</dt>
+            <dd className="mt-1 font-mono text-slate-900 dark:text-slate-100 break-all">
+              abuse@imy.li,legal@vz.gay
+            </dd>
+          </div>
+        </dl>
+      </section>
+
       {/* CLI Deployment Commands */}
       <section className="p-6 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] space-y-3">
         <div className="flex items-center justify-between gap-2">
@@ -233,14 +267,17 @@ export function CloudflareStackView({
 
         <pre className="p-4 rounded-xl bg-[#0B0D11] text-slate-100 font-mono text-xs overflow-x-auto leading-relaxed">
 {`# 1. Buat resource Cloudflare (D1, R2, KV)
-npx wrangler d1 create vz-games-db
+npx wrangler d1 create vz_games_db
 npx wrangler r2 bucket create vz-games-bundles
 npx wrangler kv namespace create GAMES_KV
 
 # 2. Terapkan skema database D1
-npx wrangler d1 execute vz-games-db --remote --file=./cloudflare/schema.sql
+npx wrangler d1 execute vz_games_db --remote --file=./cloudflare/schema.sql
 
-# 3. Bangun aset statis Vite & deploy Worker
+# 3. Simpan API key Brevo sebagai Worker Secret (atau lewat Cloudflare Dashboard UI)
+npx wrangler secret put BREVO_API_KEY
+
+# 4. Bangun aset statis Vite & deploy Worker
 npm run build
 npx wrangler deploy`}
         </pre>

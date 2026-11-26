@@ -57,6 +57,15 @@ import {
 import { SEED_GAMES } from '../data/seedGames';
 import { buildSeoPayload } from './seoManager';
 import { LANDSCAPE_RECOMMENDED_KEYS } from '../components/games/MobileOrientationBanner';
+import {
+  BREVO_SMTP_ENDPOINT,
+  buildBrevoAbusePayloads,
+  escapeEmailHtml,
+  isValidTicketId,
+  parseRecipientList,
+  sanitizeSingleLine,
+  sendBrevoAbuseEmails,
+} from './brevoAbuseMailer';
 
 test('routingEngine keeps mini-games on games.vz.gay and routes standalone games to *.game.vz.gay', () => {
   const mini = resolveGameDestination({ slug: 'kata-nusantara', routingKind: 'mini' });
@@ -529,6 +538,106 @@ test('seoManager builds dynamic VideoGame JSON-LD and canonical URLs per route',
   for (const key of LANDSCAPE_RECOMMENDED_KEYS) {
     assert.ok(ALLOWED_BUILTIN_KEYS.has(key), `Unknown landscape key: ${key}`);
   }
+
+  const inboxSeo = buildSeoPayload({
+    activeView: 'abuse_inbox',
+    activeGame: null,
+    legalTab: 'terms',
+    lang: 'id',
+  });
+  assert.equal(inboxSeo.canonicalUrl, 'https://games.vz.gay/moderation');
+  assert.equal(inboxSeo.robots, 'noindex, nofollow');
+});
+
+test('brevoAbuseMailer escapes HTML, strips CRLF headers, validates ticket IDs, and dispatches moderation + reporter emails', async () => {
+  assert.equal(isValidTicketId('VZG-2026-A1B2C3'), true);
+  assert.equal(isValidTicketId('VZG-2026-123456; DROP TABLE abuse_reports'), false);
+  assert.equal(isValidTicketId('../etc/passwd'), false);
+
+  assert.equal(
+    escapeEmailHtml('<script>alert("xss")</script>'),
+    '&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;'
+  );
+  assert.equal(sanitizeSingleLine('Line 1\r\nBcc: evil@attacker.tld'), 'Line 1 Bcc: evil@attacker.tld');
+  assert.deepEqual(parseRecipientList('abuse@imy.li, legal@vz.gay, invalid-email'), [
+    'abuse@imy.li',
+    'legal@vz.gay',
+  ]);
+  assert.deepEqual(parseRecipientList(''), ['abuse@imy.li', 'legal@vz.gay']);
+
+  const sampleReport = {
+    ticketId: 'VZG-2026-AB12CD',
+    category: 'malicious_code' as const,
+    targetUrl: 'https://demo.game.vz.gay/',
+    reporterEmail: 'pelapor@contoh.id',
+    details: 'Terdapat <script>steal()</script> di halaman game.',
+    submittedAt: '2026-11-26T07:00:00.000Z',
+  };
+
+  const { moderationPayload, reporterPayload } = buildBrevoAbusePayloads(sampleReport, {});
+  assert.equal(moderationPayload.sender.email, 'noreply@imy.li');
+  assert.deepEqual(
+    moderationPayload.to.map((r) => r.email),
+    ['abuse@imy.li', 'legal@vz.gay']
+  );
+  assert.equal(moderationPayload.replyTo?.email, 'pelapor@contoh.id');
+  assert.ok(!moderationPayload.htmlContent.includes('<script>'));
+  assert.ok(moderationPayload.htmlContent.includes('&lt;script&gt;steal()&lt;/script&gt;'));
+
+  assert.equal(reporterPayload.sender.email, 'noreply@imy.li');
+  assert.deepEqual(
+    reporterPayload.to.map((r) => r.email),
+    ['pelapor@contoh.id']
+  );
+  assert.ok(reporterPayload.subject.includes('VZG-2026-AB12CD'));
+
+  // Without API key -> graceful fallback without throwing or making network calls
+  let calls = 0;
+  const unconfigured = await sendBrevoAbuseEmails(
+    sampleReport,
+    { apiKey: '' },
+    (async () => {
+      calls += 1;
+      return new Response('{}', { status: 201 });
+    }) as typeof fetch
+  );
+  assert.deepEqual(unconfigured, {
+    configured: false,
+    moderationNotified: false,
+    reporterConfirmed: false,
+  });
+  assert.equal(calls, 0);
+
+  // With API key -> sends both moderation and reporter emails to Brevo v3 endpoint with api-key header
+  const captured: { url: string; apiKey: string; to: string[] }[] = [];
+  const sent = await sendBrevoAbuseEmails(
+    sampleReport,
+    {
+      apiKey: 'test-brevo-key',
+      senderEmail: 'noreply@imy.li',
+      moderationRecipients: 'abuse@imy.li,legal@vz.gay',
+    },
+    (async (url: string | URL | Request, init?: RequestInit) => {
+      const headers = (init?.headers || {}) as Record<string, string>;
+      const parsed = JSON.parse(String(init?.body || '{}')) as { to: { email: string }[] };
+      captured.push({
+        url: String(url),
+        apiKey: headers['api-key'],
+        to: parsed.to.map((x) => x.email),
+      });
+      return new Response(JSON.stringify({ messageId: '<msg-1@imy.li>' }), { status: 201 });
+    }) as typeof fetch
+  );
+  assert.deepEqual(sent, {
+    configured: true,
+    moderationNotified: true,
+    reporterConfirmed: true,
+  });
+  assert.equal(captured.length, 2);
+  assert.equal(captured[0].url, BREVO_SMTP_ENDPOINT);
+  assert.equal(captured[0].apiKey, 'test-brevo-key');
+  assert.deepEqual(captured[0].to, ['abuse@imy.li', 'legal@vz.gay']);
+  assert.deepEqual(captured[1].to, ['pelapor@contoh.id']);
 });
 
 

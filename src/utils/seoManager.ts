@@ -56,6 +56,7 @@ export function buildSeoPayload(params: {
   title: string;
   description: string;
   canonicalUrl: string;
+  robots: string;
   jsonLd: Record<string, unknown> | null;
 } {
   const { activeView, activeGame, legalTab, lang } = params;
@@ -71,6 +72,7 @@ export function buildSeoPayload(params: {
       title,
       description,
       canonicalUrl,
+      robots: 'index, follow',
       jsonLd: {
         '@context': 'https://schema.org',
         '@type': 'VideoGame',
@@ -112,6 +114,7 @@ export function buildSeoPayload(params: {
           ? 'Buat, pratinjau, dan publikasikan mini-game di games.vz.gay atau game web mandiri ke subdomain *.game.vz.gay dengan Auth0 SSO.'
           : 'Build, preview, and publish HTML5 mini-games on games.vz.gay or standalone web games on *.game.vz.gay with Auth0 SSO.',
       canonicalUrl: `${BASE_ORIGIN}/studio`,
+      robots: 'index, follow',
       jsonLd: null,
     };
   }
@@ -127,6 +130,39 @@ export function buildSeoPayload(params: {
           ? 'Lihat peta rute mini-games di games.vz.gay serta daftar subdomain mandiri *.game.vz.gay.'
           : 'Explore in-portal mini-game routes on games.vz.gay and dedicated *.game.vz.gay standalone game subdomains.',
       canonicalUrl: `${BASE_ORIGIN}/routing`,
+      robots: 'index, follow',
+      jsonLd: null,
+    };
+  }
+
+  if (activeView === 'abuse_inbox') {
+    return {
+      title:
+        lang === 'id'
+          ? 'Kotak Masuk Laporan Abuse (Pemilik) · VZ Games'
+          : 'Abuse Reports Inbox (Owner) · VZ Games',
+      description:
+        lang === 'id'
+          ? 'Konsol moderasi khusus pemilik VZ Games.'
+          : 'Owner-only moderation console for VZ Games.',
+      canonicalUrl: `${BASE_ORIGIN}/moderation`,
+      robots: 'noindex, nofollow',
+      jsonLd: null,
+    };
+  }
+
+  if (activeView === 'cloudflare_stack') {
+    return {
+      title:
+        lang === 'id'
+          ? 'Cloudflare Stack (Pemilik) · VZ Games'
+          : 'Cloudflare Stack (Owner) · VZ Games',
+      description:
+        lang === 'id'
+          ? 'Dokumentasi infrastruktur khusus pemilik VZ Games.'
+          : 'Owner-only infrastructure console for VZ Games.',
+      canonicalUrl: `${BASE_ORIGIN}/cloudflare`,
+      robots: 'noindex, nofollow',
       jsonLd: null,
     };
   }
@@ -142,6 +178,7 @@ export function buildSeoPayload(params: {
           ? 'Ketentuan layanan, kebijakan privasi UU PDP, transparansi penyimpanan, dan pelaporan penyalahgunaan ekosistem VZ Games.'
           : 'Terms of service, privacy policy, storage transparency, and abuse reporting for VZ Games.',
       canonicalUrl: `${BASE_ORIGIN}/legal/${legalTab}`,
+      robots: 'index, follow',
       jsonLd: null,
     };
   }
@@ -157,6 +194,7 @@ export function buildSeoPayload(params: {
           ? 'Riwayat pembaruan fitur, penambahan mini-game bawaan, dan peningkatan keamanan VZ Games.'
           : 'Release history, new built-in mini-games, and security updates on VZ Games.',
       canonicalUrl: `${BASE_ORIGIN}/changelog`,
+      robots: 'index, follow',
       jsonLd: null,
     };
   }
@@ -165,6 +203,7 @@ export function buildSeoPayload(params: {
     title: DEFAULT_TITLE,
     description: DEFAULT_DESCRIPTION,
     canonicalUrl: `${BASE_ORIGIN}/`,
+    robots: 'index, follow',
     jsonLd: null,
   };
 }
@@ -179,6 +218,7 @@ export function applyDocumentSeo(params: {
   const seo = buildSeoPayload(params);
   document.title = seo.title;
   document.documentElement.lang = params.lang;
+  upsertMeta('name', 'robots', seo.robots);
   upsertMeta('name', 'description', seo.description);
   upsertMeta('property', 'og:title', seo.title);
   upsertMeta('property', 'og:description', seo.description);

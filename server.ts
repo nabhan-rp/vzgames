@@ -14,6 +14,12 @@ import {
   validateGameSlug,
 } from './src/utils/routingEngine';
 import { normalizeAudiences, normalizeGameRecord } from './src/utils/gameRecordMapper';
+import {
+  isValidTicketId,
+  parseRecipientList,
+  resolveSenderConfig,
+  sendBrevoAbuseEmails,
+} from './src/utils/brevoAbuseMailer';
 
 const PORT = Number(process.env.PORT) || 3000;
 const AUTH0_DOMAIN = process.env.AUTH0_DOMAIN || 'accounts.vz.gay';
@@ -185,7 +191,60 @@ async function startServer() {
       auth0Domain: AUTH0_DOMAIN,
       portalDomain: process.env.APP_DOMAIN || 'games.vz.gay',
       wildcardDomain: process.env.GAME_WILDCARD_DOMAIN || 'game.vz.gay',
+      brevoConfigured: Boolean((process.env.BREVO_API_KEY || '').trim()),
     });
+  });
+
+  app.get('/api/admin/abuse-reports', async (req, res) => {
+    const authHeader = req.headers.authorization || '';
+    if (!authHeader.toLowerCase().startsWith('bearer ')) {
+      res.status(401).json({ error: 'Autentikasi Auth0 SSO diperlukan.' });
+      return;
+    }
+    const actor = await verifyAuth0Only(req);
+    if (!actor || actor.emailVerified === false || actor.email !== ADMIN_OWNER_EMAIL) {
+      res.status(403).json({ error: 'Akses khusus pemilik ekosistem.' });
+      return;
+    }
+
+    const sender = resolveSenderConfig({
+      senderEmail: process.env.BREVO_SENDER_EMAIL,
+      senderName: process.env.BREVO_SENDER_NAME,
+    });
+    const moderationRecipients = parseRecipientList(process.env.BREVO_MODERATION_RECIPIENTS);
+
+    res.json({
+      reports: store.abuseReports,
+      total: store.abuseReports.length,
+      verifiedAdmin: actor.email,
+      brevoConfigured: Boolean((process.env.BREVO_API_KEY || '').trim()),
+      senderEmail: sender.email,
+      moderationRecipients,
+      source: 'local-store',
+    });
+  });
+
+  app.delete('/api/admin/abuse-reports/:ticketId', async (req, res) => {
+    const authHeader = req.headers.authorization || '';
+    if (!authHeader.toLowerCase().startsWith('bearer ')) {
+      res.status(401).json({ error: 'Autentikasi Auth0 SSO diperlukan.' });
+      return;
+    }
+    const actor = await verifyAuth0Only(req);
+    if (!actor || actor.emailVerified === false || actor.email !== ADMIN_OWNER_EMAIL) {
+      res.status(403).json({ error: 'Akses khusus pemilik ekosistem.' });
+      return;
+    }
+
+    const ticketId = String(req.params.ticketId || '').trim();
+    if (!isValidTicketId(ticketId)) {
+      res.status(400).json({ error: 'Format nomor tiket tidak valid.' });
+      return;
+    }
+
+    store.abuseReports = store.abuseReports.filter((item) => item.ticketId !== ticketId);
+    saveStore(store);
+    res.json({ ok: true, deletedTicketId: ticketId });
   });
 
   app.get('/robots.txt', (_req, res) => {
@@ -197,6 +256,7 @@ async function startServer() {
           'Allow: /',
           'Disallow: /api/',
           'Disallow: /cloudflare',
+          'Disallow: /moderation',
           'Sitemap: https://games.vz.gay/sitemap.xml',
         ].join('\n')
       );
@@ -556,9 +616,9 @@ async function startServer() {
   });
 
   // -------------------------------------------------------------------------
-  // Legal Abuse / DMCA Report API
+  // Legal Abuse / DMCA Report API (Store + Brevo transactional email via imy.li)
   // -------------------------------------------------------------------------
-  app.post('/api/legal/abuse-report', (req, res) => {
+  app.post('/api/legal/abuse-report', async (req, res) => {
     const body = req.body || {};
     const allowed = new Set([
       'gay_rights',
@@ -580,7 +640,11 @@ async function startServer() {
       res.status(400).json({ error: 'URL target harus berupa tautan https:// atau http:// yang valid.' });
       return;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reporterEmail)) {
+    if (
+      reporterEmail.length > 160 ||
+      /[\r\n]/.test(reporterEmail) ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reporterEmail)
+    ) {
       res.status(400).json({ error: 'Alamat email pelapor tidak valid.' });
       return;
     }
@@ -599,7 +663,16 @@ async function startServer() {
     };
     store.abuseReports.unshift(report);
     saveStore(store);
-    res.status(201).json({ ok: true, report });
+
+    const emailDelivery = await sendBrevoAbuseEmails(report, {
+      apiKey: process.env.BREVO_API_KEY,
+      senderEmail: process.env.BREVO_SENDER_EMAIL,
+      senderName: process.env.BREVO_SENDER_NAME,
+      moderationRecipients: process.env.BREVO_MODERATION_RECIPIENTS,
+      portalDomain: process.env.APP_DOMAIN || 'games.vz.gay',
+    });
+
+    res.status(201).json({ ok: true, report, emailDelivery });
   });
 
   // -------------------------------------------------------------------------

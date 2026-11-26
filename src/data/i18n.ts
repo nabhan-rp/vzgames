@@ -12,6 +12,7 @@ export const UI_COPY = {
       explore: 'Jelajah Game',
       studio: 'Studio Kreator',
       routing: 'Peta Subdomain',
+      abuseInbox: 'Laporan Abuse',
       cloudflare: 'Cloudflare Stack',
       legal: 'Legal & Kepatuhan',
       changelog: 'Changelog (Dev)',
@@ -110,6 +111,12 @@ export const UI_COPY = {
       subtitle:
         'Konfigurasi siap produksi untuk menjalankan dashboard games.vz.gay dan wildcard *.game.vz.gay dalam satu Cloudflare Worker.',
     },
+    abuseInbox: {
+      kicker: 'Moderasi & Kepatuhan Pemilik · D1 abuse_reports · Brevo (imy.li)',
+      title: 'Kotak Masuk Laporan Abuse & DMCA',
+      subtitle:
+        'Akses khusus pemilik untuk meninjau, menyaring, membalas, dan menghapus tiket pelaporan yang tersimpan di Cloudflare D1 serta memantau status notifikasi Brevo.',
+    },
     sso: {
       title: 'Autentikasi Auth0 SSO · accounts.vz.gay',
       subtitle: 'Satu akun Galbay untuk vz.gay, play.vz.gay, games.vz.gay, desk.vz.gay, dan layanan lainnya.',
@@ -147,6 +154,7 @@ export const UI_COPY = {
       explore: 'Explore Games',
       studio: 'Creator Studio',
       routing: 'Routing Map',
+      abuseInbox: 'Abuse Inbox',
       cloudflare: 'Cloudflare Stack',
       legal: 'Legal & Compliance',
       changelog: 'Changelog (Dev)',
@@ -244,6 +252,12 @@ export const UI_COPY = {
       title: 'Cloudflare Deployment & Auth0 SSO Architecture',
       subtitle:
         'Production-ready setup serving the games.vz.gay dashboard and *.game.vz.gay wildcard runtime from a single Cloudflare Worker.',
+    },
+    abuseInbox: {
+      kicker: 'Owner Moderation & Compliance · D1 abuse_reports · Brevo (imy.li)',
+      title: 'Abuse & DMCA Reports Inbox',
+      subtitle:
+        'Owner-only console to inspect, filter, reply to, and remove abuse tickets stored in Cloudflare D1 while checking Brevo email delivery readiness.',
     },
     sso: {
       title: 'Auth0 SSO Authentication · accounts.vz.gay',

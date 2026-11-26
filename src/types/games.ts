@@ -106,6 +106,7 @@ export type ActiveView =
   | 'standalone_host'
   | 'studio'
   | 'routing_matrix'
+  | 'abuse_inbox'
   | 'cloudflare_stack'
   | 'legal'
   | 'changelog';
@@ -129,4 +130,10 @@ export interface AbuseReportPayload {
 export interface AbuseReportRecord extends AbuseReportPayload {
   ticketId: string;
   submittedAt: string;
+}
+
+export interface AbuseEmailDeliveryStatus {
+  configured: boolean;
+  moderationNotified: boolean;
+  reporterConfirmed: boolean;
 }

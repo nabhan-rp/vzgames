@@ -29,6 +29,10 @@ PLAY_HUB_URL = "https://play.vz.gay"
 PORTAL_URL = "https://vz.gay"
 AUTH0_DOMAIN = "accounts.vz.gay"
 SPONSOR_DOMAIN = "jajanserver.com"
+# Brevo Transactional Email (sender domain: imy.li; set BREVO_API_KEY via Cloudflare Secret / `wrangler secret put BREVO_API_KEY`)
+BREVO_SENDER_EMAIL = "noreply@imy.li"
+BREVO_SENDER_NAME = "VZ Games Moderation"
+BREVO_MODERATION_RECIPIENTS = "abuse@imy.li,legal@vz.gay"
 
 # 1. Cloudflare D1 Database for Game Catalog, Scores & Abuse Tickets:
 #    npx wrangler d1 create vz_games_db

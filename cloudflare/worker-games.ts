@@ -15,7 +15,13 @@ import {
   normalizeGameRecord,
   normalizeScoreEntry,
 } from '../src/utils/gameRecordMapper';
-import type { BuiltinGameKey, GameRecord } from '../src/types/games';
+import type { AbuseReportPayload, AbuseReportRecord, BuiltinGameKey, GameRecord } from '../src/types/games';
+import {
+  isValidTicketId,
+  parseRecipientList,
+  resolveSenderConfig,
+  sendBrevoAbuseEmails,
+} from '../src/utils/brevoAbuseMailer';
 import {
   MAX_GAME_BUNDLE_BYTES,
   buildSandboxedGameDocument,
@@ -65,6 +71,10 @@ export interface WorkerEnv {
   GAME_WILDCARD_DOMAIN?: string;
   AUTH0_DOMAIN?: string;
   ADMIN_OWNER_EMAIL?: string;
+  BREVO_API_KEY?: string;
+  BREVO_SENDER_EMAIL?: string;
+  BREVO_SENDER_NAME?: string;
+  BREVO_MODERATION_RECIPIENTS?: string;
 }
 
 interface VerifiedAuthUser {
@@ -215,6 +225,7 @@ export default {
         'Allow: /',
         'Disallow: /api/',
         'Disallow: /cloudflare',
+        'Disallow: /moderation',
         `Sitemap: https://${env.APP_DOMAIN || 'games.vz.gay'}/sitemap.xml`,
       ].join('\n');
       return new Response(body, {
@@ -238,7 +249,111 @@ export default {
         auth0Domain,
         portalDomain: env.APP_DOMAIN || 'games.vz.gay',
         wildcardDomain: env.GAME_WILDCARD_DOMAIN || 'game.vz.gay',
+        brevoConfigured: Boolean((env.BREVO_API_KEY || '').trim()),
       });
+    }
+
+    // 1c. Strict Admin-Only Abuse Reports Inbox (GET list & DELETE ticket from D1)
+    if (url.pathname === '/api/admin/abuse-reports' && request.method === 'GET') {
+      const authHeader = request.headers.get('authorization') || '';
+      if (!authHeader.toLowerCase().startsWith('bearer ')) {
+        return json({ error: 'Unauthorized' }, 401);
+      }
+      const verified = await verifyAuth0Bearer(request, auth0Domain);
+      if (!isAdminUser(verified, env)) {
+        return json({ error: 'Forbidden' }, 403);
+      }
+
+      const sender = resolveSenderConfig({
+        senderEmail: env.BREVO_SENDER_EMAIL,
+        senderName: env.BREVO_SENDER_NAME,
+      });
+      const moderationRecipients = parseRecipientList(env.BREVO_MODERATION_RECIPIENTS);
+      const brevoConfigured = Boolean((env.BREVO_API_KEY || '').trim());
+
+      if (!env.GAMES_DB) {
+        return json({
+          reports: [],
+          total: 0,
+          verifiedAdmin: verified!.email,
+          brevoConfigured,
+          senderEmail: sender.email,
+          moderationRecipients,
+          source: 'no-d1',
+        });
+      }
+
+      try {
+        const rows = await env.GAMES_DB.prepare(
+          'SELECT ticket_id, category, target_url, reporter_email, details, submitted_at FROM abuse_reports ORDER BY submitted_at DESC LIMIT 200'
+        ).all<Record<string, unknown>>();
+
+        const allowedCategories = new Set<AbuseReportPayload['category']>([
+          'gay_rights',
+          'li_phishing_spam',
+          'dmca_copyright',
+          'pdp_privacy',
+          'malicious_code',
+        ]);
+
+        const reports: AbuseReportRecord[] = rows.results
+          .map((row) => {
+            const ticketId = String(row.ticket_id || '').trim();
+            const rawCat = String(row.category || '') as AbuseReportPayload['category'];
+            if (!ticketId) return null;
+            return {
+              ticketId,
+              category: allowedCategories.has(rawCat) ? rawCat : 'gay_rights',
+              targetUrl: sanitizeSafeUrl(String(row.target_url || '')) || String(row.target_url || ''),
+              reporterEmail: String(row.reporter_email || ''),
+              details: String(row.details || ''),
+              submittedAt: String(row.submitted_at || ''),
+            };
+          })
+          .filter((item): item is AbuseReportRecord => item !== null);
+
+        return json({
+          reports,
+          total: reports.length,
+          verifiedAdmin: verified!.email,
+          brevoConfigured,
+          senderEmail: sender.email,
+          moderationRecipients,
+          source: 'd1',
+        });
+      } catch {
+        return json({ error: 'Gagal membaca tabel abuse_reports dari D1.' }, 500);
+      }
+    }
+
+    if (url.pathname.startsWith('/api/admin/abuse-reports/') && request.method === 'DELETE') {
+      const authHeader = request.headers.get('authorization') || '';
+      if (!authHeader.toLowerCase().startsWith('bearer ')) {
+        return json({ error: 'Unauthorized' }, 401);
+      }
+      const verified = await verifyAuth0Bearer(request, auth0Domain);
+      if (!isAdminUser(verified, env)) {
+        return json({ error: 'Forbidden' }, 403);
+      }
+
+      const ticketId = decodeURIComponent(
+        url.pathname.slice('/api/admin/abuse-reports/'.length)
+      ).trim();
+      if (!isValidTicketId(ticketId)) {
+        return json({ error: 'Format nomor tiket tidak valid.' }, 400);
+      }
+      if (!env.GAMES_DB) {
+        return json({ error: 'D1 binding GAMES_DB tidak tersedia.' }, 503);
+      }
+
+      try {
+        await env.GAMES_DB.prepare('DELETE FROM abuse_reports WHERE ticket_id = ?')
+          .bind(ticketId)
+          .run();
+        return json({ ok: true, deletedTicketId: ticketId });
+      } catch {
+        return json({ error: 'Gagal menghapus tiket laporan dari D1.' }, 500);
+      }
     }
 
     if (url.pathname === '/sitemap.xml') {
@@ -845,29 +960,61 @@ export default {
       return json({ ok: true, entry, score: entry }, 201);
     }
 
-    // 5. Legal Abuse / DMCA Report API
+    // 5. Legal Abuse / DMCA Report API (D1 persistence + Brevo email via imy.li)
     if (url.pathname === '/api/legal/abuse-report' && request.method === 'POST') {
       const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-      const allowed = new Set(['gay_rights', 'li_phishing_spam', 'dmca_copyright', 'pdp_privacy', 'malicious_code']);
-      const category = String(body.category || '');
+      const allowed = new Set<AbuseReportPayload['category']>([
+        'gay_rights',
+        'li_phishing_spam',
+        'dmca_copyright',
+        'pdp_privacy',
+        'malicious_code',
+      ]);
+      const category = String(body.category || '') as AbuseReportPayload['category'];
       const targetUrl = sanitizeSafeUrl(String(body.targetUrl || ''));
       const reporterEmail = String(body.reporterEmail || '').trim();
       const details = String(body.details || '').trim();
 
-      if (!allowed.has(category) || !targetUrl || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reporterEmail) || details.length < 10) {
+      if (
+        !allowed.has(category) ||
+        !targetUrl ||
+        reporterEmail.length > 160 ||
+        /[\r\n]/.test(reporterEmail) ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reporterEmail) ||
+        details.length < 10
+      ) {
         return json({ error: 'Invalid abuse report payload.' }, 400);
       }
 
       const ticketId = `VZG-${new Date().getUTCFullYear()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
       const submittedAt = new Date().toISOString();
+      const safeDetails = details.slice(0, 2000);
+      const report: AbuseReportRecord = {
+        ticketId,
+        category,
+        targetUrl,
+        reporterEmail,
+        details: safeDetails,
+        submittedAt,
+      };
+
       if (env.GAMES_DB) {
         await env.GAMES_DB.prepare(
           'INSERT INTO abuse_reports (ticket_id, category, target_url, reporter_email, details, submitted_at) VALUES (?, ?, ?, ?, ?, ?)'
         )
-          .bind(ticketId, category, targetUrl, reporterEmail, details.slice(0, 2000), submittedAt)
+          .bind(ticketId, category, targetUrl, reporterEmail, safeDetails, submittedAt)
           .run();
       }
-      return json({ ok: true, report: { ticketId, category, targetUrl, reporterEmail, details, submittedAt } }, 201);
+
+      const emailDelivery = await sendBrevoAbuseEmails(report, {
+        apiKey: env.BREVO_API_KEY,
+        senderEmail: env.BREVO_SENDER_EMAIL,
+        senderName: env.BREVO_SENDER_NAME,
+        moderationRecipients: env.BREVO_MODERATION_RECIPIENTS,
+        portalDomain: env.APP_DOMAIN || 'games.vz.gay',
+      });
+
+      return json({ ok: true, report, emailDelivery }, 201);
     }
 
     // Reject unknown /api/* routes cleanly with JSON 404 instead of SPA index.html

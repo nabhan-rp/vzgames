@@ -13,6 +13,11 @@ const CloudflareStackView = lazy(() =>
     default: m.CloudflareStackView,
   }))
 );
+const AbuseInboxView = lazy(() =>
+  import('./components/AbuseInboxView').then((m) => ({
+    default: m.AbuseInboxView,
+  }))
+);
 import { SEED_GAMES, SEED_SCORES, getDailyChallengeForToday } from './data/seedGames';
 import { useAuthSession } from './hooks/useAuthSession';
 import { useLanguage } from './hooks/useLanguage';
@@ -70,6 +75,9 @@ function parseRouteFromLocation(): {
   }
   if (pathname === '/routing') {
     return { view: 'routing_matrix', slug: null, legalTab: 'terms', simulatedHost: PORTAL_HOST };
+  }
+  if (pathname === '/moderation') {
+    return { view: 'abuse_inbox', slug: null, legalTab: 'terms', simulatedHost: PORTAL_HOST };
   }
   if (pathname === '/cloudflare') {
     return { view: 'cloudflare_stack', slug: null, legalTab: 'terms', simulatedHost: PORTAL_HOST };
@@ -182,10 +190,13 @@ export default function App() {
     }
   }, []);
 
-  // Guard: silently redirect non-admin direct /cloudflare access back to / (vzmail pattern)
+  // Guard: silently redirect non-admin direct /cloudflare or /moderation access back to / (vzmail pattern)
   useEffect(() => {
     if (auth.isAuthLoading) return;
-    if (activeView === 'cloudflare_stack' && !auth.isAdminOwner) {
+    if (
+      (activeView === 'cloudflare_stack' || activeView === 'abuse_inbox') &&
+      !auth.isAdminOwner
+    ) {
       setActiveView('hub');
       setActiveSlug(null);
       setSimulatedHost(PORTAL_HOST);
@@ -200,7 +211,9 @@ export default function App() {
   const navigateView = useCallback(
     (view: ActiveView) => {
       const targetView: ActiveView =
-        view === 'cloudflare_stack' && !auth.isAdminOwner ? 'hub' : view;
+        (view === 'cloudflare_stack' || view === 'abuse_inbox') && !auth.isAdminOwner
+          ? 'hub'
+          : view;
       setActiveView(targetView);
       setActiveSlug(null);
       setSimulatedHost(PORTAL_HOST);
@@ -210,6 +223,7 @@ export default function App() {
         standalone_host: '/',
         studio: '/studio',
         routing_matrix: '/routing',
+        abuse_inbox: '/moderation',
         cloudflare_stack: '/cloudflare',
         legal: `/legal/${legalTab}`,
         changelog: '/changelog',
@@ -526,6 +540,22 @@ export default function App() {
             onPlayMiniGame={handlePlayMiniGame}
             onOpenStandalonePreview={handleOpenStandalonePreview}
           />
+        )}
+
+        {activeView === 'abuse_inbox' && auth.isAdminOwner && (
+          <Suspense
+            fallback={
+              <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-16 text-sm text-slate-500 dark:text-slate-400">
+                {lang === 'id' ? 'Memuat kotak masuk laporan abuse...' : 'Loading abuse reports inbox...'}
+              </div>
+            }
+          >
+            <AbuseInboxView
+              lang={lang}
+              adminEmail={auth.user.email}
+              getAccessToken={auth.getAccessToken}
+            />
+          </Suspense>
         )}
 
         {activeView === 'cloudflare_stack' && auth.isAdminOwner && (

@@ -27,7 +27,12 @@ export function TopBar({
     { id: 'hub', label: t.nav.explore },
     { id: 'studio', label: t.nav.studio },
     { id: 'routing_matrix', label: t.nav.routing },
-    ...(isAdminOwner ? [{ id: 'cloudflare_stack' as ActiveView, label: t.nav.cloudflare }] : []),
+    ...(isAdminOwner
+      ? [
+          { id: 'abuse_inbox' as ActiveView, label: t.nav.abuseInbox },
+          { id: 'cloudflare_stack' as ActiveView, label: t.nav.cloudflare },
+        ]
+      : []),
   ];
 
   const isNavActive = (id: ActiveView) => {
