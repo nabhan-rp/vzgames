@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ExternalLink, Globe, ShieldCheck, Trophy } from 'lucide-react';
 import type { GameRecord, Language } from '../../types/games';
 import {
@@ -28,20 +28,25 @@ export function GameArenaView({
   onRecordScore,
 }: GameArenaViewProps) {
   const [lastScoreBanner, setLastScoreBanner] = useState<string | null>(null);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const destination = resolveGameDestination(game);
 
-  const handleScoreSubmit = (score: number, metricLabel: string) => {
-    setLastScoreBanner(
-      lang === 'id'
-        ? `Skor tersimpan: ${score} (${metricLabel})`
-        : `Score saved: ${score} (${metricLabel})`
-    );
-    onRecordScore(game.slug, score, metricLabel);
-  };
+  const handleScoreSubmit = useCallback(
+    (score: number, metricLabel: string) => {
+      setLastScoreBanner(
+        lang === 'id'
+          ? `Skor tersimpan: ${score} (${metricLabel})`
+          : `Score saved: ${score} (${metricLabel})`
+      );
+      onRecordScore(game.slug, score, metricLabel);
+    },
+    [game.slug, lang, onRecordScore]
+  );
 
-  // Listen to postMessage score bridge from sandboxed user-authored games
+  // Listen to postMessage score bridge strictly from the active sandboxed game iframe
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
+      if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
       const payload = event.data as { type?: string; score?: unknown; label?: unknown } | null;
       if (!payload || payload.type !== 'vz_game_score') return;
       const numeric = Math.max(0, Math.min(10000000, Math.round(Number(payload.score) || 0)));
@@ -50,7 +55,7 @@ export function GameArenaView({
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  });
+  }, [handleScoreSubmit]);
 
   const sandboxDoc = useMemo(() => {
     if (game.builtinKey) return null;
@@ -149,6 +154,7 @@ export function GameArenaView({
         {!game.builtinKey && sandboxDoc && (
           <div className="rounded-2xl overflow-hidden border border-slate-200 dark:border-[#232732] bg-[#0B0D11]">
             <iframe
+              ref={iframeRef}
               title={`${game.title} sandbox`}
               srcDoc={sandboxDoc}
               sandbox="allow-scripts"

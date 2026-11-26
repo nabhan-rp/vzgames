@@ -1,0 +1,269 @@
+import type {
+  AudienceSegment,
+  BuiltinGameKey,
+  GameCategory,
+  GamePublishStatus,
+  GameRecord,
+  GameRoutingKind,
+  ScoreEntry,
+} from '../types/games';
+import { normalizeSlug, sanitizeSafeUrl } from './routingEngine';
+
+export const ALL_AGE_SEGMENTS: AudienceSegment[] = ['all_ages', 'teens', 'adults', 'seniors'];
+export const INDIVIDUAL_AGE_SEGMENTS: AudienceSegment[] = ['teens', 'adults', 'seniors'];
+
+export const ALLOWED_CATEGORIES = new Set<GameCategory>([
+  'word_language',
+  'logic_puzzle',
+  'arcade_reflex',
+  'strategy_board',
+  'memory_focus',
+  'narrative_interactive',
+]);
+
+export const ALLOWED_THEMES = new Set<GameRecord['coverTheme']>([
+  'cobalt',
+  'emerald',
+  'amber',
+  'slate',
+  'rose',
+  'teal',
+]);
+
+export const ALLOWED_AUDIENCES = new Set<AudienceSegment>(ALL_AGE_SEGMENTS);
+
+export const ALLOWED_BUILTIN_KEYS = new Set<BuiltinGameKey>([
+  'kata-nusantara',
+  'cari-kata',
+  'taktik-2048',
+  'neon-orbit',
+  'sudoku-klasik',
+  'sandi-memori',
+]);
+
+export const ALLOWED_STATUSES = new Set<GamePublishStatus>(['published', 'draft', 'unlisted']);
+
+/**
+ * Safely parses audience segments from either a JS array or a JSON-encoded D1 column.
+ * Guarantees at least one valid audience segment so UI renderers never crash on `.map()`.
+ */
+export function normalizeAudiences(input: unknown): AudienceSegment[] {
+  let rawList: unknown[] = [];
+  if (Array.isArray(input)) {
+    rawList = input;
+  } else if (typeof input === 'string' && input.trim()) {
+    try {
+      const parsed = JSON.parse(input);
+      if (Array.isArray(parsed)) {
+        rawList = parsed;
+      }
+    } catch {
+      rawList = input
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+  }
+
+  const deduped: AudienceSegment[] = [];
+  for (const item of rawList) {
+    if (typeof item === 'string' && ALLOWED_AUDIENCES.has(item as AudienceSegment)) {
+      const seg = item as AudienceSegment;
+      if (!deduped.includes(seg)) {
+        deduped.push(seg);
+      }
+    }
+  }
+
+  if (deduped.includes('all_ages')) {
+    return [...ALL_AGE_SEGMENTS];
+  }
+  return deduped.length > 0 ? deduped : [...ALL_AGE_SEGMENTS];
+}
+
+/**
+ * UI rule for Creator Studio audience selector:
+ * - Selecting 'all_ages' automatically selects all segments and locks individual age buttons.
+ * - While 'all_ages' is active, individual age buttons ('teens', 'adults', 'seniors') cannot be unselected.
+ * - Clicking 'all_ages' again unlocks individual age buttons (leaving teens/adults/seniors selected and toggleable).
+ */
+export function toggleAudienceSelection(
+  current: AudienceSegment[],
+  clicked: AudienceSegment
+): AudienceSegment[] {
+  const isAllAgesActive = current.includes('all_ages');
+
+  if (clicked === 'all_ages') {
+    if (isAllAgesActive) {
+      return [...INDIVIDUAL_AGE_SEGMENTS];
+    }
+    return [...ALL_AGE_SEGMENTS];
+  }
+
+  // Individual age segments are locked while 'all_ages' is enabled
+  if (isAllAgesActive) {
+    return [...ALL_AGE_SEGMENTS];
+  }
+
+  if (current.includes(clicked)) {
+    return current.length > 1 ? current.filter((x) => x !== clicked) : current;
+  }
+  return [...current, clicked];
+}
+
+function asString(val: unknown, fallback = ''): string {
+  return typeof val === 'string' ? val : val == null ? fallback : String(val);
+}
+
+function asOptionalString(val: unknown): string | undefined {
+  if (typeof val !== 'string') return undefined;
+  const trimmed = val.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+/**
+ * Maps either a snake_case Cloudflare D1 SQLite row or a camelCase API object into a strict,
+ * defensive GameRecord. Strips private creator email by default so public APIs never leak PII.
+ */
+export function normalizeGameRecord(
+  raw: unknown,
+  options: { includePrivateEmail?: boolean } = {}
+): GameRecord | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const row = raw as Record<string, unknown>;
+
+  const rawSlug = asString(row.slug).trim();
+  const slug = normalizeSlug(rawSlug);
+  const title = asString(row.title).trim();
+  if (!slug || !title) return null;
+
+  const id = asString(row.id).trim() || `game-${slug}`;
+
+  const rawRouting = asString(row.routingKind ?? row.routing_kind).trim().toLowerCase();
+  const routingKind: GameRoutingKind = rawRouting === 'standalone' ? 'standalone' : 'mini';
+
+  const rawCategory = asString(row.category).trim() as GameCategory;
+  const category: GameCategory = ALLOWED_CATEGORIES.has(rawCategory)
+    ? rawCategory
+    : 'arcade_reflex';
+
+  const rawTheme = asString(row.coverTheme ?? row.cover_theme).trim() as GameRecord['coverTheme'];
+  const coverTheme: GameRecord['coverTheme'] = ALLOWED_THEMES.has(rawTheme) ? rawTheme : 'cobalt';
+
+  const rawStatus = asString(row.status).trim() as GamePublishStatus;
+  const status: GamePublishStatus = ALLOWED_STATUSES.has(rawStatus) ? rawStatus : 'published';
+
+  const rawBuiltin = asOptionalString(row.builtinKey ?? row.builtin_key);
+  const builtinKey =
+    rawBuiltin && ALLOWED_BUILTIN_KEYS.has(rawBuiltin as BuiltinGameKey)
+      ? (rawBuiltin as BuiltinGameKey)
+      : undefined;
+
+  const rawExternalUrl = asOptionalString(row.externalSubdomainUrl ?? row.external_subdomain_url);
+  const externalSubdomainUrl =
+    routingKind === 'standalone' && rawExternalUrl
+      ? sanitizeSafeUrl(rawExternalUrl) || undefined
+      : undefined;
+
+  const playsRaw = Number(row.playsCount ?? row.plays_count ?? 0);
+  const playsCount = Number.isFinite(playsRaw) && playsRaw >= 0 ? Math.floor(playsRaw) : 0;
+
+  const avgRaw = Number(row.avgMinutes ?? row.avg_minutes ?? 5);
+  const avgMinutes =
+    Number.isFinite(avgRaw) && avgRaw >= 1 ? Math.min(120, Math.round(avgRaw)) : 5;
+
+  const seniorVal = row.seniorFriendly ?? row.senior_friendly;
+  const seniorFriendly = seniorVal === true || seniorVal === 1 || seniorVal === '1';
+
+  const featuredVal = row.featured;
+  const featured = featuredVal === true || featuredVal === 1 || featuredVal === '1';
+
+  const nowIso = new Date().toISOString();
+
+  return {
+    id,
+    slug,
+    title: title.slice(0, 80),
+    subtitle: asString(row.subtitle).trim().slice(0, 140),
+    description: asString(row.description).trim().slice(0, 1000),
+    routingKind,
+    category,
+    audiences: normalizeAudiences(row.audiences ?? row.audiences_json),
+    seniorFriendly,
+    status,
+    builtinKey,
+    externalSubdomainUrl,
+    altDomain: asOptionalString(row.altDomain ?? row.alt_domain),
+    sourceHtml:
+      typeof (row.sourceHtml ?? row.source_html) === 'string'
+        ? String(row.sourceHtml ?? row.source_html)
+        : undefined,
+    sourceCss:
+      typeof (row.sourceCss ?? row.source_css) === 'string'
+        ? String(row.sourceCss ?? row.source_css)
+        : undefined,
+    sourceJs:
+      typeof (row.sourceJs ?? row.source_js) === 'string'
+        ? String(row.sourceJs ?? row.source_js)
+        : undefined,
+    coverTheme,
+    iconName: asString(row.iconName ?? row.icon_name, 'gamepad-2').trim().slice(0, 32) || 'gamepad-2',
+    version: asString(row.version, '1.0.0').trim().slice(0, 20) || '1.0.0',
+    authorId: asString(row.authorId ?? row.author_id).trim(),
+    authorName: asString(row.authorName ?? row.author_name, 'VZ Creator').trim() || 'VZ Creator',
+    authorEmail: options.includePrivateEmail
+      ? asString(row.authorEmail ?? row.author_email).trim().toLowerCase()
+      : '',
+    playsCount,
+    avgMinutes,
+    featured,
+    createdAt: asString(row.createdAt ?? row.created_at, nowIso) || nowIso,
+    updatedAt: asString(row.updatedAt ?? row.updated_at, nowIso) || nowIso,
+  };
+}
+
+/**
+ * Normalizes a ScoreEntry from either D1 snake_case or camelCase JSON.
+ */
+export function normalizeScoreEntry(raw: unknown): ScoreEntry | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const row = raw as Record<string, unknown>;
+  const gameSlug = normalizeSlug(asString(row.gameSlug ?? row.game_slug));
+  if (!gameSlug) return null;
+
+  const rawScore = Number(row.score ?? 0);
+  const score =
+    Number.isFinite(rawScore) && rawScore >= 0 ? Math.min(10_000_000, Math.round(rawScore)) : 0;
+
+  return {
+    id: asString(row.id).trim() || `sc-${gameSlug}-${score}`,
+    gameSlug,
+    playerName: asString(row.playerName ?? row.player_name, 'Pemain Tamu').trim().slice(0, 48) || 'Pemain Tamu',
+    score,
+    metricLabel: asString(row.metricLabel ?? row.metric_label, 'Poin').trim().slice(0, 32) || 'Poin',
+    createdAt: asString(row.createdAt ?? row.created_at, new Date().toISOString()),
+  };
+}
+
+/**
+ * Merges remote persisted games (D1 / Express) with portal built-in seed games,
+ * preventing 1 community game in D1 from hiding the 6 built-in portal mini-games.
+ */
+export function mergeCatalogWithSeeds(
+  remoteRaw: unknown[],
+  seedGames: GameRecord[]
+): GameRecord[] {
+  const seenSlugs = new Set<string>();
+  const normalizedRemote: GameRecord[] = [];
+
+  for (const item of remoteRaw) {
+    const rec = normalizeGameRecord(item);
+    if (rec && !seenSlugs.has(rec.slug)) {
+      seenSlugs.add(rec.slug);
+      normalizedRemote.push(rec);
+    }
+  }
+
+  const remainingSeeds = seedGames.filter((seed) => !seenSlugs.has(seed.slug));
+  return [...normalizedRemote, ...remainingSeeds];
+}

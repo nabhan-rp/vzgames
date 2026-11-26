@@ -8,6 +8,14 @@
  */
 
 import {
+  ALLOWED_CATEGORIES,
+  ALLOWED_THEMES,
+  normalizeAudiences,
+  normalizeGameRecord,
+  normalizeScoreEntry,
+} from '../src/utils/gameRecordMapper';
+import type { GameRecord } from '../src/types/games';
+import {
   MAX_GAME_BUNDLE_BYTES,
   buildSandboxedGameDocument,
   normalizeSlug,
@@ -65,14 +73,68 @@ interface VerifiedAuthUser {
   emailVerified?: boolean;
 }
 
-function json(data: unknown, status = 200): Response {
+const PUBLIC_CORS_ORIGINS = new Set([
+  'https://games.vz.gay',
+  'https://play.vz.gay',
+]);
+
+const TEXT_ENCODER = new TextEncoder();
+
+function buildPublicCorsHeaders(request: Request): Record<string, string> {
+  const origin = request.headers.get('origin') || '';
+  if (PUBLIC_CORS_ORIGINS.has(origin)) {
+    return {
+      'Access-Control-Allow-Origin': origin,
+      'Access-Control-Allow-Methods': 'GET, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type',
+      Vary: 'Origin',
+    };
+  }
+  return {};
+}
+
+function json(data: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
+      ...extraHeaders,
     },
   });
+}
+
+function utf8ByteLength(input: string): number {
+  return TEXT_ENCODER.encode(input).byteLength;
+}
+
+function getAdminOwnerEmail(env: WorkerEnv): string {
+  return (env.ADMIN_OWNER_EMAIL || 'nabhanraflipratama.id@gmail.com').trim().toLowerCase();
+}
+
+function isAdminUser(user: VerifiedAuthUser | null, env: WorkerEnv): boolean {
+  if (!user) return false;
+  return user.emailVerified !== false && user.email === getAdminOwnerEmail(env);
+}
+
+function canManageRow(
+  row: Record<string, unknown>,
+  user: VerifiedAuthUser,
+  env: WorkerEnv
+): boolean {
+  if (row.builtin_key) return false;
+  if (isAdminUser(user, env)) return true;
+  if (typeof row.author_id === 'string' && row.author_id === user.sub) return true;
+  if (
+    typeof row.author_email === 'string' &&
+    row.author_email &&
+    user.email &&
+    user.emailVerified !== false &&
+    row.author_email.trim().toLowerCase() === user.email
+  ) {
+    return true;
+  }
+  return false;
 }
 
 async function verifyAuth0Bearer(request: Request, auth0Domain: string): Promise<VerifiedAuthUser | null> {
@@ -81,25 +143,52 @@ async function verifyAuth0Bearer(request: Request, auth0Domain: string): Promise
   const token = auth.slice(7).trim();
   if (!token) return null;
 
-  const res = await fetch(`https://${auth0Domain}/userinfo`, {
-    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
-  });
-  if (!res.ok) return null;
+  try {
+    const res = await fetch(`https://${auth0Domain}/userinfo`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+    });
+    if (!res.ok) return null;
 
-  const info = (await res.json()) as {
-    sub?: string;
-    name?: string;
-    nickname?: string;
-    email?: string;
-    email_verified?: boolean;
-  };
-  if (!info.sub) return null;
-  return {
-    sub: info.sub,
-    name: info.name || info.nickname || 'VZ Creator',
-    email: (info.email || '').trim().toLowerCase(),
-    emailVerified: info.email_verified,
-  };
+    const info = (await res.json()) as {
+      sub?: string;
+      name?: string;
+      nickname?: string;
+      email?: string;
+      email_verified?: boolean;
+    };
+    if (!info.sub) return null;
+    return {
+      sub: info.sub,
+      name: info.name || info.nickname || 'VZ Creator',
+      email: (info.email || '').trim().toLowerCase(),
+      emailVerified: info.email_verified,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function hydrateR2SourceIfNeeded(
+  row: Record<string, unknown>,
+  env: WorkerEnv
+): Promise<Record<string, unknown>> {
+  const r2Key = typeof row.r2_bundle_key === 'string' ? row.r2_bundle_key : '';
+  const hasInline = Boolean(row.source_html || row.source_js);
+  if (!r2Key || hasInline || !env.GAMES_R2) return row;
+
+  try {
+    const obj = await env.GAMES_R2.get(r2Key);
+    if (!obj) return row;
+    const parsed = JSON.parse(await obj.text()) as { html?: string; css?: string; js?: string };
+    return {
+      ...row,
+      source_html: typeof parsed.html === 'string' ? parsed.html : row.source_html,
+      source_css: typeof parsed.css === 'string' ? parsed.css : row.source_css,
+      source_js: typeof parsed.js === 'string' ? parsed.js : row.source_js,
+    };
+  } catch {
+    return row;
+  }
 }
 
 export default {
@@ -107,6 +196,16 @@ export default {
     const url = new URL(request.url);
     const hostContext = resolveIncomingHost(url.hostname, url.searchParams.get('host'));
     const auth0Domain = env.AUTH0_DOMAIN || 'accounts.vz.gay';
+
+    // Handle CORS preflight strictly for public read endpoints
+    if (
+      request.method === 'OPTIONS' &&
+      (url.pathname === '/api/games' ||
+        url.pathname === '/api/scores' ||
+        url.pathname === '/api/health')
+    ) {
+      return new Response(null, { status: 204, headers: buildPublicCorsHeaders(request) });
+    }
 
     // 1. SEO endpoints (robots.txt & sitemap.xml)
     if (url.pathname === '/robots.txt') {
@@ -129,16 +228,11 @@ export default {
         return json({ error: 'Unauthorized' }, 401);
       }
       const verified = await verifyAuth0Bearer(request, auth0Domain);
-      const adminEmail = (
-        env.ADMIN_OWNER_EMAIL || 'nabhanraflipratama.id@gmail.com'
-      )
-        .trim()
-        .toLowerCase();
-      if (!verified || verified.emailVerified === false || verified.email !== adminEmail) {
+      if (!isAdminUser(verified, env)) {
         return json({ error: 'Forbidden' }, 403);
       }
       return json({
-        verifiedAdmin: verified.email,
+        verifiedAdmin: verified!.email,
         runtime: 'cloudflare-workers',
         auth0Domain,
         portalDomain: env.APP_DOMAIN || 'games.vz.gay',
@@ -148,7 +242,15 @@ export default {
 
     if (url.pathname === '/sitemap.xml') {
       const base = `https://${env.APP_DOMAIN || 'games.vz.gay'}`;
-      const urls = [`${base}/`, `${base}/play/kata-nusantara`, `${base}/play/cari-kata`, `${base}/play/neon-orbit`, `${base}/play/taktik-2048`, `${base}/play/sudoku-klasik`, `${base}/play/sandi-memori`];
+      const urls = [
+        `${base}/`,
+        `${base}/play/kata-nusantara`,
+        `${base}/play/cari-kata`,
+        `${base}/play/neon-orbit`,
+        `${base}/play/taktik-2048`,
+        `${base}/play/sudoku-klasik`,
+        `${base}/play/sandi-memori`,
+      ];
       if (env.GAMES_DB) {
         try {
           const rows = await env.GAMES_DB.prepare(
@@ -177,102 +279,185 @@ export default {
     if (hostContext.mode === 'standalone_game' && hostContext.gameSlug && !url.pathname.startsWith('/api/')) {
       const slug = normalizeSlug(hostContext.gameSlug);
       if (env.GAMES_DB) {
-        const row = await env.GAMES_DB.prepare(
-          "SELECT slug, title, external_subdomain_url, r2_bundle_key, source_html, source_css, source_js, status FROM games WHERE slug = ? AND routing_kind = 'standalone' LIMIT 1"
-        )
-          .bind(slug)
-          .first<{
-            slug: string;
-            title: string;
-            external_subdomain_url: string | null;
-            r2_bundle_key: string | null;
-            source_html: string | null;
-            source_css: string | null;
-            source_js: string | null;
-            status: string;
-          }>();
+        try {
+          const row = await env.GAMES_DB.prepare(
+            "SELECT slug, title, external_subdomain_url, r2_bundle_key, source_html, source_css, source_js, status FROM games WHERE slug = ? AND routing_kind = 'standalone' AND status != 'draft' LIMIT 1"
+          )
+            .bind(slug)
+            .first<{
+              slug: string;
+              title: string;
+              external_subdomain_url: string | null;
+              r2_bundle_key: string | null;
+              source_html: string | null;
+              source_css: string | null;
+              source_js: string | null;
+              status: string;
+            }>();
 
-        if (row && row.status !== 'draft') {
-          let html = row.source_html || '';
-          let css = row.source_css || '';
-          let js = row.source_js || '';
+          if (row) {
+            let html = row.source_html || '';
+            let css = row.source_css || '';
+            let js = row.source_js || '';
 
-          if (row.r2_bundle_key && env.GAMES_R2) {
-            const obj = await env.GAMES_R2.get(row.r2_bundle_key);
-            if (obj) {
-              const parsed = JSON.parse(await obj.text()) as { html?: string; css?: string; js?: string };
-              html = parsed.html || html;
-              css = parsed.css || css;
-              js = parsed.js || js;
+            if (row.r2_bundle_key && env.GAMES_R2) {
+              try {
+                const obj = await env.GAMES_R2.get(row.r2_bundle_key);
+                if (obj) {
+                  const parsed = JSON.parse(await obj.text()) as { html?: string; css?: string; js?: string };
+                  html = parsed.html || html;
+                  css = parsed.css || css;
+                  js = parsed.js || js;
+                }
+              } catch {
+                // Keep D1 source fallback if R2 bundle is malformed
+              }
+            }
+
+            if (html || js) {
+              const doc = buildSandboxedGameDocument({ title: row.title, html, css, js });
+              return new Response(doc, {
+                headers: {
+                  'Content-Type': 'text/html; charset=utf-8',
+                  'X-Content-Type-Options': 'nosniff',
+                  'Referrer-Policy': 'no-referrer',
+                  'Content-Security-Policy':
+                    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; frame-ancestors 'self' https://games.vz.gay https://play.vz.gay;",
+                },
+              });
             }
           }
-
-          if (html || js) {
-            const doc = buildSandboxedGameDocument({ title: row.title, html, css, js });
-            return new Response(doc, {
-              headers: {
-                'Content-Type': 'text/html; charset=utf-8',
-                'X-Content-Type-Options': 'nosniff',
-                'Referrer-Policy': 'no-referrer',
-                'Content-Security-Policy':
-                  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; frame-ancestors 'self' https://games.vz.gay https://play.vz.gay;",
-              },
-            });
-          }
+        } catch {
+          // Fall through safely to SPA view
         }
       }
-      // Fall through to SPA host-aware standalone view
       return env.ASSETS.fetch(request);
     }
 
-    // 3. Health & API Routes
+    // 3. Health & Public Catalog API Routes
     if (url.pathname === '/api/health' && request.method === 'GET') {
-      return json({
-        ok: true,
-        service: 'vz-games',
-        portalHost: env.APP_DOMAIN || 'games.vz.gay',
-        wildcardHost: `*.${env.GAME_WILDCARD_DOMAIN || 'game.vz.gay'}`,
-        bindings: {
-          d1: Boolean(env.GAMES_DB),
-          kv: Boolean(env.GAMES_KV),
-          r2: Boolean(env.GAMES_R2),
+      return json(
+        {
+          ok: true,
+          service: 'vzgames',
+          portalHost: env.APP_DOMAIN || 'games.vz.gay',
+          wildcardHost: `*.${env.GAME_WILDCARD_DOMAIN || 'game.vz.gay'}`,
+          bindings: {
+            d1: Boolean(env.GAMES_DB),
+            kv: Boolean(env.GAMES_KV),
+            r2: Boolean(env.GAMES_R2),
+          },
         },
-      });
+        200,
+        buildPublicCorsHeaders(request)
+      );
     }
 
+    // GET /api/games (Normalized camelCase, zero PII email leakage, drafts visible only to owner/admin)
     if (url.pathname === '/api/games' && request.method === 'GET') {
+      const corsHeaders = buildPublicCorsHeaders(request);
       if (!env.GAMES_DB) {
-        return json({ games: [], source: 'client-fallback' });
+        return json({ games: [], source: 'client-fallback' }, 200, corsHeaders);
       }
-      const rows = await env.GAMES_DB.prepare(
-        'SELECT * FROM games ORDER BY featured DESC, plays_count DESC, updated_at DESC LIMIT 200'
-      ).all();
-      return json({ games: rows.results, source: 'd1' });
+      try {
+        const viewer = await verifyAuth0Bearer(request, auth0Domain);
+        const routingKindFilter = url.searchParams.get('routingKind');
+        let rows: Record<string, unknown>[] = [];
+
+        if (isAdminUser(viewer, env)) {
+          const res = await env.GAMES_DB.prepare(
+            'SELECT * FROM games ORDER BY featured DESC, plays_count DESC, updated_at DESC LIMIT 200'
+          ).all<Record<string, unknown>>();
+          rows = res.results;
+        } else if (viewer) {
+          const res = await env.GAMES_DB.prepare(
+            "SELECT * FROM games WHERE status = 'published' OR author_id = ? ORDER BY featured DESC, plays_count DESC, updated_at DESC LIMIT 200"
+          )
+            .bind(viewer.sub)
+            .all<Record<string, unknown>>();
+          rows = res.results;
+        } else {
+          const res = await env.GAMES_DB.prepare(
+            "SELECT * FROM games WHERE status = 'published' ORDER BY featured DESC, plays_count DESC, updated_at DESC LIMIT 200"
+          ).all<Record<string, unknown>>();
+          rows = res.results;
+        }
+
+        const normalized: GameRecord[] = [];
+        for (const row of rows) {
+          const hydrated = await hydrateR2SourceIfNeeded(row, env);
+          const rec = normalizeGameRecord(hydrated, { includePrivateEmail: false });
+          if (!rec) continue;
+          if (
+            (routingKindFilter === 'mini' || routingKindFilter === 'standalone') &&
+            rec.routingKind !== routingKindFilter
+          ) {
+            continue;
+          }
+          normalized.push(rec);
+        }
+
+        return json({ games: normalized, source: 'd1' }, 200, corsHeaders);
+      } catch {
+        return json({ games: [], source: 'd1-fallback' }, 200, corsHeaders);
+      }
     }
 
+    // POST /api/games (Create game — returns full normalized camelCase `game` record)
     if (url.pathname === '/api/games' && request.method === 'POST') {
       const user = await verifyAuth0Bearer(request, auth0Domain);
-      if (!user) return json({ error: 'Unauthorized: Auth0 SSO token required.' }, 401);
+      if (!user) return json({ error: 'Silakan masuk menggunakan Auth0 SSO terlebih dahulu.' }, 401);
       if (!env.GAMES_DB) return json({ error: 'GAMES_DB binding not configured.' }, 503);
 
       const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
       const title = String(body.title || '').trim().slice(0, 80);
+      if (title.length < 2) {
+        return json({ error: 'Judul game minimal 2 karakter.' }, 400);
+      }
+
       const slugCheck = validateGameSlug(String(body.slug || title));
-      if (!title || !slugCheck.valid) {
-        return json({ error: slugCheck.errorEn || 'Invalid title or slug.' }, 400);
+      if (!slugCheck.valid) {
+        return json({ error: slugCheck.errorId || slugCheck.errorEn || 'Slug tidak valid.' }, 400);
+      }
+
+      const existingSlug = await env.GAMES_DB.prepare('SELECT id FROM games WHERE slug = ? LIMIT 1')
+        .bind(slugCheck.normalized)
+        .first<{ id: string }>();
+      if (existingSlug) {
+        return json({ error: `Slug "${slugCheck.normalized}" sudah digunakan oleh game lain.` }, 409);
       }
 
       const routingKind = body.routingKind === 'standalone' ? 'standalone' : 'mini';
       const sourceHtml = String(body.sourceHtml || '');
       const sourceCss = String(body.sourceCss || '');
       const sourceJs = String(body.sourceJs || '');
-      if (sourceHtml.length + sourceCss.length + sourceJs.length > MAX_GAME_BUNDLE_BYTES) {
-        return json({ error: 'Game bundle exceeds 512 KB limit.' }, 413);
+      if (utf8ByteLength(sourceHtml + sourceCss + sourceJs) > MAX_GAME_BUNDLE_BYTES) {
+        return json({ error: 'Ukuran bundel kode melebihi batas 512 KB.' }, 413);
       }
 
-      const externalUrl = body.externalSubdomainUrl
-        ? sanitizeSafeUrl(String(body.externalSubdomainUrl))
-        : null;
+      let externalUrl: string | null = null;
+      if (routingKind === 'standalone' && body.externalSubdomainUrl && String(body.externalSubdomainUrl).trim()) {
+        const safe = sanitizeSafeUrl(String(body.externalSubdomainUrl));
+        if (!safe) {
+          return json({ error: 'URL eksternal harus diawali https:// atau http://.' }, 400);
+        }
+        externalUrl = safe;
+      }
+
+      const category = ALLOWED_CATEGORIES.has(String(body.category) as GameRecord['category'])
+        ? String(body.category)
+        : 'arcade_reflex';
+      const coverTheme = ALLOWED_THEMES.has(String(body.coverTheme) as GameRecord['coverTheme'])
+        ? String(body.coverTheme)
+        : 'cobalt';
+      const audiences = normalizeAudiences(body.audiences);
+      const status =
+        body.status === 'draft' || body.status === 'unlisted' ? body.status : 'published';
+      const subtitle = String(body.subtitle || '').trim().slice(0, 140);
+      const description = String(body.description || '').trim().slice(0, 1000);
+      const iconName = String(body.iconName || 'gamepad-2').trim().slice(0, 32) || 'gamepad-2';
+      const version = String(body.version || '1.0.0').trim().slice(0, 20) || '1.0.0';
+      const seniorFriendly = body.seniorFriendly ? 1 : 0;
 
       const id = `game-${crypto.randomUUID().slice(0, 12)}`;
       const now = new Date().toISOString();
@@ -295,21 +480,21 @@ export default {
           id,
           slugCheck.normalized,
           title,
-          String(body.subtitle || '').trim().slice(0, 140),
-          String(body.description || '').trim().slice(0, 1000),
+          subtitle,
+          description,
           routingKind,
-          String(body.category || 'arcade_reflex'),
-          JSON.stringify(Array.isArray(body.audiences) ? body.audiences : ['all_ages']),
-          body.seniorFriendly ? 1 : 0,
-          body.status === 'draft' || body.status === 'unlisted' ? body.status : 'published',
+          category,
+          JSON.stringify(audiences),
+          seniorFriendly,
+          status,
           externalUrl,
           r2Key,
           sourceHtml,
           sourceCss,
           sourceJs,
-          String(body.coverTheme || 'cobalt'),
-          String(body.iconName || 'gamepad-2'),
-          String(body.version || '1.0.0').slice(0, 20),
+          coverTheme,
+          iconName,
+          version,
           user.sub,
           user.name,
           user.email,
@@ -322,9 +507,342 @@ export default {
         await env.GAMES_KV.put(`host:${slugCheck.normalized}`, JSON.stringify({ id, slug: slugCheck.normalized }));
       }
 
-      return json({ ok: true, id, slug: slugCheck.normalized }, 201);
+      const savedRecord = normalizeGameRecord(
+        {
+          id,
+          slug: slugCheck.normalized,
+          title,
+          subtitle,
+          description,
+          routing_kind: routingKind,
+          category,
+          audiences_json: JSON.stringify(audiences),
+          senior_friendly: seniorFriendly,
+          status,
+          external_subdomain_url: externalUrl,
+          source_html: sourceHtml,
+          source_css: sourceCss,
+          source_js: sourceJs,
+          cover_theme: coverTheme,
+          icon_name: iconName,
+          version,
+          author_id: user.sub,
+          author_name: user.name,
+          author_email: '',
+          plays_count: 0,
+          avg_minutes: 5,
+          created_at: now,
+          updated_at: now,
+        },
+        { includePrivateEmail: false }
+      );
+
+      return json({ ok: true, id, slug: slugCheck.normalized, game: savedRecord }, 201);
     }
 
+    // POST /api/games/:slug/play (Increment play counter)
+    const playMatch = url.pathname.match(/^\/api\/games\/([^/]+)\/play$/);
+    if (playMatch && request.method === 'POST') {
+      const slug = normalizeSlug(decodeURIComponent(playMatch[1]));
+      if (env.GAMES_DB && slug) {
+        try {
+          await env.GAMES_DB.prepare('UPDATE games SET plays_count = plays_count + 1 WHERE slug = ?')
+            .bind(slug)
+            .run();
+        } catch {
+          // Ignore if slug belongs to built-in seed game not stored in D1
+        }
+      }
+      return json({ ok: true });
+    }
+
+    // GET / PUT / DELETE /api/games/:idOrSlug
+    const gameItemMatch = url.pathname.match(/^\/api\/games\/([^/]+)$/);
+    if (gameItemMatch) {
+      const rawParam = decodeURIComponent(gameItemMatch[1]);
+
+      if (request.method === 'GET') {
+        const corsHeaders = buildPublicCorsHeaders(request);
+        if (!env.GAMES_DB) return json({ error: 'Game tidak ditemukan.' }, 404, corsHeaders);
+        const slug = normalizeSlug(rawParam);
+        const row = await env.GAMES_DB.prepare('SELECT * FROM games WHERE slug = ? OR id = ? LIMIT 1')
+          .bind(slug, rawParam)
+          .first<Record<string, unknown>>();
+        if (!row) return json({ error: 'Game tidak ditemukan.' }, 404, corsHeaders);
+
+        if (row.status === 'draft') {
+          const viewer = await verifyAuth0Bearer(request, auth0Domain);
+          if (!viewer || !canManageRow(row, viewer, env)) {
+            return json({ error: 'Game tidak ditemukan.' }, 404, corsHeaders);
+          }
+        }
+        const hydrated = await hydrateR2SourceIfNeeded(row, env);
+        const game = normalizeGameRecord(hydrated, { includePrivateEmail: false });
+        return json({ game }, 200, corsHeaders);
+      }
+
+      if (request.method === 'PUT') {
+        const user = await verifyAuth0Bearer(request, auth0Domain);
+        if (!user) return json({ error: 'Silakan masuk menggunakan Auth0 SSO terlebih dahulu.' }, 401);
+        if (!env.GAMES_DB) return json({ error: 'GAMES_DB binding not configured.' }, 503);
+
+        const existing = await env.GAMES_DB.prepare('SELECT * FROM games WHERE id = ? LIMIT 1')
+          .bind(rawParam)
+          .first<Record<string, unknown>>();
+        if (!existing) return json({ error: 'Game tidak ditemukan.' }, 404);
+        if (!canManageRow(existing, user, env)) {
+          return json({ error: 'Anda tidak memiliki izin menyunting game milik kreator lain.' }, 403);
+        }
+
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const title = String(body.title ?? existing.title ?? '').trim().slice(0, 80);
+        const existingSlug = String(existing.slug || '');
+        const slugCheck = validateGameSlug(String(body.slug ?? existingSlug), [], existingSlug);
+        if (title.length < 2 || !slugCheck.valid) {
+          return json({ error: slugCheck.errorId || 'Judul atau slug tidak valid.' }, 400);
+        }
+
+        if (slugCheck.normalized !== existingSlug) {
+          const conflict = await env.GAMES_DB.prepare(
+            'SELECT id FROM games WHERE slug = ? AND id != ? LIMIT 1'
+          )
+            .bind(slugCheck.normalized, rawParam)
+            .first<{ id: string }>();
+          if (conflict) {
+            return json({ error: `Slug "${slugCheck.normalized}" sudah digunakan oleh game lain.` }, 409);
+          }
+        }
+
+        const routingKind =
+          body.routingKind === 'standalone'
+            ? 'standalone'
+            : body.routingKind === 'mini'
+            ? 'mini'
+            : existing.routing_kind === 'standalone'
+            ? 'standalone'
+            : 'mini';
+
+        const sourceHtml =
+          body.sourceHtml !== undefined ? String(body.sourceHtml) : String(existing.source_html || '');
+        const sourceCss =
+          body.sourceCss !== undefined ? String(body.sourceCss) : String(existing.source_css || '');
+        const sourceJs =
+          body.sourceJs !== undefined ? String(body.sourceJs) : String(existing.source_js || '');
+
+        if (utf8ByteLength(sourceHtml + sourceCss + sourceJs) > MAX_GAME_BUNDLE_BYTES) {
+          return json({ error: 'Ukuran bundel kode melebihi batas 512 KB.' }, 413);
+        }
+
+        let externalUrl: string | null =
+          routingKind === 'standalone' && typeof existing.external_subdomain_url === 'string'
+            ? existing.external_subdomain_url
+            : null;
+        if (body.externalSubdomainUrl !== undefined) {
+          const trimmed = String(body.externalSubdomainUrl).trim();
+          if (!trimmed || routingKind !== 'standalone') {
+            externalUrl = null;
+          } else {
+            const safe = sanitizeSafeUrl(trimmed);
+            if (!safe) {
+              return json({ error: 'URL eksternal tidak valid.' }, 400);
+            }
+            externalUrl = safe;
+          }
+        }
+
+        const category = ALLOWED_CATEGORIES.has(String(body.category) as GameRecord['category'])
+          ? String(body.category)
+          : String(existing.category || 'arcade_reflex');
+        const coverTheme = ALLOWED_THEMES.has(String(body.coverTheme) as GameRecord['coverTheme'])
+          ? String(body.coverTheme)
+          : String(existing.cover_theme || 'cobalt');
+        const audiences =
+          body.audiences !== undefined
+            ? normalizeAudiences(body.audiences)
+            : normalizeAudiences(existing.audiences_json);
+        const status =
+          body.status === 'draft' || body.status === 'unlisted' || body.status === 'published'
+            ? body.status
+            : String(existing.status || 'published');
+        const subtitle = String(body.subtitle ?? existing.subtitle ?? '').trim().slice(0, 140);
+        const description = String(body.description ?? existing.description ?? '').trim().slice(0, 1000);
+        const version =
+          String(body.version ?? existing.version ?? '1.0.0').trim().slice(0, 20) || '1.0.0';
+        const seniorFriendly =
+          body.seniorFriendly !== undefined
+            ? body.seniorFriendly
+              ? 1
+              : 0
+            : Number(existing.senior_friendly)
+            ? 1
+            : 0;
+        const now = new Date().toISOString();
+
+        let r2Key = typeof existing.r2_bundle_key === 'string' ? existing.r2_bundle_key : null;
+        if (env.GAMES_R2 && (sourceHtml || sourceCss || sourceJs)) {
+          r2Key = `bundles/${slugCheck.normalized}/${rawParam}.json`;
+          await env.GAMES_R2.put(
+            r2Key,
+            JSON.stringify({ html: sourceHtml, css: sourceCss, js: sourceJs }),
+            { httpMetadata: { contentType: 'application/json' } }
+          );
+        }
+
+        await env.GAMES_DB.prepare(
+          `UPDATE games SET
+            slug = ?, title = ?, subtitle = ?, description = ?, routing_kind = ?,
+            category = ?, audiences_json = ?, senior_friendly = ?, status = ?,
+            external_subdomain_url = ?, r2_bundle_key = ?, source_html = ?, source_css = ?, source_js = ?,
+            cover_theme = ?, version = ?, updated_at = ?
+          WHERE id = ?`
+        )
+          .bind(
+            slugCheck.normalized,
+            title,
+            subtitle,
+            description,
+            routingKind,
+            category,
+            JSON.stringify(audiences),
+            seniorFriendly,
+            status,
+            externalUrl,
+            r2Key,
+            sourceHtml,
+            sourceCss,
+            sourceJs,
+            coverTheme,
+            version,
+            now,
+            rawParam
+          )
+          .run();
+
+        if (env.GAMES_KV) {
+          if (existingSlug && (existingSlug !== slugCheck.normalized || routingKind !== 'standalone')) {
+            await env.GAMES_KV.delete(`host:${existingSlug}`);
+          }
+          if (routingKind === 'standalone') {
+            await env.GAMES_KV.put(
+              `host:${slugCheck.normalized}`,
+              JSON.stringify({ id: rawParam, slug: slugCheck.normalized })
+            );
+          }
+        }
+
+        const updatedRecord = normalizeGameRecord(
+          {
+            ...existing,
+            slug: slugCheck.normalized,
+            title,
+            subtitle,
+            description,
+            routing_kind: routingKind,
+            category,
+            audiences_json: JSON.stringify(audiences),
+            senior_friendly: seniorFriendly,
+            status,
+            external_subdomain_url: externalUrl,
+            source_html: sourceHtml,
+            source_css: sourceCss,
+            source_js: sourceJs,
+            cover_theme: coverTheme,
+            version,
+            updated_at: now,
+          },
+          { includePrivateEmail: false }
+        );
+
+        return json({ ok: true, game: updatedRecord });
+      }
+
+      if (request.method === 'DELETE') {
+        const user = await verifyAuth0Bearer(request, auth0Domain);
+        if (!user) return json({ error: 'Silakan masuk menggunakan Auth0 SSO terlebih dahulu.' }, 401);
+        if (!env.GAMES_DB) return json({ error: 'GAMES_DB binding not configured.' }, 503);
+
+        const existing = await env.GAMES_DB.prepare('SELECT * FROM games WHERE id = ? LIMIT 1')
+          .bind(rawParam)
+          .first<Record<string, unknown>>();
+        if (!existing) return json({ error: 'Game tidak ditemukan.' }, 404);
+        if (!canManageRow(existing, user, env)) {
+          return json({ error: 'Hanya kreator pemilik atau admin yang dapat menghapus game ini.' }, 403);
+        }
+
+        await env.GAMES_DB.prepare('DELETE FROM games WHERE id = ?').bind(rawParam).run();
+
+        if (env.GAMES_KV && typeof existing.slug === 'string' && existing.slug) {
+          await env.GAMES_KV.delete(`host:${existing.slug}`);
+        }
+        if (env.GAMES_R2 && typeof existing.r2_bundle_key === 'string' && existing.r2_bundle_key) {
+          await env.GAMES_R2.delete(existing.r2_bundle_key);
+        }
+
+        return json({ ok: true });
+      }
+    }
+
+    // 4. Scores API (GET / POST /api/scores)
+    if (url.pathname === '/api/scores' && request.method === 'GET') {
+      const corsHeaders = buildPublicCorsHeaders(request);
+      if (!env.GAMES_DB) {
+        return json({ scores: [], source: 'client-fallback' }, 200, corsHeaders);
+      }
+      try {
+        const slug = url.searchParams.get('gameSlug')
+          ? normalizeSlug(url.searchParams.get('gameSlug') || '')
+          : null;
+        const rows = slug
+          ? await env.GAMES_DB.prepare(
+              'SELECT id, game_slug, player_name, score, metric_label, created_at FROM game_scores WHERE game_slug = ? ORDER BY score DESC, created_at DESC LIMIT 30'
+            )
+              .bind(slug)
+              .all<Record<string, unknown>>()
+          : await env.GAMES_DB.prepare(
+              'SELECT id, game_slug, player_name, score, metric_label, created_at FROM game_scores ORDER BY created_at DESC LIMIT 30'
+            ).all<Record<string, unknown>>();
+
+        const scores = rows.results
+          .map((r) => normalizeScoreEntry(r))
+          .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+        return json({ scores, source: 'd1' }, 200, corsHeaders);
+      } catch {
+        return json({ scores: [], source: 'd1-fallback' }, 200, corsHeaders);
+      }
+    }
+
+    if (url.pathname === '/api/scores' && request.method === 'POST') {
+      const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+      const gameSlug = normalizeSlug(String(body.gameSlug || ''));
+      if (!gameSlug) {
+        return json({ error: 'gameSlug wajib diisi.' }, 400);
+      }
+      const viewer = await verifyAuth0Bearer(request, auth0Domain);
+      const playerName =
+        (viewer?.name || String(body.playerName || 'Pemain Tamu')).trim().slice(0, 48) ||
+        'Pemain Tamu';
+      const score = Math.max(0, Math.min(10_000_000, Math.round(Number(body.score) || 0)));
+      const metricLabel = String(body.metricLabel || 'Poin').trim().slice(0, 32) || 'Poin';
+      const id = `sc-${crypto.randomUUID().slice(0, 10)}`;
+      const createdAt = new Date().toISOString();
+
+      if (env.GAMES_DB) {
+        try {
+          await env.GAMES_DB.prepare(
+            'INSERT INTO game_scores (id, game_slug, player_name, player_sub, score, metric_label, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+          )
+            .bind(id, gameSlug, playerName, viewer?.sub || null, score, metricLabel, createdAt)
+            .run();
+        } catch {
+          // Return entry gracefully if table not yet created
+        }
+      }
+
+      const entry = { id, gameSlug, playerName, score, metricLabel, createdAt };
+      return json({ ok: true, entry, score: entry }, 201);
+    }
+
+    // 5. Legal Abuse / DMCA Report API
     if (url.pathname === '/api/legal/abuse-report' && request.method === 'POST') {
       const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
       const allowed = new Set(['gay_rights', 'li_phishing_spam', 'dmca_copyright', 'pdp_privacy', 'malicious_code']);
@@ -347,6 +865,11 @@ export default {
           .run();
       }
       return json({ ok: true, report: { ticketId, category, targetUrl, reporterEmail, details, submittedAt } }, 201);
+    }
+
+    // Reject unknown /api/* routes cleanly with JSON 404 instead of SPA index.html
+    if (url.pathname.startsWith('/api/')) {
+      return json({ error: 'API endpoint not found.' }, 404);
     }
 
     return env.ASSETS.fetch(request);

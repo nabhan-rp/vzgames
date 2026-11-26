@@ -100,7 +100,7 @@ export function PortalHubView({
   const stats = useMemo(() => {
     const miniCount = publishedGames.filter((g) => g.routingKind === 'mini').length;
     const standaloneCount = publishedGames.filter((g) => g.routingKind === 'standalone').length;
-    const totalPlays = publishedGames.reduce((sum, g) => sum + g.playsCount, 0);
+    const totalPlays = publishedGames.reduce((sum, g) => sum + (Number(g.playsCount) || 0), 0);
     return { total: publishedGames.length, miniCount, standaloneCount, totalPlays };
   }, [publishedGames]);
 
@@ -377,9 +377,13 @@ export function PortalHubView({
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {filteredGames.map((game) => {
               const dest = resolveGameDestination(game);
-              const audienceText = game.audiences
-                .map((a) => t.hub.audiences[a])
+              const safeAudiences = Array.isArray(game.audiences) && game.audiences.length > 0
+                ? game.audiences
+                : (['all_ages'] as GameRecord['audiences']);
+              const audienceText = safeAudiences
+                .map((a) => t.hub.audiences[a] || a)
                 .join(' · ');
+              const thumbClass = THEME_THUMB_BG[game.coverTheme] || THEME_THUMB_BG.cobalt;
 
               return (
                 <article
@@ -389,12 +393,12 @@ export function PortalHubView({
                   <div>
                     <div className="flex items-start justify-between gap-3">
                       <div
-                        className={`w-10 h-10 rounded-lg border flex items-center justify-center shrink-0 ${THEME_THUMB_BG[game.coverTheme]}`}
+                        className={`w-10 h-10 rounded-lg border flex items-center justify-center shrink-0 ${thumbClass}`}
                       >
                         <GameIcon name={game.iconName} className="w-5 h-5" />
                       </div>
                       <div className="text-right text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
-                        {game.playsCount.toLocaleString(lang === 'id' ? 'id-ID' : 'en-US')}{' '}
+                        {(Number(game.playsCount) || 0).toLocaleString(lang === 'id' ? 'id-ID' : 'en-US')}{' '}
                         {lang === 'id' ? 'main' : 'plays'}
                       </div>
                     </div>

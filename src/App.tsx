@@ -32,6 +32,11 @@ import {
   PORTAL_HOST,
   resolveIncomingHost,
 } from './utils/routingEngine';
+import {
+  mergeCatalogWithSeeds,
+  normalizeGameRecord,
+  normalizeScoreEntry,
+} from './utils/gameRecordMapper';
 
 function parseRouteFromLocation(): {
   view: ActiveView;
@@ -106,25 +111,37 @@ export default function App() {
     }
   });
 
-  // Load persisted catalog & scores from backend API
+  // Load persisted catalog & scores from backend API (defensively normalized & merged with built-in seeds)
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
+        const headers: Record<string, string> = {};
+        if (auth.user.isAuthenticated) {
+          const token = await auth.getAccessToken();
+          if (token) {
+            headers.Authorization = `Bearer ${token}`;
+          }
+        }
         const [gamesRes, scoresRes] = await Promise.all([
-          fetch('/api/games'),
+          fetch('/api/games', { headers }),
           fetch('/api/scores'),
         ]);
         if (!cancelled && gamesRes.ok) {
-          const data = await gamesRes.json();
-          if (Array.isArray(data.games) && data.games.length > 0) {
-            setGames(data.games);
+          const data = await gamesRes.json().catch(() => null);
+          if (data && Array.isArray(data.games)) {
+            setGames(mergeCatalogWithSeeds(data.games, SEED_GAMES));
           }
         }
         if (!cancelled && scoresRes.ok) {
-          const data = await scoresRes.json();
-          if (Array.isArray(data.scores)) {
-            setScores(data.scores);
+          const data = await scoresRes.json().catch(() => null);
+          if (data && Array.isArray(data.scores) && data.scores.length > 0) {
+            const normalizedScores = data.scores
+              .map((entry: unknown) => normalizeScoreEntry(entry))
+              .filter((entry: ScoreEntry | null): entry is ScoreEntry => entry !== null);
+            if (normalizedScores.length > 0) {
+              setScores(normalizedScores);
+            }
           }
         }
       } catch {
@@ -134,7 +151,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [auth.user.isAuthenticated, auth.getAccessToken]);
 
   // Sync browser back/forward navigation
   useEffect(() => {
@@ -357,14 +374,30 @@ export default function App() {
         body: JSON.stringify(payload),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data.error || 'Gagal menyimpan game.');
       }
 
-      const saved: GameRecord = data.game;
+      const saved =
+        normalizeGameRecord(data.game) ||
+        normalizeGameRecord({
+          ...payload,
+          id: data.id || payload.id || `game-${payload.slug}`,
+          slug: data.slug || payload.slug,
+          authorId: auth.user.sub,
+          authorName: auth.user.name,
+        });
+      if (!saved) {
+        throw new Error(
+          lang === 'id'
+            ? 'Respons server tidak lengkap saat menyimpan game.'
+            : 'Server returned an incomplete game record.'
+        );
+      }
+
       setGames((prev) =>
-        isEdit ? prev.map((g) => (g.id === saved.id ? saved : g)) : [saved, ...prev]
+        isEdit ? prev.map((g) => (g.id === saved.id ? saved : g)) : [saved, ...prev.filter((g) => g.slug !== saved.slug)]
       );
       return saved;
     },
@@ -462,6 +495,7 @@ export default function App() {
           <CreatorStudioView
             lang={lang}
             user={auth.user}
+            isAdminOwner={auth.isAdminOwner}
             games={games}
             onOpenSso={() => setSsoModalOpen(true)}
             onSaveGame={handleSaveGame}

@@ -13,6 +13,7 @@ import {
   sanitizeSafeUrl,
   validateGameSlug,
 } from './src/utils/routingEngine';
+import { normalizeAudiences, normalizeGameRecord } from './src/utils/gameRecordMapper';
 
 const PORT = Number(process.env.PORT) || 3000;
 const AUTH0_DOMAIN = process.env.AUTH0_DOMAIN || 'accounts.vz.gay';
@@ -218,23 +219,52 @@ async function startServer() {
   // -------------------------------------------------------------------------
   // Games CRUD API
   // -------------------------------------------------------------------------
-  app.get('/api/games', (req, res) => {
+  app.get('/api/games', async (req, res) => {
+    const actor = await resolveActor(req);
+    const isAdmin =
+      actor?.provider === 'auth0' &&
+      actor.emailVerified !== false &&
+      actor.email === ADMIN_OWNER_EMAIL;
     const routingKind = req.query.routingKind;
-    let items = [...store.games];
+    let items = store.games.filter((g) => {
+      if (g.status === 'published') return true;
+      if (isAdmin) return true;
+      if (actor && (g.authorId === actor.sub || (g.authorEmail && g.authorEmail === actor.email))) {
+        return true;
+      }
+      return false;
+    });
     if (routingKind === 'mini' || routingKind === 'standalone') {
       items = items.filter((g) => g.routingKind === routingKind);
     }
-    res.json({ games: items });
+    const sanitized = items
+      .map((g) => normalizeGameRecord(g, { includePrivateEmail: false }))
+      .filter((g): g is GameRecord => g !== null);
+    res.json({ games: sanitized });
   });
 
-  app.get('/api/games/:slug', (req, res) => {
+  app.get('/api/games/:slug', async (req, res) => {
     const slug = normalizeSlug(req.params.slug);
     const found = store.games.find((g) => g.slug === slug);
     if (!found) {
       res.status(404).json({ error: 'Game tidak ditemukan.' });
       return;
     }
-    res.json({ game: found });
+    if (found.status === 'draft') {
+      const actor = await resolveActor(req);
+      const isOwner =
+        actor &&
+        (found.authorId === actor.sub ||
+          (found.authorEmail && found.authorEmail === actor.email) ||
+          (actor.provider === 'auth0' &&
+            actor.emailVerified !== false &&
+            actor.email === ADMIN_OWNER_EMAIL));
+      if (!isOwner) {
+        res.status(404).json({ error: 'Game tidak ditemukan.' });
+        return;
+      }
+    }
+    res.json({ game: normalizeGameRecord(found, { includePrivateEmail: false }) });
   });
 
   app.post('/api/games', async (req, res) => {
@@ -292,9 +322,7 @@ async function startServer() {
     const allowedThemes = new Set(['cobalt', 'emerald', 'amber', 'slate', 'rose', 'teal']);
     const allowedAudiences = new Set(['all_ages', 'teens', 'adults', 'seniors']);
 
-    const audiences = Array.isArray(body.audiences)
-      ? body.audiences.filter((a: unknown) => typeof a === 'string' && allowedAudiences.has(a))
-      : ['all_ages'];
+    const audiences = normalizeAudiences(body.audiences);
 
     const now = new Date().toISOString();
     const record: GameRecord = {
@@ -307,11 +335,11 @@ async function startServer() {
       category: allowedCategories.has(String(body.category))
         ? (String(body.category) as GameRecord['category'])
         : 'arcade_reflex',
-      audiences: audiences.length > 0 ? (audiences as GameRecord['audiences']) : ['all_ages'],
+      audiences,
       seniorFriendly: Boolean(body.seniorFriendly),
       status:
         body.status === 'draft' || body.status === 'unlisted' ? body.status : 'published',
-      externalSubdomainUrl,
+      externalSubdomainUrl: routingKind === 'standalone' ? externalSubdomainUrl : undefined,
       sourceHtml,
       sourceCss,
       sourceJs,
@@ -331,7 +359,7 @@ async function startServer() {
 
     store.games.unshift(record);
     saveStore(store);
-    res.status(201).json({ game: record });
+    res.status(201).json({ game: normalizeGameRecord(record, { includePrivateEmail: false }) });
   });
 
   app.put('/api/games/:id', async (req, res) => {
@@ -351,7 +379,11 @@ async function startServer() {
       res.status(403).json({ error: 'Game inti bawaan portal bersifat hanya-baca.' });
       return;
     }
-    if (existing.authorId !== actor.sub && existing.authorEmail !== actor.email) {
+    const isAdmin =
+      actor.provider === 'auth0' &&
+      actor.emailVerified !== false &&
+      actor.email === ADMIN_OWNER_EMAIL;
+    if (!isAdmin && existing.authorId !== actor.sub && existing.authorEmail !== actor.email) {
       res.status(403).json({ error: 'Anda tidak memiliki izin menyunting game milik kreator lain.' });
       return;
     }
@@ -376,10 +408,17 @@ async function startServer() {
       return;
     }
 
-    let externalSubdomainUrl = existing.externalSubdomainUrl;
+    const nextRoutingKind =
+      body.routingKind === 'standalone'
+        ? 'standalone'
+        : body.routingKind === 'mini'
+        ? 'mini'
+        : existing.routingKind;
+
+    let externalSubdomainUrl = nextRoutingKind === 'standalone' ? existing.externalSubdomainUrl : undefined;
     if (body.externalSubdomainUrl !== undefined) {
       const trimmed = String(body.externalSubdomainUrl).trim();
-      if (!trimmed) {
+      if (!trimmed || nextRoutingKind !== 'standalone') {
         externalSubdomainUrl = undefined;
       } else {
         const safe = sanitizeSafeUrl(trimmed);
@@ -397,9 +436,9 @@ async function startServer() {
       title,
       subtitle: String(body.subtitle ?? existing.subtitle).trim().slice(0, 140),
       description: String(body.description ?? existing.description).trim().slice(0, 1000),
-      routingKind: body.routingKind === 'standalone' ? 'standalone' : body.routingKind === 'mini' ? 'mini' : existing.routingKind,
+      routingKind: nextRoutingKind,
       category: body.category || existing.category,
-      audiences: Array.isArray(body.audiences) && body.audiences.length > 0 ? body.audiences : existing.audiences,
+      audiences: body.audiences !== undefined ? normalizeAudiences(body.audiences) : existing.audiences,
       seniorFriendly: body.seniorFriendly !== undefined ? Boolean(body.seniorFriendly) : existing.seniorFriendly,
       status: body.status === 'draft' || body.status === 'unlisted' || body.status === 'published' ? body.status : existing.status,
       externalSubdomainUrl,
@@ -413,7 +452,7 @@ async function startServer() {
 
     store.games[idx] = updated;
     saveStore(store);
-    res.json({ game: updated });
+    res.json({ game: normalizeGameRecord(updated, { includePrivateEmail: false }) });
   });
 
   app.delete('/api/games/:id', async (req, res) => {
@@ -433,7 +472,11 @@ async function startServer() {
       res.status(403).json({ error: 'Game bawaan portal tidak dapat dihapus.' });
       return;
     }
-    if (existing.authorId !== actor.sub && existing.authorEmail !== actor.email) {
+    const isAdmin =
+      actor.provider === 'auth0' &&
+      actor.emailVerified !== false &&
+      actor.email === ADMIN_OWNER_EMAIL;
+    if (!isAdmin && existing.authorId !== actor.sub && existing.authorEmail !== actor.email) {
       res.status(403).json({ error: 'Hanya kreator pemilik yang dapat menghapus game ini.' });
       return;
     }
@@ -509,7 +552,7 @@ async function startServer() {
     store.scores.unshift(entry);
     store.scores = store.scores.slice(0, 100);
     saveStore(store);
-    res.status(201).json({ score: entry });
+    res.status(201).json({ ok: true, entry, score: entry });
   });
 
   // -------------------------------------------------------------------------

@@ -28,10 +28,15 @@ import {
   resolveGameDestination,
   validateGameSlug,
 } from '../utils/routingEngine';
+import {
+  normalizeAudiences,
+  toggleAudienceSelection,
+} from '../utils/gameRecordMapper';
 
 interface CreatorStudioViewProps {
   lang: Language;
   user: AuthUser;
+  isAdminOwner?: boolean;
   games: GameRecord[];
   onOpenSso: () => void;
   onSaveGame: (
@@ -63,6 +68,7 @@ const DEFAULT_TEMPLATE = CREATOR_STARTER_TEMPLATES[0];
 export function CreatorStudioView({
   lang,
   user,
+  isAdminOwner = false,
   games,
   onOpenSso,
   onSaveGame,
@@ -155,10 +161,10 @@ export function CreatorStudioView({
     setSlug(g.slug);
     setSubtitle(g.subtitle);
     setDescription(g.description);
-    setRoutingKind(g.routingKind);
+    setRoutingKind(g.routingKind === 'standalone' ? 'standalone' : 'mini');
     setCategory(g.category);
-    setAudiences(g.audiences);
-    setSeniorFriendly(g.seniorFriendly);
+    setAudiences(normalizeAudiences(g.audiences));
+    setSeniorFriendly(Boolean(g.seniorFriendly));
     setStatus(g.status);
     setExternalSubdomainUrl(g.externalSubdomainUrl || '');
     setCoverTheme(g.coverTheme);
@@ -199,14 +205,10 @@ export function CreatorStudioView({
     e.target.value = '';
   };
 
+  const isAllAgesLocked = audiences.includes('all_ages');
+
   const toggleAudience = (seg: AudienceSegment) => {
-    setAudiences((prev) =>
-      prev.includes(seg)
-        ? prev.length > 1
-          ? prev.filter((x) => x !== seg)
-          : prev
-        : [...prev, seg]
-    );
+    setAudiences((prev) => toggleAudienceSelection(prev, seg));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -244,7 +246,8 @@ export function CreatorStudioView({
         audiences,
         seniorFriendly,
         status,
-        externalSubdomainUrl: externalSubdomainUrl.trim() || undefined,
+        externalSubdomainUrl:
+          routingKind === 'standalone' ? externalSubdomainUrl.trim() || undefined : undefined,
         sourceHtml,
         sourceCss,
         sourceJs,
@@ -365,7 +368,9 @@ export function CreatorStudioView({
                   const canManage =
                     user.isAuthenticated &&
                     !g.builtinKey &&
-                    (g.authorId === user.sub || g.authorEmail === user.email);
+                    (isAdminOwner ||
+                      g.authorId === user.sub ||
+                      (Boolean(g.authorEmail) && g.authorEmail === user.email));
 
                   return (
                     <tr
@@ -448,7 +453,6 @@ export function CreatorStudioView({
                     setSourceHtml(tpl.html);
                     setSourceCss(tpl.css);
                     setSourceJs(tpl.js);
-                    setRoutingKind(tpl.routingKind);
                   }}
                   className="text-left p-4 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] hover:border-blue-500 transition-colors cursor-pointer"
                 >
@@ -624,21 +628,37 @@ export function CreatorStudioView({
                   {t.studio.fieldAudience}
                 </span>
                 <div className="flex flex-wrap gap-2">
-                  {(['all_ages', 'teens', 'adults', 'seniors'] as AudienceSegment[]).map((seg) => (
-                    <button
-                      key={seg}
-                      type="button"
-                      onClick={() => toggleAudience(seg)}
-                      className={`px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
-                        audiences.includes(seg)
-                          ? 'bg-slate-900 dark:bg-blue-600 text-white border-transparent'
-                          : 'bg-[#FAFAFA] dark:bg-[#0B0D11] border-slate-200 dark:border-[#2A3040] text-slate-600 dark:text-slate-300'
-                      }`}
-                    >
-                      {t.hub.audiences[seg]}
-                    </button>
-                  ))}
+                  {(['all_ages', 'teens', 'adults', 'seniors'] as AudienceSegment[]).map((seg) => {
+                    const isSelected = audiences.includes(seg);
+                    const isLockedChild = isAllAgesLocked && seg !== 'all_ages';
+                    return (
+                      <button
+                        key={seg}
+                        type="button"
+                        disabled={isLockedChild}
+                        aria-pressed={isSelected}
+                        aria-disabled={isLockedChild}
+                        onClick={() => toggleAudience(seg)}
+                        className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+                          isLockedChild
+                            ? 'bg-slate-200 dark:bg-[#1E2430] border-slate-300 dark:border-[#2E3545] text-slate-500 dark:text-slate-400 cursor-not-allowed opacity-75'
+                            : isSelected
+                            ? 'bg-slate-900 dark:bg-blue-600 text-white border-transparent cursor-pointer'
+                            : 'bg-[#FAFAFA] dark:bg-[#0B0D11] border-slate-200 dark:border-[#2A3040] text-slate-600 dark:text-slate-300 cursor-pointer'
+                        }`}
+                      >
+                        {t.hub.audiences[seg]}
+                      </button>
+                    );
+                  })}
                 </div>
+                {isAllAgesLocked && (
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {lang === 'id'
+                      ? 'Semua Usia aktif: Remaja, Dewasa, dan Lansia otomatis terpilih. Klik Semua Usia lagi untuk memilih satuan.'
+                      : 'All Ages active: Teens, Adults, and Seniors are auto-selected. Click All Ages again to toggle individually.'}
+                  </p>
+                )}
                 <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 pt-1 cursor-pointer">
                   <input
                     type="checkbox"

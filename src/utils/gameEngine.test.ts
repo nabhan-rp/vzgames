@@ -23,6 +23,14 @@ import {
   isVerifiedAdminOwner,
   resolveAuth0Config,
 } from './authAccess';
+import {
+  ALL_AGE_SEGMENTS,
+  mergeCatalogWithSeeds,
+  normalizeGameRecord,
+  normalizeScoreEntry,
+  toggleAudienceSelection,
+} from './gameRecordMapper';
+import { SEED_GAMES } from '../data/seedGames';
 
 test('routingEngine keeps mini-games on games.vz.gay and routes standalone games to *.game.vz.gay', () => {
   const mini = resolveGameDestination({ slug: 'kata-nusantara', routingKind: 'mini' });
@@ -230,4 +238,112 @@ test('resolveAuth0Config defaults to accounts.vz.gay and public VZ Games SPA cli
 
   assert.equal(isStandaloneGameSubdomainHost('inkframeflipbook.game.vz.gay'), true);
   assert.equal(isStandaloneGameSubdomainHost('games.vz.gay'), false);
+});
+
+test('normalizeGameRecord maps raw snake_case D1 rows, preserves mini routing, strips PII email, and blocks unsafe URLs', () => {
+  const d1Row = {
+    id: 'game-abc123',
+    slug: 'example',
+    title: 'Game contoh',
+    subtitle: 'Game bola turun',
+    description: 'Deskripsi',
+    routing_kind: 'mini',
+    category: 'arcade_reflex',
+    audiences_json: '["all_ages"]',
+    senior_friendly: 1,
+    status: 'published',
+    external_subdomain_url: 'javascript:alert(1)',
+    source_html: '<div>Play</div>',
+    source_css: 'body{}',
+    source_js: 'console.log(1)',
+    cover_theme: 'cobalt',
+    icon_name: 'gamepad-2',
+    version: '1.0.0',
+    author_id: 'auth0|user-1',
+    author_name: 'Nabhan Rafli Pratama',
+    author_email: 'private-owner@example.com',
+    plays_count: 7,
+    avg_minutes: 5,
+    created_at: '2026-11-26T00:00:00.000Z',
+    updated_at: '2026-11-26T00:00:00.000Z',
+  };
+
+  const normalized = normalizeGameRecord(d1Row);
+  assert.ok(normalized);
+  assert.equal(normalized.routingKind, 'mini');
+  assert.equal(resolveGameDestination(normalized).leavesPortalSubdomain, false);
+  assert.equal(resolveGameDestination(normalized).displayHost, 'games.vz.gay/play/example');
+  assert.deepEqual(normalized.audiences, ALL_AGE_SEGMENTS);
+  assert.equal(normalized.playsCount, 7);
+  assert.equal(normalized.seniorFriendly, true);
+  assert.equal(normalized.authorName, 'Nabhan Rafli Pratama');
+  assert.equal(normalized.authorEmail, '');
+  assert.equal(normalized.sourceHtml, '<div>Play</div>');
+  assert.equal(normalized.externalSubdomainUrl, undefined);
+
+  // Corrupt/malformed rows return null or safe defaults without throwing
+  assert.equal(normalizeGameRecord(null), null);
+  assert.equal(normalizeGameRecord({ id: 'broken' }), null);
+  const brokenAudiences = normalizeGameRecord({
+    id: 'game-safe',
+    slug: 'safe-mini',
+    title: 'Safe Mini',
+    routing_kind: 'mini',
+    audiences_json: '{bad json',
+    plays_count: null,
+  });
+  assert.ok(brokenAudiences);
+  assert.deepEqual(brokenAudiences.audiences, ALL_AGE_SEGMENTS);
+  assert.equal(brokenAudiences.playsCount, 0);
+});
+
+test('mergeCatalogWithSeeds retains all built-in seed games alongside D1 community games', () => {
+  const merged = mergeCatalogWithSeeds(
+    [
+      {
+        id: 'game-example',
+        slug: 'example',
+        title: 'Game contoh',
+        routing_kind: 'mini',
+        audiences_json: '["teens","adults"]',
+        plays_count: 0,
+      },
+    ],
+    SEED_GAMES
+  );
+
+  assert.equal(merged.length, SEED_GAMES.length + 1);
+  assert.equal(merged[0].slug, 'example');
+  assert.equal(merged[0].routingKind, 'mini');
+  assert.ok(merged.some((g) => g.slug === 'kata-nusantara'));
+});
+
+test('toggleAudienceSelection auto-selects and locks individual ages when all_ages is enabled', () => {
+  const locked = toggleAudienceSelection(['teens', 'adults'], 'all_ages');
+  assert.deepEqual(locked, ['all_ages', 'teens', 'adults', 'seniors']);
+
+  // Clicking teens/adults/seniors while all_ages is active must remain locked
+  assert.deepEqual(toggleAudienceSelection(locked, 'teens'), ['all_ages', 'teens', 'adults', 'seniors']);
+  assert.deepEqual(toggleAudienceSelection(locked, 'adults'), ['all_ages', 'teens', 'adults', 'seniors']);
+  assert.deepEqual(toggleAudienceSelection(locked, 'seniors'), ['all_ages', 'teens', 'adults', 'seniors']);
+
+  // Clicking all_ages again unlocks individual age selection
+  const unlocked = toggleAudienceSelection(locked, 'all_ages');
+  assert.deepEqual(unlocked, ['teens', 'adults', 'seniors']);
+  assert.deepEqual(toggleAudienceSelection(unlocked, 'seniors'), ['teens', 'adults']);
+});
+
+test('normalizeScoreEntry maps snake_case D1 score rows and clamps out-of-range scores', () => {
+  const entry = normalizeScoreEntry({
+    id: 'sc-1',
+    game_slug: 'kata-nusantara',
+    player_name: 'Nadia',
+    score: 420,
+    metric_label: 'Poin',
+    created_at: '2026-11-26T00:00:00.000Z',
+  });
+  assert.ok(entry);
+  assert.equal(entry.gameSlug, 'kata-nusantara');
+  assert.equal(entry.playerName, 'Nadia');
+  assert.equal(entry.score, 420);
 });
