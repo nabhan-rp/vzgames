@@ -32,20 +32,25 @@ SPONSOR_DOMAIN = "jajanserver.com"
 
 # 1. Cloudflare D1 Database for Game Catalog, Scores & Abuse Tickets:
 #    npx wrangler d1 create vz_games_db
-#    npx wrangler d1 execute vz_games_db --remote --file=cloudflare/schema.sql
-# [[d1_databases]]
-# binding = "GAMES_DB"
-# database_name = "vz_games_db"
-# database_id = "<YOUR_D1_DATABASE_ID>"
+     npx wrangler d1 execute vz_games_db --remote --file=cloudflare/schema.sql
+ [[d1_databases]]
+ binding = "GAMES_DB"
+ database_name = "vz_games_db"
+ database_id = "c025fb9a-60bb-48d1-b37e-04577685cee9"
 
 # 2. Cloudflare KV Namespace for Fast Hostname -> Game Slug Edge Lookup Cache:
 #    npx wrangler kv namespace create GAMES_KV
-# [[kv_namespaces]]
-# binding = "GAMES_KV"
-# id = "<YOUR_KV_NAMESPACE_ID>"
+ [[kv_namespaces]]
+ binding = "GAMES_KV"
+ id = "4d2d67b42c8a459fb347288688fad946"
 
 # 3. Cloudflare R2 Bucket for Creator Uploaded HTML5/JS/CSS Game Bundles:
 #    npx wrangler r2 bucket create vz-games-bundles
-# [[r2_buckets]]
-# binding = "GAMES_R2"
-# bucket_name = "vz-games-bundles"
+ [[r2_buckets]]
+ binding = "GAMES_R2"
+ bucket_name = "vz-games-bundles"
+
+
+
+
+
