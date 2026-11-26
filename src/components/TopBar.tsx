@@ -1,0 +1,161 @@
+import { useState } from 'react';
+import { Menu, ShieldCheck, X } from 'lucide-react';
+import { getCopy } from '../data/i18n';
+import type { ActiveView, AuthUser, Language } from '../types/games';
+
+interface TopBarProps {
+  lang: Language;
+  activeView: ActiveView;
+  user: AuthUser;
+  isAdminOwner: boolean;
+  onNavigate: (view: ActiveView) => void;
+  onOpenSso: () => void;
+}
+
+export function TopBar({
+  lang,
+  activeView,
+  user,
+  isAdminOwner,
+  onNavigate,
+  onOpenSso,
+}: TopBarProps) {
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const t = getCopy(lang);
+
+  const navItems: { id: ActiveView; label: string }[] = [
+    { id: 'hub', label: t.nav.explore },
+    { id: 'studio', label: t.nav.studio },
+    { id: 'routing_matrix', label: t.nav.routing },
+    ...(isAdminOwner ? [{ id: 'cloudflare_stack' as ActiveView, label: t.nav.cloudflare }] : []),
+  ];
+
+  const isNavActive = (id: ActiveView) => {
+    if (id === 'hub' && (activeView === 'hub' || activeView === 'play_mini' || activeView === 'standalone_host')) {
+      return true;
+    }
+    return activeView === id;
+  };
+
+  return (
+    <>
+      <header className="sticky top-0 z-30 bg-[#FAFAFA]/95 dark:bg-[#0B0D11]/95 border-b border-slate-200 dark:border-[#232732]">
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
+          {/* Zone 1: Single-line Brand Wordmark */}
+          <button
+            type="button"
+            onClick={() => onNavigate('hub')}
+            className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-md"
+          >
+            VZ Games
+          </button>
+
+          {/* Zone 2: 4 Clean Single-Line Nav Links */}
+          <nav
+            aria-label="Primary navigation"
+            className="hidden md:flex items-center gap-6 text-sm font-medium"
+          >
+            {navItems.map((item) => {
+              const active = isNavActive(item.id);
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onNavigate(item.id)}
+                  className={`py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 ${
+                    active
+                      ? 'text-slate-900 dark:text-white border-blue-600 dark:border-blue-400'
+                      : 'text-slate-600 dark:text-slate-400 border-transparent hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Zone 3: Single Primary Action (+ Mobile Menu Button on small screens) */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenSso}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 dark:hover:bg-blue-700 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer max-w-[180px]"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">
+                {user.isAuthenticated ? user.name : t.nav.signIn}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              aria-label="Open navigation menu"
+              className="md:hidden p-2 rounded-lg border border-slate-200 dark:border-[#232732] text-slate-700 dark:text-slate-200 cursor-pointer"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Mobile Drawer */}
+      {drawerOpen && (
+        <div
+          className="fixed inset-0 z-50 md:hidden bg-slate-950/60 flex justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mobile menu"
+        >
+          <div className="w-72 max-w-[85vw] h-full bg-white dark:bg-[#13161C] border-l border-slate-200 dark:border-[#232732] p-5 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-[#232732]">
+                <span className="font-display font-bold text-slate-900 dark:text-white">
+                  VZ Games
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(false)}
+                  aria-label="Close navigation menu"
+                  className="p-2 rounded-lg text-slate-600 dark:text-slate-300 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <div className="mt-4 flex flex-col gap-1">
+                {navItems.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      onNavigate(item.id);
+                      setDrawerOpen(false);
+                    }}
+                    className={`w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium cursor-pointer ${
+                      isNavActive(item.id)
+                        ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1C212D]'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setDrawerOpen(false);
+                onOpenSso();
+              }}
+              className="w-full py-2.5 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold cursor-pointer"
+            >
+              {user.isAuthenticated ? user.email || user.name : t.nav.signIn}
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

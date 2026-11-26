@@ -1,0 +1,564 @@
+import type { DailyChallenge, GameRecord, ScoreEntry } from '../types/games';
+
+export interface StarterTemplate {
+  id: string;
+  labelId: string;
+  labelEn: string;
+  summaryId: string;
+  summaryEn: string;
+  routingKind: 'mini' | 'standalone';
+  html: string;
+  css: string;
+  js: string;
+}
+
+export const CREATOR_STARTER_TEMPLATES: StarterTemplate[] = [
+  {
+    id: 'canvas-arcade',
+    labelId: 'Kanvas Arcade 2D',
+    labelEn: '2D Canvas Arcade',
+    summaryId: 'Template arena refleks berbasis HTML5 Canvas dengan skor langsung ke VZ Games.',
+    summaryEn: 'Reflex arena template built with HTML5 Canvas and live score bridge to VZ Games.',
+    routingKind: 'standalone',
+    html: `<main class="stage">
+  <header class="hud">
+    <div><span>SKOR</span><strong id="score">0</strong></div>
+    <div><span>NYAWA</span><strong id="hp">3</strong></div>
+    <button id="btn-reset" type="button">Ulangi</button>
+  </header>
+  <canvas id="c" width="640" height="400"></canvas>
+  <p class="hint">Gerakkan kursor atau sentuh layar untuk menangkap orb biru dan hindari meteor merah.</p>
+</main>`,
+    css: `body { background: #0b0d11; color: #f8fafc; }
+.stage { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; gap: 12px; padding: 16px; }
+.hud { display: flex; align-items: center; gap: 24px; font-size: 13px; }
+.hud span { display: block; font-size: 10px; color: #94a3b8; letter-spacing: 0.08em; }
+.hud strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+.hud button { background: #2563eb; color: #fff; border: 0; border-radius: 8px; padding: 8px 14px; font-weight: 600; cursor: pointer; }
+canvas { width: min(100%, 640px); height: auto; aspect-ratio: 16/10; background: #13161c; border: 1px solid #232732; border-radius: 12px; }
+.hint { margin: 0; font-size: 12px; color: #94a3b8; }`,
+    js: `const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const scoreEl = document.getElementById('score');
+const hpEl = document.getElementById('hp');
+let playerX = 320, score = 0, hp = 3, items = [], alive = true;
+
+function reset() {
+  score = 0; hp = 3; items = []; alive = true;
+  scoreEl.textContent = '0'; hpEl.textContent = '3';
+}
+document.getElementById('btn-reset').addEventListener('click', reset);
+
+function updatePointer(clientX) {
+  const rect = canvas.getBoundingClientRect();
+  playerX = Math.max(24, Math.min(canvas.width - 24, ((clientX - rect.left) / rect.width) * canvas.width));
+}
+canvas.addEventListener('mousemove', (e) => updatePointer(e.clientX));
+canvas.addEventListener('touchmove', (e) => { if (e.touches[0]) updatePointer(e.touches[0].clientX); }, { passive: true });
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05);
+  last = now;
+  ctx.fillStyle = '#13161c';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  if (alive) {
+    if (Math.random() < dt * 2.4) {
+      items.push({ x: 24 + Math.random() * (canvas.width - 48), y: -12, bad: Math.random() < 0.32, v: 130 + Math.random() * 90 });
+    }
+    for (let i = items.length - 1; i >= 0; i--) {
+      const it = items[i];
+      it.y += it.v * dt;
+      ctx.beginPath();
+      ctx.arc(it.x, it.y, it.bad ? 11 : 9, 0, Math.PI * 2);
+      ctx.fillStyle = it.bad ? '#ef4444' : '#3b82f6';
+      ctx.fill();
+      if (Math.hypot(it.x - playerX, it.y - 360) < 28) {
+        if (it.bad) {
+          hp -= 1; hpEl.textContent = String(hp);
+          if (hp <= 0) { alive = false; window.vzGamesBridge.reportScore(score, 'Poin'); }
+        } else {
+          score += 10; scoreEl.textContent = String(score);
+        }
+        items.splice(i, 1);
+      } else if (it.y > canvas.height + 20) {
+        items.splice(i, 1);
+      }
+    }
+  } else {
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 26px system-ui';
+    ctx.textAlign = 'center';
+    ctx.fillText('Permainan Selesai · Skor ' + score, canvas.width / 2, canvas.height / 2);
+  }
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(playerX - 28, 354, 56, 12);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);`,
+  },
+  {
+    id: 'trivia-quiz',
+    labelId: 'Kuis Wawasan Interaktif',
+    labelEn: 'Interactive Trivia Quiz',
+    summaryId: 'Kuis pilihan ganda cepat untuk semua usia, cocok untuk mini-game atau subdomain edukasi.',
+    summaryEn: 'Fast multiple-choice trivia quiz for all ages, ready for mini-games or standalone subdomains.',
+    routingKind: 'mini',
+    html: `<main class="wrap">
+  <div class="card">
+    <p id="meta" class="meta">Pertanyaan 1 / 3</p>
+    <h1 id="q">Memuat...</h1>
+    <div id="opts" class="opts"></div>
+    <p id="status" class="status"></p>
+  </div>
+</main>`,
+    css: `body { background: #fafafa; color: #0f172a; }
+.wrap { display: grid; place-items: center; height: 100vh; padding: 20px; }
+.card { width: min(100%, 540px); background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 24px; }
+.meta { margin: 0 0 8px; font-size: 12px; color: #2563eb; font-weight: 600; }
+h1 { margin: 0 0 18px; font-size: 20px; line-height: 1.4; }
+.opts { display: grid; gap: 10px; }
+.opts button { text-align: left; padding: 12px 14px; border-radius: 10px; border: 1px solid #cbd5e1; background: #fff; font-size: 15px; cursor: pointer; }
+.opts button:hover { border-color: #2563eb; background: #eff6ff; }
+.status { margin: 16px 0 0; font-size: 13px; color: #475569; font-weight: 600; }`,
+    js: `const qs = [
+  { q: 'Protokol standar apa yang melayani subdomain *.game.vz.gay secara aman?', a: ['HTTPS / TLS Edge', 'FTP Polos', 'Telnet'], ok: 0 },
+  { q: 'Di mana mini-game VZ Games dijalankan?', a: ['Di luar ekosistem', 'Langsung di games.vz.gay', 'Melalui aplikasi desktop'], ok: 1 },
+  { q: 'Layanan database SQLite serverless Cloudflare disebut?', a: ['Cloudflare D1', 'LocalStorage', 'MySQL CPanel'], ok: 0 }
+];
+let idx = 0, score = 0;
+function render() {
+  const meta = document.getElementById('meta');
+  const qEl = document.getElementById('q');
+  const opts = document.getElementById('opts');
+  const status = document.getElementById('status');
+  opts.innerHTML = '';
+  if (idx >= qs.length) {
+    meta.textContent = 'Selesai';
+    qEl.textContent = 'Skor Akhir Anda: ' + score + ' / ' + (qs.length * 100);
+    window.vzGamesBridge.reportScore(score, 'Skor Kuis');
+    const b = document.createElement('button');
+    b.textContent = 'Main Lagi';
+    b.onclick = () => { idx = 0; score = 0; status.textContent = ''; render(); };
+    opts.appendChild(b);
+    return;
+  }
+  const cur = qs[idx];
+  meta.textContent = 'Pertanyaan ' + (idx + 1) + ' / ' + qs.length + ' · Skor ' + score;
+  qEl.textContent = cur.q;
+  cur.a.forEach((txt, i) => {
+    const b = document.createElement('button');
+    b.textContent = txt;
+    b.onclick = () => {
+      if (i === cur.ok) { score += 100; status.textContent = 'Benar! +100 poin'; }
+      else { status.textContent = 'Jawaban tepat: ' + cur.a[cur.ok]; }
+      idx += 1;
+      setTimeout(render, 450);
+    };
+    opts.appendChild(b);
+  });
+}
+render();`,
+  },
+  {
+    id: 'memory-tap',
+    labelId: 'Papan Fokus & Memori',
+    labelEn: 'Focus & Memory Board',
+    summaryId: 'Papan latihan memori berhuruf besar yang ramah mata untuk pengguna dewasa dan lansia.',
+    summaryEn: 'Large-type memory board designed for comfortable play across adults and seniors.',
+    routingKind: 'mini',
+    html: `<main class="board-wrap">
+  <header class="top">
+    <strong>Latihan Pasangan Simbol</strong>
+    <span id="moves">Langkah: 0</span>
+  </header>
+  <section id="grid" class="grid"></section>
+</main>`,
+    css: `body { background: #f8fafc; color: #0f172a; }
+.board-wrap { max-width: 440px; margin: 0 auto; padding: 24px 16px; display: flex; flex-direction: column; gap: 16px; }
+.top { display: flex; justify-content: space-between; align-items: center; font-size: 16px; }
+.grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.tile { aspect-ratio: 1; font-size: 26px; font-weight: 700; border-radius: 12px; border: 2px solid #cbd5e1; background: #fff; cursor: pointer; }
+.tile.open { background: #eff6ff; border-color: #2563eb; }
+.tile.matched { background: #ecfdf5; border-color: #16a34a; color: #15803d; }`,
+    js: `const symbols = ['A','B','C','D','E','F','G','H'];
+const deck = [...symbols, ...symbols].sort(() => Math.random() - 0.5);
+const grid = document.getElementById('grid');
+const movesEl = document.getElementById('moves');
+let open = [], matched = new Set(), moves = 0;
+
+function draw() {
+  grid.innerHTML = '';
+  deck.forEach((sym, i) => {
+    const btn = document.createElement('button');
+    const isOpen = open.includes(i) || matched.has(i);
+    btn.className = 'tile' + (matched.has(i) ? ' matched' : isOpen ? ' open' : '');
+    btn.textContent = isOpen ? sym : '?';
+    btn.onclick = () => {
+      if (isOpen || open.length === 2) return;
+      open.push(i);
+      draw();
+      if (open.length === 2) {
+        moves += 1; movesEl.textContent = 'Langkah: ' + moves;
+        const [a, b] = open;
+        if (deck[a] === deck[b]) {
+          matched.add(a); matched.add(b); open = [];
+          if (matched.size === deck.length) {
+            window.vzGamesBridge.reportScore(Math.max(100, 1000 - moves * 20), 'Skor Efisiensi');
+          }
+          draw();
+        } else {
+          setTimeout(() => { open = []; draw(); }, 650);
+        }
+      }
+    };
+    grid.appendChild(btn);
+  });
+}
+draw();`,
+  },
+];
+
+export const SEED_GAMES: GameRecord[] = [
+  // =========================================================================
+  // 6 BUILT-IN MINI GAMES (routingKind: 'mini' -> stays on games.vz.gay/play/:slug)
+  // =========================================================================
+  {
+    id: 'game-kata-nusantara',
+    slug: 'kata-nusantara',
+    title: 'Kata Nusantara',
+    subtitle: 'Tebak kata 5 huruf berbahasa Indonesia & Inggris dengan petunjuk semantik',
+    description:
+      'Latih perbendaharaan kata dan deduksi logis lewat teka-teki 5 huruf harian maupun bebas. Dirancang dengan ubin kontras tinggi yang nyaman dibaca remaja, dewasa, hingga lansia.',
+    routingKind: 'mini',
+    category: 'word_language',
+    audiences: ['all_ages', 'adults', 'seniors'],
+    seniorFriendly: true,
+    status: 'published',
+    builtinKey: 'kata-nusantara',
+    coverTheme: 'cobalt',
+    iconName: 'type',
+    version: '1.2.0',
+    authorId: 'auth0|vz-core-studio',
+    authorName: 'VZ Games Studio',
+    authorEmail: 'studio@vz.gay',
+    playsCount: 18420,
+    avgMinutes: 5,
+    featured: true,
+    createdAt: '2026-10-12T08:00:00.000Z',
+    updatedAt: '2026-11-24T10:15:00.000Z',
+  },
+  {
+    id: 'game-cari-kata',
+    slug: 'cari-kata',
+    title: 'Cari Kata Santai',
+    subtitle: 'Pencarian kata berhuruf besar dengan sistem bantuan 4 tingkat tanpa batas waktu',
+    description:
+      'Permainan pencarian kata tematik yang ramah mata dengan ubin sentuh besar (>=44px), kontras tinggi, serta bantuan bertahap (huruf, arah, baris, posisi awal) tanpa tekanan timer.',
+    routingKind: 'mini',
+    category: 'memory_focus',
+    audiences: ['all_ages', 'adults', 'seniors'],
+    seniorFriendly: true,
+    status: 'published',
+    builtinKey: 'cari-kata',
+    coverTheme: 'emerald',
+    iconName: 'search',
+    version: '1.1.0',
+    authorId: 'auth0|vz-core-studio',
+    authorName: 'VZ Games Studio',
+    authorEmail: 'studio@vz.gay',
+    playsCount: 14210,
+    avgMinutes: 7,
+    featured: true,
+    createdAt: '2026-10-18T09:00:00.000Z',
+    updatedAt: '2026-11-23T14:20:00.000Z',
+  },
+  {
+    id: 'game-neon-orbit',
+    slug: 'neon-orbit',
+    title: 'Orbit Reflex',
+    subtitle: 'Arcade kanvas 2D berkecepatan tinggi dengan 3 arketipe rintangan & sistem kombo',
+    description:
+      'Kendalikan wahana pengorbit di jalur konsentris, kumpulkan inti energi, dan hindari Sweeper, Seeker Pulse, serta Orbital Barrier dengan telegraph visual-audio yang presisi.',
+    routingKind: 'mini',
+    category: 'arcade_reflex',
+    audiences: ['teens', 'adults'],
+    seniorFriendly: false,
+    status: 'published',
+    builtinKey: 'neon-orbit',
+    coverTheme: 'rose',
+    iconName: 'zap',
+    version: '1.4.0',
+    authorId: 'auth0|vz-core-studio',
+    authorName: 'VZ Games Studio',
+    authorEmail: 'studio@vz.gay',
+    playsCount: 22950,
+    avgMinutes: 4,
+    featured: true,
+    createdAt: '2026-10-20T11:30:00.000Z',
+    updatedAt: '2026-11-25T07:45:00.000Z',
+  },
+  {
+    id: 'game-taktik-2048',
+    slug: 'taktik-2048',
+    title: 'Taktik 2048+',
+    subtitle: 'Strategi penggabungan angka papan 4×4 lengkap dengan fitur batal langkah (Undo)',
+    description:
+      'Susun strategi penggabungan ubin pangkat dua menuju 2048 dan seterusnya. Mendukung tombol arah keyboard (WASD/Panah), tombol navigasi layar, dan 1-langkah Undo.',
+    routingKind: 'mini',
+    category: 'strategy_board',
+    audiences: ['all_ages', 'teens', 'adults'],
+    seniorFriendly: true,
+    status: 'published',
+    builtinKey: 'taktik-2048',
+    coverTheme: 'amber',
+    iconName: 'grid',
+    version: '1.0.5',
+    authorId: 'auth0|vz-core-studio',
+    authorName: 'VZ Games Studio',
+    authorEmail: 'studio@vz.gay',
+    playsCount: 16380,
+    avgMinutes: 8,
+    createdAt: '2026-10-25T10:00:00.000Z',
+    updatedAt: '2026-11-22T16:10:00.000Z',
+  },
+  {
+    id: 'game-sudoku-klasik',
+    slug: 'sudoku-klasik',
+    title: 'Sudoku Klasik',
+    subtitle: 'Pilihan papan 6×6 ramah lansia dan papan 9×9 klasik dengan deteksi konflik instan',
+    description:
+      'Asah ketajaman logika harian dengan dua ukuran papan: mode Santai 6×6 berhuruf ekstra besar dan mode Klasik 9×9, lengkap dengan sorotan konflik otomatis dan petunjuk pintar.',
+    routingKind: 'mini',
+    category: 'logic_puzzle',
+    audiences: ['all_ages', 'adults', 'seniors'],
+    seniorFriendly: true,
+    status: 'published',
+    builtinKey: 'sudoku-klasik',
+    coverTheme: 'teal',
+    iconName: 'hash',
+    version: '1.3.0',
+    authorId: 'auth0|vz-core-studio',
+    authorName: 'VZ Games Studio',
+    authorEmail: 'studio@vz.gay',
+    playsCount: 19640,
+    avgMinutes: 10,
+    createdAt: '2026-11-01T08:00:00.000Z',
+    updatedAt: '2026-11-24T19:00:00.000Z',
+  },
+  {
+    id: 'game-sandi-memori',
+    slug: 'sandi-memori',
+    title: 'Sandi Memori Pro',
+    subtitle: 'Latihan memori kerja spasial & urutan nada pentatonik untuk menjaga fokus otak',
+    description:
+      'Perhatikan pola ubin bernada harmonis lalu ulangi urutannya di setiap ronde. Setiap putaran menambah panjang sekuens untuk melatih daya ingat jangka pendek segala usia.',
+    routingKind: 'mini',
+    category: 'memory_focus',
+    audiences: ['all_ages', 'teens', 'adults', 'seniors'],
+    seniorFriendly: true,
+    status: 'published',
+    builtinKey: 'sandi-memori',
+    coverTheme: 'slate',
+    iconName: 'brain',
+    version: '1.0.2',
+    authorId: 'auth0|vz-core-studio',
+    authorName: 'VZ Games Studio',
+    authorEmail: 'studio@vz.gay',
+    playsCount: 11290,
+    avgMinutes: 5,
+    createdAt: '2026-11-04T09:15:00.000Z',
+    updatedAt: '2026-11-21T12:00:00.000Z',
+  },
+
+  // =========================================================================
+  // STANDALONE GAMES (routingKind: 'standalone' -> routes to *.game.vz.gay)
+  // =========================================================================
+  {
+    id: 'game-inkframeflipbook',
+    slug: 'inkframeflipbook',
+    title: 'InkFrame Flipbook',
+    subtitle: 'Pengalaman flipbook interaktif & narasi literasi digital di subdomain mandiri',
+    description:
+      'Aplikasi permainan buku lipat (flipbook) dan penceritaan visual interaktif yang berjalan mandiri pada subdomain inkframeflipbook.game.vz.gay (terhubung pula dengan ekosistem semangatliterasi.orgz.top).',
+    routingKind: 'standalone',
+    category: 'narrative_interactive',
+    audiences: ['all_ages', 'teens', 'adults', 'seniors'],
+    seniorFriendly: true,
+    status: 'published',
+    externalSubdomainUrl: 'https://inkframeflipbook.game.vz.gay',
+    altDomain: 'flipbook.semangatliterasi.orgz.top',
+    coverTheme: 'cobalt',
+    iconName: 'book-open',
+    version: '2.1.0',
+    authorId: 'auth0|galbay-creator',
+    authorName: 'Nabhan RP · Galbay',
+    authorEmail: 'nabhan@vz.gay',
+    playsCount: 31400,
+    avgMinutes: 12,
+    featured: true,
+    createdAt: '2026-09-10T08:00:00.000Z',
+    updatedAt: '2026-11-24T09:30:00.000Z',
+  },
+  {
+    id: 'game-republikjomokerto',
+    slug: 'republikjomokerto',
+    title: 'Republik Jomokerto',
+    subtitle: 'Simulasi komunitas, ekonomi kota, & kebijakan publik berbasis web mandiri',
+    description:
+      'Game simulasi tata kota dan dinamika komunitas dengan skenario keputusan warga. Dijalankan pada subdomain terpisah republikjomokerto.game.vz.gay untuk performa aset penuh.',
+    routingKind: 'standalone',
+    category: 'strategy_board',
+    audiences: ['teens', 'adults'],
+    seniorFriendly: false,
+    status: 'published',
+    externalSubdomainUrl: 'https://republikjomokerto.game.vz.gay',
+    coverTheme: 'amber',
+    iconName: 'landmark',
+    version: '1.8.0',
+    authorId: 'auth0|galbay-creator',
+    authorName: 'Komunitas VZ Play',
+    authorEmail: 'community@vz.gay',
+    playsCount: 27840,
+    avgMinutes: 18,
+    createdAt: '2026-09-22T10:00:00.000Z',
+    updatedAt: '2026-11-23T18:00:00.000Z',
+  },
+  {
+    id: 'game-reaksi-cepat',
+    slug: 'reaksi-cepat',
+    title: 'Uji Refleks & Kognisi',
+    subtitle: 'Game HTML5 kreator di subdomain reaksi-cepat.game.vz.gay (Hosted di R2)',
+    description:
+      'Contoh game mandiri hasil publikasi Creator Studio VZ Games yang langsung mendapatkan isolasi subdomain *.game.vz.gay serta pengiriman skor ke papan peringkat global.',
+    routingKind: 'standalone',
+    category: 'arcade_reflex',
+    audiences: ['teens', 'adults', 'seniors'],
+    seniorFriendly: true,
+    status: 'published',
+    sourceHtml: `<main class="box">
+  <p class="kicker">reaksi-cepat.game.vz.gay</p>
+  <h1>Uji Kecepatan Reaksi</h1>
+  <p id="desc" class="desc">Klik tombol mulai, tunggu panel berubah menjadi hijau, lalu klik secepat mungkin.</p>
+  <button id="pad" class="pad idle" type="button">Klik untuk Mulai</button>
+  <p id="best" class="best">Rekor terbaik sesi ini: —</p>
+</main>`,
+    sourceCss: `body { background: #0b0d11; color: #f8fafc; }
+.box { max-width: 520px; margin: 0 auto; height: 100vh; display: flex; flex-direction: column; justify-content: center; gap: 16px; padding: 24px; text-align: center; }
+.kicker { margin: 0; font-family: ui-monospace, monospace; font-size: 12px; color: #60a5fa; }
+h1 { margin: 0; font-size: 28px; }
+.desc { margin: 0; font-size: 14px; color: #94a3b8; }
+.pad { height: 180px; border-radius: 16px; border: 1px solid #334155; font-size: 20px; font-weight: 700; cursor: pointer; color: #fff; transition: background 0.12s ease; }
+.pad.idle { background: #1e293b; }
+.pad.wait { background: #92400e; }
+.pad.go { background: #15803d; }
+.best { margin: 0; font-size: 13px; color: #cbd5e1; font-family: ui-monospace, monospace; }`,
+    sourceJs: `const pad = document.getElementById('pad');
+const bestEl = document.getElementById('best');
+let state = 'idle', startAt = 0, timer = null, bestMs = Infinity;
+
+pad.addEventListener('click', () => {
+  if (state === 'idle') {
+    state = 'wait';
+    pad.className = 'pad wait';
+    pad.textContent = 'Tunggu warna HIJAU...';
+    timer = setTimeout(() => {
+      state = 'go';
+      startAt = performance.now();
+      pad.className = 'pad go';
+      pad.textContent = 'KLIK SEKARANG!';
+    }, 1200 + Math.random() * 2200);
+  } else if (state === 'wait') {
+    clearTimeout(timer);
+    state = 'idle';
+    pad.className = 'pad idle';
+    pad.textContent = 'Terlalu cepat! Klik untuk coba lagi';
+  } else if (state === 'go') {
+    const ms = Math.round(performance.now() - startAt);
+    bestMs = Math.min(bestMs, ms);
+    const score = Math.max(50, 1000 - ms);
+    bestEl.textContent = 'Rekor terbaik sesi ini: ' + bestMs + ' ms (Skor ' + score + ')';
+    window.vzGamesBridge.reportScore(score, ms + ' ms');
+    state = 'idle';
+    pad.className = 'pad idle';
+    pad.textContent = ms + ' ms! Klik untuk ronde baru';
+  }
+});`,
+    coverTheme: 'teal',
+    iconName: 'gauge',
+    version: '1.0.0',
+    authorId: 'auth0|galbay-creator',
+    authorName: 'Nabhan RP · Galbay',
+    authorEmail: 'nabhan@vz.gay',
+    playsCount: 6420,
+    avgMinutes: 3,
+    createdAt: '2026-11-12T10:00:00.000Z',
+    updatedAt: '2026-11-24T11:20:00.000Z',
+  },
+];
+
+export const SEED_SCORES: ScoreEntry[] = [
+  {
+    id: 'sc-1',
+    gameSlug: 'neon-orbit',
+    playerName: 'Raka Pratama',
+    score: 1840,
+    metricLabel: 'Poin',
+    createdAt: '2026-11-25T05:10:00.000Z',
+  },
+  {
+    id: 'sc-2',
+    gameSlug: 'kata-nusantara',
+    playerName: 'Ibu Sari W.',
+    score: 600,
+    metricLabel: 'Tebak 2/6',
+    createdAt: '2026-11-25T04:40:00.000Z',
+  },
+  {
+    id: 'sc-3',
+    gameSlug: 'taktik-2048',
+    playerName: 'Dinda Kusuma',
+    score: 4920,
+    metricLabel: 'Ubin 512',
+    createdAt: '2026-11-24T22:15:00.000Z',
+  },
+  {
+    id: 'sc-4',
+    gameSlug: 'sudoku-klasik',
+    playerName: 'Pak Hendra',
+    score: 950,
+    metricLabel: '9×9 Selesai',
+    createdAt: '2026-11-24T19:05:00.000Z',
+  },
+  {
+    id: 'sc-5',
+    gameSlug: 'cari-kata',
+    playerName: 'Nadia Putri',
+    score: 800,
+    metricLabel: '6/6 Kata',
+    createdAt: '2026-11-24T17:30:00.000Z',
+  },
+  {
+    id: 'sc-6',
+    gameSlug: 'sandi-memori',
+    playerName: 'Budi Santoso',
+    score: 720,
+    metricLabel: 'Ronde 8',
+    createdAt: '2026-11-24T15:00:00.000Z',
+  },
+];
+
+export function getDailyChallengeForToday(): DailyChallenge {
+  const dateKey = new Date().toISOString().slice(0, 10);
+  return {
+    dateKey,
+    gameSlug: 'kata-nusantara',
+    gameTitle: 'Kata Nusantara',
+    targetScore: 400,
+    rewardPoints: 150,
+    descriptionId: 'Selesaikan 1 teka-teki Kata Nusantara hari ini langsung di games.vz.gay (tanpa keluar subdomain).',
+    descriptionEn: 'Solve 1 Kata Nusantara word puzzle today directly inside games.vz.gay (no subdomain exit).',
+  };
+}

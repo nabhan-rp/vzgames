@@ -1,0 +1,111 @@
+import { ExternalLink } from 'lucide-react';
+import { getCopy } from '../data/i18n';
+import type { ActiveView, Language, LegalTab } from '../types/games';
+
+interface BrandFooterProps {
+  lang: Language;
+  onOpenLegal: (tab: LegalTab) => void;
+  onNavigate: (view: ActiveView) => void;
+}
+
+const ECOSYSTEM_LINKS = [
+  { label: 'vz.gay', href: 'https://vz.gay' },
+  { label: 'play.vz.gay', href: 'https://play.vz.gay' },
+  { label: 'desk.vz.gay', href: 'https://desk.vz.gay' },
+  { label: 'builder.vz.gay', href: 'https://builder.vz.gay' },
+  { label: 'mail.vz.gay', href: 'https://mail.vz.gay' },
+  { label: 'files.vz.gay', href: 'https://files.vz.gay' },
+];
+
+export function BrandFooter({
+  lang,
+  onOpenLegal,
+  onNavigate,
+}: BrandFooterProps) {
+  const t = getCopy(lang);
+
+  return (
+    <footer className="mt-16 border-t border-slate-200 dark:border-[#232732] bg-white dark:bg-[#0E1117]">
+      <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-10 grid grid-cols-1 md:grid-cols-3 gap-8">
+        <div className="space-y-2">
+          <div className="font-display font-bold text-base text-slate-900 dark:text-white">
+            VZ Games · games.vz.gay
+          </div>
+          <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+            {t.footer.operator}
+          </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+            {t.footer.sponsor}
+          </p>
+          <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400 pt-1">
+            {t.footer.routingNote}
+          </p>
+        </div>
+
+        <div className="space-y-2.5">
+          <div className="text-xs font-semibold text-slate-900 dark:text-white">
+            {t.footer.ecosystemTitle}
+          </div>
+          <ul className="grid grid-cols-2 gap-1.5 text-xs">
+            {ECOSYSTEM_LINKS.map((link) => (
+              <li key={link.label}>
+                <a
+                  href={link.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
+                >
+                  <span className="font-mono">{link.label}</span>
+                  <ExternalLink className="w-3 h-3 opacity-60" />
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <div className="space-y-2.5">
+          <div className="text-xs font-semibold text-slate-900 dark:text-white">
+            {t.footer.legalTitle}
+          </div>
+          <div className="flex flex-col items-start gap-1.5 text-xs">
+            <button
+              type="button"
+              onClick={() => onOpenLegal('terms')}
+              className="text-slate-600 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
+            >
+              {t.footer.terms}
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenLegal('privacy')}
+              className="text-slate-600 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
+            >
+              {t.footer.privacy}
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenLegal('storage')}
+              className="text-slate-600 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
+            >
+              {t.footer.storage}
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenLegal('abuse')}
+              className="text-slate-600 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
+            >
+              {t.footer.abuse}
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('changelog')}
+              className="text-slate-600 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
+            >
+              {t.footer.changelog}
+            </button>
+          </div>
+        </div>
+      </div>
+    </footer>
+  );
+}

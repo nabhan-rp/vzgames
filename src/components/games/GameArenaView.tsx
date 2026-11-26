@@ -1,0 +1,201 @@
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, ExternalLink, Globe, ShieldCheck, Trophy } from 'lucide-react';
+import type { GameRecord, Language } from '../../types/games';
+import {
+  buildSandboxedGameDocument,
+  resolveGameDestination,
+} from '../../utils/routingEngine';
+import { CariKataGame } from './CariKataGame';
+import { KataNusantaraGame } from './KataNusantaraGame';
+import { OrbitReflexGame } from './OrbitReflexGame';
+import { SandiMemoriGame } from './SandiMemoriGame';
+import { SudokuKlasikGame } from './SudokuKlasikGame';
+import { Taktik2048Game } from './Taktik2048Game';
+
+interface GameArenaViewProps {
+  game: GameRecord;
+  lang: Language;
+  isStandaloneHostMode: boolean;
+  onBackToPortal: () => void;
+  onRecordScore: (gameSlug: string, score: number, metricLabel: string) => void;
+}
+
+export function GameArenaView({
+  game,
+  lang,
+  isStandaloneHostMode,
+  onBackToPortal,
+  onRecordScore,
+}: GameArenaViewProps) {
+  const [lastScoreBanner, setLastScoreBanner] = useState<string | null>(null);
+  const destination = resolveGameDestination(game);
+
+  const handleScoreSubmit = (score: number, metricLabel: string) => {
+    setLastScoreBanner(
+      lang === 'id'
+        ? `Skor tersimpan: ${score} (${metricLabel})`
+        : `Score saved: ${score} (${metricLabel})`
+    );
+    onRecordScore(game.slug, score, metricLabel);
+  };
+
+  // Listen to postMessage score bridge from sandboxed user-authored games
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      const payload = event.data as { type?: string; score?: unknown; label?: unknown } | null;
+      if (!payload || payload.type !== 'vz_game_score') return;
+      const numeric = Math.max(0, Math.min(10000000, Math.round(Number(payload.score) || 0)));
+      const label = String(payload.label || 'Skor').slice(0, 32);
+      handleScoreSubmit(numeric, label);
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  });
+
+  const sandboxDoc = useMemo(() => {
+    if (game.builtinKey) return null;
+    if (!game.sourceHtml && !game.sourceJs) return null;
+    return buildSandboxedGameDocument({
+      title: game.title,
+      html: game.sourceHtml || '',
+      css: game.sourceCss || '',
+      js: game.sourceJs || '',
+    });
+  }, [game.builtinKey, game.sourceCss, game.sourceHtml, game.sourceJs, game.title]);
+
+  return (
+    <section className="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 sm:py-8">
+      {/* Arena Context Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-slate-200 dark:border-[#232732]">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={onBackToPortal}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-[#2A3040] bg-white dark:bg-[#13161C] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>{lang === 'id' ? 'Kembali ke games.vz.gay' : 'Back to games.vz.gay'}</span>
+          </button>
+
+          <div className="min-w-0">
+            <h1 className="font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-white truncate">
+              {game.title}
+            </h1>
+            <p className="font-mono text-xs text-slate-500 dark:text-slate-400 truncate">
+              {destination.displayHost} · v{game.version} · {game.authorName}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3">
+          {lastScoreBanner && (
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+              <Trophy className="w-3.5 h-3.5" />
+              <span>{lastScoreBanner}</span>
+            </span>
+          )}
+          {game.routingKind === 'standalone' && (
+            <a
+              href={destination.productionUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 dark:hover:bg-blue-700 text-white text-xs font-semibold whitespace-nowrap shrink-0"
+            >
+              <Globe className="w-3.5 h-3.5" />
+              <span>{destination.displayHost}</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          )}
+        </div>
+      </div>
+
+      {/* Standalone Host Banner when previewing *.game.vz.gay */}
+      {isStandaloneHostMode && (
+        <div className="mt-4 px-4 py-3 rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/60 flex flex-wrap items-center justify-between gap-2 text-xs text-blue-950 dark:text-blue-200">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 shrink-0" />
+            <span>
+              {lang === 'id'
+                ? `Mode Subdomain Mandiri Aktif: ${destination.displayHost} — terisolasi penuh dari dashboard games.vz.gay.`
+                : `Standalone Subdomain Active: ${destination.displayHost} — isolated from the games.vz.gay dashboard.`}
+            </span>
+          </div>
+          <span className="font-mono">CSP strict · sandbox</span>
+        </div>
+      )}
+
+      {/* Playable Game Viewport */}
+      <div className="mt-6">
+        {game.builtinKey === 'kata-nusantara' && (
+          <KataNusantaraGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+        )}
+        {game.builtinKey === 'cari-kata' && (
+          <CariKataGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+        )}
+        {game.builtinKey === 'neon-orbit' && (
+          <OrbitReflexGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+        )}
+        {game.builtinKey === 'taktik-2048' && (
+          <Taktik2048Game lang={lang} onScoreSubmit={handleScoreSubmit} />
+        )}
+        {game.builtinKey === 'sudoku-klasik' && (
+          <SudokuKlasikGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+        )}
+        {game.builtinKey === 'sandi-memori' && (
+          <SandiMemoriGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+        )}
+
+        {/* User-Authored Sandboxed HTML5 Runtime (Mini or Standalone) */}
+        {!game.builtinKey && sandboxDoc && (
+          <div className="rounded-2xl overflow-hidden border border-slate-200 dark:border-[#232732] bg-[#0B0D11]">
+            <iframe
+              title={`${game.title} sandbox`}
+              srcDoc={sandboxDoc}
+              sandbox="allow-scripts"
+              referrerPolicy="no-referrer"
+              className="w-full h-[540px] border-0 block"
+            />
+          </div>
+        )}
+
+        {/* External Live Standalone Subdomain Launcher (e.g. inkframeflipbook.game.vz.gay) */}
+        {!game.builtinKey && !sandboxDoc && (
+          <div className="max-w-2xl mx-auto p-6 sm:p-8 rounded-2xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] text-center">
+            <p className="font-mono text-xs text-blue-600 dark:text-blue-400">
+              {destination.displayHost}
+              {game.altDomain ? ` · ${game.altDomain}` : ''}
+            </p>
+            <h2 className="mt-2 font-display text-2xl font-bold text-slate-900 dark:text-white">
+              {game.title}
+            </h2>
+            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+              {game.description}
+            </p>
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+              <a
+                href={destination.productionUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold"
+              >
+                <span>
+                  {lang === 'id'
+                    ? `Luncurkan di ${destination.displayHost}`
+                    : `Launch on ${destination.displayHost}`}
+                </span>
+                <ExternalLink className="w-4 h-4" />
+              </a>
+              <button
+                type="button"
+                onClick={onBackToPortal}
+                className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-[#2A3040] text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1B202C] cursor-pointer"
+              >
+                {lang === 'id' ? 'Lihat Game Lainnya' : 'Browse Other Games'}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

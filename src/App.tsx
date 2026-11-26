@@ -1,0 +1,537 @@
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import { Auth0Modal } from './components/Auth0Modal';
+import { BrandFooter } from './components/BrandFooter';
+import { CreatorStudioView } from './components/CreatorStudioView';
+import { GameArenaView } from './components/games/GameArenaView';
+import { ChangelogView, LegalCenterView } from './components/LegalAndChangelogView';
+import { PortalHubView } from './components/PortalHubView';
+import { RoutingMatrixView } from './components/RoutingAndCloudflareView';
+import { TopBar } from './components/TopBar';
+
+const CloudflareStackView = lazy(() =>
+  import('./components/CloudflareStackView').then((m) => ({
+    default: m.CloudflareStackView,
+  }))
+);
+import { SEED_GAMES, SEED_SCORES, getDailyChallengeForToday } from './data/seedGames';
+import { useAuthSession } from './hooks/useAuthSession';
+import { useLanguage } from './hooks/useLanguage';
+import { useTheme } from './hooks/useTheme';
+import type {
+  ActiveView,
+  AudienceSegment,
+  GameCategory,
+  GamePublishStatus,
+  GameRecord,
+  GameRoutingKind,
+  LegalTab,
+  ScoreEntry,
+} from './types/games';
+import {
+  GAME_WILDCARD_BASE,
+  PORTAL_HOST,
+  resolveIncomingHost,
+} from './utils/routingEngine';
+
+function parseRouteFromLocation(): {
+  view: ActiveView;
+  slug: string | null;
+  legalTab: LegalTab;
+  simulatedHost: string;
+} {
+  const params = new URLSearchParams(window.location.search);
+  const hostOverride = params.get('host');
+  const resolved = resolveIncomingHost(window.location.hostname, hostOverride);
+
+  if (resolved.mode === 'standalone_game' && resolved.gameSlug) {
+    return {
+      view: 'standalone_host',
+      slug: resolved.gameSlug,
+      legalTab: 'terms',
+      simulatedHost: `${resolved.gameSlug}.${GAME_WILDCARD_BASE}`,
+    };
+  }
+
+  const pathname = window.location.pathname.replace(/\/+$/, '') || '/';
+  if (pathname.startsWith('/play/')) {
+    const slug = pathname.slice('/play/'.length).split('/')[0] || null;
+    if (slug) {
+      return { view: 'play_mini', slug, legalTab: 'terms', simulatedHost: PORTAL_HOST };
+    }
+  }
+  if (pathname === '/studio') {
+    return { view: 'studio', slug: null, legalTab: 'terms', simulatedHost: PORTAL_HOST };
+  }
+  if (pathname === '/routing') {
+    return { view: 'routing_matrix', slug: null, legalTab: 'terms', simulatedHost: PORTAL_HOST };
+  }
+  if (pathname === '/cloudflare') {
+    return { view: 'cloudflare_stack', slug: null, legalTab: 'terms', simulatedHost: PORTAL_HOST };
+  }
+  if (pathname.startsWith('/legal')) {
+    const sub = pathname.split('/')[2] as LegalTab | undefined;
+    const validTab: LegalTab =
+      sub === 'privacy' || sub === 'storage' || sub === 'abuse' ? sub : 'terms';
+    return { view: 'legal', slug: null, legalTab: validTab, simulatedHost: PORTAL_HOST };
+  }
+  if (pathname === '/changelog') {
+    return { view: 'changelog', slug: null, legalTab: 'terms', simulatedHost: PORTAL_HOST };
+  }
+
+  return { view: 'hub', slug: null, legalTab: 'terms', simulatedHost: PORTAL_HOST };
+}
+
+export default function App() {
+  const { lang, toggleLang } = useLanguage();
+  const { toggleTheme, seniorMode, setSeniorMode } = useTheme();
+  const auth = useAuthSession();
+
+  const initialRoute = useMemo(() => parseRouteFromLocation(), []);
+  const [activeView, setActiveView] = useState<ActiveView>(initialRoute.view);
+  const [activeSlug, setActiveSlug] = useState<string | null>(initialRoute.slug);
+  const [legalTab, setLegalTab] = useState<LegalTab>(initialRoute.legalTab);
+  const [simulatedHost, setSimulatedHost] = useState<string>(initialRoute.simulatedHost);
+  const [ssoModalOpen, setSsoModalOpen] = useState(false);
+
+  const [games, setGames] = useState<GameRecord[]>(SEED_GAMES);
+  const [scores, setScores] = useState<ScoreEntry[]>(SEED_SCORES);
+
+  const dailyChallenge = useMemo(() => getDailyChallengeForToday(), []);
+  const dailyStorageKey = `vz_games_daily_done_${dailyChallenge.dateKey}`;
+  const [dailyCompleted, setDailyCompleted] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(dailyStorageKey) === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  // Load persisted catalog & scores from backend API
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const [gamesRes, scoresRes] = await Promise.all([
+          fetch('/api/games'),
+          fetch('/api/scores'),
+        ]);
+        if (!cancelled && gamesRes.ok) {
+          const data = await gamesRes.json();
+          if (Array.isArray(data.games) && data.games.length > 0) {
+            setGames(data.games);
+          }
+        }
+        if (!cancelled && scoresRes.ok) {
+          const data = await scoresRes.json();
+          if (Array.isArray(data.scores)) {
+            setScores(data.scores);
+          }
+        }
+      } catch {
+        // Fallback to seed catalog already loaded
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Sync browser back/forward navigation
+  useEffect(() => {
+    const onPopState = () => {
+      const next = parseRouteFromLocation();
+      setActiveView(next.view);
+      setActiveSlug(next.slug);
+      setLegalTab(next.legalTab);
+      setSimulatedHost(next.simulatedHost);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  // Keep body state attribute informative outside active mini-game canvases
+  useEffect(() => {
+    if (activeView !== 'play_mini') {
+      document.body.dataset.state = activeView;
+    }
+  }, [activeView]);
+
+  const pushUrl = useCallback((url: string) => {
+    try {
+      window.history.pushState({}, '', url);
+    } catch {
+      // Ignore if sandboxed history restricts pushState
+    }
+  }, []);
+
+  // Guard: silently redirect non-admin direct /cloudflare access back to / (vzmail pattern)
+  useEffect(() => {
+    if (auth.isAuthLoading) return;
+    if (activeView === 'cloudflare_stack' && !auth.isAdminOwner) {
+      setActiveView('hub');
+      setActiveSlug(null);
+      setSimulatedHost(PORTAL_HOST);
+      try {
+        window.history.replaceState({}, '', '/');
+      } catch {
+        // Ignore history restrictions in sandboxed environments
+      }
+    }
+  }, [activeView, auth.isAdminOwner, auth.isAuthLoading]);
+
+  const navigateView = useCallback(
+    (view: ActiveView) => {
+      const targetView: ActiveView =
+        view === 'cloudflare_stack' && !auth.isAdminOwner ? 'hub' : view;
+      setActiveView(targetView);
+      setActiveSlug(null);
+      setSimulatedHost(PORTAL_HOST);
+      const pathMap: Record<ActiveView, string> = {
+        hub: '/',
+        play_mini: '/',
+        standalone_host: '/',
+        studio: '/studio',
+        routing_matrix: '/routing',
+        cloudflare_stack: '/cloudflare',
+        legal: `/legal/${legalTab}`,
+        changelog: '/changelog',
+      };
+      pushUrl(pathMap[targetView]);
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    },
+    [auth.isAdminOwner, legalTab, pushUrl]
+  );
+
+  const openLegalTab = useCallback(
+    (tab: LegalTab) => {
+      setLegalTab(tab);
+      setActiveView('legal');
+      setActiveSlug(null);
+      setSimulatedHost(PORTAL_HOST);
+      pushUrl(`/legal/${tab}`);
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    },
+    [pushUrl]
+  );
+
+  const incrementPlayCount = useCallback((slug: string) => {
+    setGames((prev) =>
+      prev.map((g) => (g.slug === slug ? { ...g, playsCount: g.playsCount + 1 } : g))
+    );
+    fetch(`/api/games/${encodeURIComponent(slug)}/play`, { method: 'POST' }).catch(() => {});
+  }, []);
+
+  const handlePlayMiniGame = useCallback(
+    (game: GameRecord) => {
+      setActiveSlug(game.slug);
+      setActiveView('play_mini');
+      setSimulatedHost(PORTAL_HOST);
+      pushUrl(`/play/${encodeURIComponent(game.slug)}`);
+      incrementPlayCount(game.slug);
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    },
+    [incrementPlayCount, pushUrl]
+  );
+
+  const handleOpenStandalonePreview = useCallback(
+    (game: GameRecord) => {
+      const host = `${game.slug}.${GAME_WILDCARD_BASE}`;
+      setActiveSlug(game.slug);
+      setSimulatedHost(host);
+      setActiveView('standalone_host');
+      pushUrl(`/?host=${encodeURIComponent(host)}`);
+      incrementPlayCount(game.slug);
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    },
+    [incrementPlayCount, pushUrl]
+  );
+
+  const handleSelectSimulatedHost = useCallback(
+    (host: string) => {
+      setSimulatedHost(host);
+      const resolved = resolveIncomingHost(window.location.hostname, host);
+      if (resolved.mode === 'standalone_game' && resolved.gameSlug) {
+        setActiveSlug(resolved.gameSlug);
+        setActiveView('standalone_host');
+        pushUrl(`/?host=${encodeURIComponent(host)}`);
+      } else {
+        setActiveSlug(null);
+        setActiveView('hub');
+        pushUrl('/');
+      }
+    },
+    [pushUrl]
+  );
+
+  const handleRecordScore = useCallback(
+    async (gameSlug: string, score: number, metricLabel: string) => {
+      const playerName = auth.user.isAuthenticated
+        ? auth.user.name
+        : lang === 'id'
+        ? 'Pemain Tamu'
+        : 'Guest Player';
+
+      if (gameSlug === dailyChallenge.gameSlug && score >= dailyChallenge.targetScore) {
+        setDailyCompleted(true);
+        try {
+          localStorage.setItem(dailyStorageKey, 'true');
+        } catch {
+          // ignore
+        }
+      }
+
+      try {
+        const res = await fetch('/api/scores', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            gameSlug,
+            playerName,
+            score,
+            metricLabel,
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.entry) {
+            setScores((prev) => [data.entry, ...prev].slice(0, 60));
+            return;
+          }
+        }
+      } catch {
+        // Fallback to local state update
+      }
+
+      const fallbackEntry: ScoreEntry = {
+        id: `sc-${Date.now()}`,
+        gameSlug,
+        playerName,
+        score,
+        metricLabel,
+        createdAt: new Date().toISOString(),
+      };
+      setScores((prev) => [fallbackEntry, ...prev].slice(0, 60));
+    },
+    [auth.user.isAuthenticated, auth.user.name, dailyChallenge.gameSlug, dailyChallenge.targetScore, dailyStorageKey, lang]
+  );
+
+  const handleSaveGame = useCallback(
+    async (payload: {
+      id?: string;
+      title: string;
+      slug: string;
+      subtitle: string;
+      description: string;
+      routingKind: GameRoutingKind;
+      category: GameCategory;
+      audiences: AudienceSegment[];
+      seniorFriendly: boolean;
+      status: GamePublishStatus;
+      externalSubdomainUrl?: string;
+      sourceHtml: string;
+      sourceCss: string;
+      sourceJs: string;
+      coverTheme: GameRecord['coverTheme'];
+      version: string;
+    }): Promise<GameRecord> => {
+      const token = await auth.getAccessToken();
+      if (!token) {
+        setSsoModalOpen(true);
+        throw new Error(
+          lang === 'id'
+            ? 'Sesi SSO diperlukan untuk menyimpan game.'
+            : 'An active SSO session is required to save games.'
+        );
+      }
+
+      const isEdit = Boolean(payload.id);
+      const endpoint = isEdit ? `/api/games/${encodeURIComponent(payload.id!)}` : '/api/games';
+      const method = isEdit ? 'PUT' : 'POST';
+
+      const res = await fetch(endpoint, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Gagal menyimpan game.');
+      }
+
+      const saved: GameRecord = data.game;
+      setGames((prev) =>
+        isEdit ? prev.map((g) => (g.id === saved.id ? saved : g)) : [saved, ...prev]
+      );
+      return saved;
+    },
+    [auth, lang]
+  );
+
+  const handleDeleteGame = useCallback(
+    async (id: string) => {
+      const token = await auth.getAccessToken();
+      if (!token) {
+        setSsoModalOpen(true);
+        return;
+      }
+      const res = await fetch(`/api/games/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        setGames((prev) => prev.filter((g) => g.id !== id));
+      }
+    },
+    [auth]
+  );
+
+  const activeGame = useMemo(() => {
+    if (!activeSlug) return null;
+    return games.find((g) => g.slug === activeSlug) || null;
+  }, [activeSlug, games]);
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#FAFAFA] dark:bg-[#0B0D11] text-slate-900 dark:text-slate-100">
+      <TopBar
+        lang={lang}
+        activeView={activeView}
+        user={auth.user}
+        isAdminOwner={auth.isAdminOwner}
+        onNavigate={navigateView}
+        onOpenSso={() => setSsoModalOpen(true)}
+      />
+
+      <main className="flex-1">
+        {activeView === 'hub' && (
+          <PortalHubView
+            lang={lang}
+            onToggleLang={toggleLang}
+            onToggleTheme={toggleTheme}
+            seniorMode={seniorMode}
+            onToggleSeniorMode={() => setSeniorMode((prev) => !prev)}
+            games={games}
+            scores={scores}
+            dailyChallenge={dailyChallenge}
+            dailyCompleted={dailyCompleted}
+            simulatedHost={simulatedHost}
+            onSelectSimulatedHost={handleSelectSimulatedHost}
+            onPlayMiniGame={handlePlayMiniGame}
+            onOpenStandalonePreview={handleOpenStandalonePreview}
+            onOpenStudioCreate={() => navigateView('studio')}
+          />
+        )}
+
+        {(activeView === 'play_mini' || activeView === 'standalone_host') && activeGame && (
+          <GameArenaView
+            game={activeGame}
+            lang={lang}
+            isStandaloneHostMode={activeView === 'standalone_host'}
+            onBackToPortal={() => navigateView('hub')}
+            onRecordScore={handleRecordScore}
+          />
+        )}
+
+        {(activeView === 'play_mini' || activeView === 'standalone_host') && !activeGame && (
+          <div className="max-w-xl mx-auto px-4 py-20 text-center space-y-4">
+            <p className="font-mono text-xs text-blue-600 dark:text-blue-400">
+              {simulatedHost}
+            </p>
+            <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
+              {lang === 'id' ? 'Game tidak ditemukan' : 'Game not found'}
+            </h1>
+            <p className="text-sm text-slate-600 dark:text-slate-400">
+              {lang === 'id'
+                ? 'Slug game yang diminta belum terdaftar atau berstatus draf pribadi.'
+                : 'The requested game slug is not registered or is currently private.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => navigateView('hub')}
+              className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold cursor-pointer"
+            >
+              {lang === 'id' ? 'Kembali ke games.vz.gay' : 'Back to games.vz.gay'}
+            </button>
+          </div>
+        )}
+
+        {activeView === 'studio' && (
+          <CreatorStudioView
+            lang={lang}
+            user={auth.user}
+            games={games}
+            onOpenSso={() => setSsoModalOpen(true)}
+            onSaveGame={handleSaveGame}
+            onDeleteGame={handleDeleteGame}
+            onLaunchGame={(game) =>
+              game.routingKind === 'mini'
+                ? handlePlayMiniGame(game)
+                : handleOpenStandalonePreview(game)
+            }
+          />
+        )}
+
+        {activeView === 'routing_matrix' && (
+          <RoutingMatrixView
+            lang={lang}
+            games={games}
+            onPlayMiniGame={handlePlayMiniGame}
+            onOpenStandalonePreview={handleOpenStandalonePreview}
+          />
+        )}
+
+        {activeView === 'cloudflare_stack' && auth.isAdminOwner && (
+          <Suspense
+            fallback={
+              <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-16 text-sm text-slate-500 dark:text-slate-400">
+                {lang === 'id' ? 'Memuat konsol infrastruktur...' : 'Loading infrastructure console...'}
+              </div>
+            }
+          >
+            <CloudflareStackView
+              lang={lang}
+              adminEmail={auth.user.email}
+              getAccessToken={auth.getAccessToken}
+            />
+          </Suspense>
+        )}
+
+        {activeView === 'legal' && (
+          <LegalCenterView
+            lang={lang}
+            activeTab={legalTab}
+            onSelectTab={(tab) => {
+              setLegalTab(tab);
+              pushUrl(`/legal/${tab}`);
+            }}
+          />
+        )}
+
+        {activeView === 'changelog' && <ChangelogView lang={lang} />}
+      </main>
+
+      {activeView !== 'play_mini' && (
+        <BrandFooter
+          lang={lang}
+          onOpenLegal={openLegalTab}
+          onNavigate={navigateView}
+        />
+      )}
+
+      <Auth0Modal
+        isOpen={ssoModalOpen}
+        lang={lang}
+        user={auth.user}
+        isAuth0Configured={auth.isAuth0Configured}
+        auth0Domain={auth.auth0Domain}
+        onLoginAuth0={auth.loginWithAuth0}
+        onSignInPreview={auth.signInPreview}
+        onSignOut={auth.signOut}
+        onClose={() => setSsoModalOpen(false)}
+      />
+    </div>
+  );
+}

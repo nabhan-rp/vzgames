@@ -1,0 +1,517 @@
+import { useMemo, useState } from 'react';
+import {
+  ArrowRight,
+  ExternalLink,
+  Eye,
+  Globe,
+  Moon,
+  Play,
+  Plus,
+  Search,
+  Sun,
+  Trophy,
+} from 'lucide-react';
+import { getCopy } from '../data/i18n';
+import type {
+  DailyChallenge,
+  GameCategory,
+  GameRecord,
+  Language,
+  ScoreEntry,
+} from '../types/games';
+import { resolveGameDestination } from '../utils/routingEngine';
+import { GameIcon } from './GameIcon';
+
+interface PortalHubViewProps {
+  lang: Language;
+  onToggleLang: () => void;
+  onToggleTheme: () => void;
+  seniorMode: boolean;
+  onToggleSeniorMode: () => void;
+  games: GameRecord[];
+  scores: ScoreEntry[];
+  dailyChallenge: DailyChallenge;
+  dailyCompleted: boolean;
+  simulatedHost: string;
+  onSelectSimulatedHost: (host: string) => void;
+  onPlayMiniGame: (game: GameRecord) => void;
+  onOpenStandalonePreview: (game: GameRecord) => void;
+  onOpenStudioCreate: () => void;
+}
+
+type RoutingFilter = 'all' | 'mini' | 'standalone' | 'senior';
+
+const THEME_THUMB_BG: Record<GameRecord['coverTheme'], string> = {
+  cobalt: 'bg-blue-50 dark:bg-blue-950/35 text-blue-700 dark:text-blue-300 border-blue-200/70 dark:border-blue-900/60',
+  emerald: 'bg-emerald-50 dark:bg-emerald-950/35 text-emerald-700 dark:text-emerald-300 border-emerald-200/70 dark:border-emerald-900/60',
+  amber: 'bg-amber-50 dark:bg-amber-950/35 text-amber-800 dark:text-amber-300 border-amber-200/70 dark:border-amber-900/60',
+  rose: 'bg-rose-50 dark:bg-rose-950/35 text-rose-700 dark:text-rose-300 border-rose-200/70 dark:border-rose-900/60',
+  teal: 'bg-teal-50 dark:bg-teal-950/35 text-teal-700 dark:text-teal-300 border-teal-200/70 dark:border-teal-900/60',
+  slate: 'bg-slate-100 dark:bg-[#1B202C] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-[#2A3040]',
+};
+
+export function PortalHubView({
+  lang,
+  onToggleLang,
+  onToggleTheme,
+  seniorMode,
+  onToggleSeniorMode,
+  games,
+  scores,
+  dailyChallenge,
+  dailyCompleted,
+  simulatedHost,
+  onSelectSimulatedHost,
+  onPlayMiniGame,
+  onOpenStandalonePreview,
+  onOpenStudioCreate,
+}: PortalHubViewProps) {
+  const t = getCopy(lang);
+  const [routingFilter, setRoutingFilter] = useState<RoutingFilter>('all');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | GameCategory>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const publishedGames = useMemo(
+    () => games.filter((g) => g.status === 'published'),
+    [games]
+  );
+
+  const standaloneHosts = useMemo(
+    () => publishedGames.filter((g) => g.routingKind === 'standalone'),
+    [publishedGames]
+  );
+
+  const filteredGames = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return publishedGames.filter((g) => {
+      if (routingFilter === 'mini' && g.routingKind !== 'mini') return false;
+      if (routingFilter === 'standalone' && g.routingKind !== 'standalone') return false;
+      if (routingFilter === 'senior' && !g.seniorFriendly) return false;
+      if (categoryFilter !== 'all' && g.category !== categoryFilter) return false;
+      if (q) {
+        const dest = resolveGameDestination(g);
+        const hay = `${g.title} ${g.subtitle} ${g.slug} ${dest.displayHost} ${g.authorName}`.toLowerCase();
+        return hay.includes(q);
+      }
+      return true;
+    });
+  }, [publishedGames, routingFilter, categoryFilter, searchQuery]);
+
+  const stats = useMemo(() => {
+    const miniCount = publishedGames.filter((g) => g.routingKind === 'mini').length;
+    const standaloneCount = publishedGames.filter((g) => g.routingKind === 'standalone').length;
+    const totalPlays = publishedGames.reduce((sum, g) => sum + g.playsCount, 0);
+    return { total: publishedGames.length, miniCount, standaloneCount, totalPlays };
+  }, [publishedGames]);
+
+  const dailyGame = publishedGames.find((g) => g.slug === dailyChallenge.gameSlug) || publishedGames[0];
+
+  return (
+    <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-10">
+      {/* Utility Workspace Toolbar (Host Simulator, Comfort Mode, Lang, Theme) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-[#232732] text-xs">
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="inline-flex items-center gap-2 text-slate-600 dark:text-slate-400">
+            <Globe className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+            <span className="font-medium whitespace-nowrap">
+              {lang === 'id' ? 'Host Aktif:' : 'Active Host:'}
+            </span>
+            <select
+              aria-label={lang === 'id' ? 'Pilih host pratinjau' : 'Switch preview host'}
+              value={simulatedHost}
+              onChange={(e) => onSelectSimulatedHost(e.target.value)}
+              className="font-mono text-xs bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#2A3040] rounded-lg px-2.5 py-1.5 text-slate-900 dark:text-slate-100 cursor-pointer"
+            >
+              <option value="games.vz.gay">games.vz.gay (Portal Dashboard)</option>
+              {standaloneHosts.map((g) => (
+                <option key={g.id} value={`${g.slug}.game.vz.gay`}>
+                  {g.slug}.game.vz.gay (Standalone)
+                </option>
+              ))}
+            </select>
+          </label>
+          <a
+            href="https://play.vz.gay"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors whitespace-nowrap"
+          >
+            {lang === 'id' ? 'Tampil juga di play.vz.gay ↗' : 'Also surfaced on play.vz.gay ↗'}
+          </a>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onToggleSeniorMode}
+            aria-pressed={seniorMode}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              seniorMode
+                ? 'bg-blue-600 text-white border-blue-600'
+                : 'bg-white dark:bg-[#13161C] border-slate-200 dark:border-[#2A3040] text-slate-700 dark:text-slate-200 hover:border-blue-500'
+            }`}
+          >
+            <Eye className="w-3.5 h-3.5" />
+            <span>{t.nav.seniorModeShort}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onToggleLang}
+            aria-label="Toggle language"
+            className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-[#2A3040] bg-white dark:bg-[#13161C] font-mono text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            {lang.toUpperCase()}
+          </button>
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            aria-label="Toggle color theme"
+            className="p-1.5 rounded-lg border border-slate-200 dark:border-[#2A3040] bg-white dark:bg-[#13161C] text-slate-700 dark:text-slate-200 hover:border-blue-500 cursor-pointer shrink-0"
+          >
+            <Sun className="w-4 h-4 hidden dark:block" />
+            <Moon className="w-4 h-4 block dark:hidden" />
+          </button>
+        </div>
+      </div>
+
+      {/* Hero Split + Daily Challenge Focal Panel */}
+      <section className="grid grid-cols-1 lg:grid-cols-[1.35fr_0.95fr] gap-6 items-stretch">
+        <div className="flex flex-col justify-between p-6 sm:p-8 rounded-2xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732]">
+          <div>
+            <p className="font-mono text-xs text-blue-600 dark:text-blue-400">{t.hub.kicker}</p>
+            <h1 className="mt-2.5 font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 dark:text-white text-balance leading-tight">
+              {t.hub.headline}
+            </h1>
+            <p className="mt-3 text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-2xl">
+              {t.hub.subtitle}
+            </p>
+          </div>
+
+          <div className="mt-6 flex flex-wrap items-center gap-3">
+            {dailyGame && (
+              <button
+                type="button"
+                onClick={() => onPlayMiniGame(dailyGame)}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Play className="w-4 h-4" />
+                <span>{t.hub.ctaPlayDaily}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onOpenStudioCreate}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-[#2E3648] bg-white dark:bg-[#171B24] hover:border-blue-500 text-slate-900 dark:text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{t.hub.ctaCreate}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Daily Challenge Card */}
+        <div className="flex flex-col justify-between p-6 rounded-2xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732]">
+          <div>
+            <div className="flex items-center justify-between gap-2 text-xs font-mono text-slate-500 dark:text-slate-400">
+              <span>{t.hub.dailyKicker}</span>
+              <span className="tabular-nums">{dailyChallenge.dateKey}</span>
+            </div>
+            <h2 className="mt-2 font-display text-xl font-bold text-slate-900 dark:text-white">
+              {dailyChallenge.gameTitle}
+            </h2>
+            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+              {lang === 'id' ? dailyChallenge.descriptionId : dailyChallenge.descriptionEn}
+            </p>
+            <dl className="mt-4 pt-3 border-t border-slate-100 dark:border-[#1E232F] grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <dt className="text-slate-500 dark:text-slate-400">
+                  {lang === 'id' ? 'Host Eksekusi' : 'Execution Host'}
+                </dt>
+                <dd className="mt-0.5 font-mono font-medium text-blue-600 dark:text-blue-400 truncate">
+                  games.vz.gay/play/{dailyChallenge.gameSlug}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-slate-500 dark:text-slate-400">
+                  {lang === 'id' ? 'Aksesibilitas' : 'Accessibility'}
+                </dt>
+                <dd className="mt-0.5 font-medium text-slate-800 dark:text-slate-200">
+                  {lang === 'id' ? 'Remaja · Dewasa · Lansia' : 'Teens · Adults · Seniors'}
+                </dd>
+              </div>
+            </dl>
+          </div>
+
+          <div className="mt-6 pt-4 border-t border-slate-100 dark:border-[#1E232F] flex items-center justify-between gap-3">
+            <div className="text-xs text-slate-600 dark:text-slate-400">
+              {dailyCompleted ? (
+                <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                  {t.hub.dailyCompleted} · +{dailyChallenge.rewardPoints} pts
+                </span>
+              ) : (
+                <span className="font-mono tabular-nums">
+                  Target {dailyChallenge.targetScore} · +{dailyChallenge.rewardPoints} pts
+                </span>
+              )}
+            </div>
+            {dailyGame && (
+              <button
+                type="button"
+                onClick={() => onPlayMiniGame(dailyGame)}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <span>{t.hub.actionPlayMini}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* 4-Column Full-Width KPI Strip */}
+      <section
+        aria-label="Portal summary metrics"
+        className="grid grid-cols-2 lg:grid-cols-4 gap-4"
+      >
+        <div className="p-4 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732]">
+          <div className="text-xs text-slate-500 dark:text-slate-400">{t.hub.statsTotal}</div>
+          <div className="mt-1 font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+            {stats.total}
+          </div>
+        </div>
+        <div className="p-4 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732]">
+          <div className="text-xs text-slate-500 dark:text-slate-400">{t.hub.statsMini}</div>
+          <div className="mt-1 font-mono text-2xl font-bold text-blue-600 dark:text-blue-400 tabular-nums">
+            {stats.miniCount}
+          </div>
+        </div>
+        <div className="p-4 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732]">
+          <div className="text-xs text-slate-500 dark:text-slate-400">{t.hub.statsStandalone}</div>
+          <div className="mt-1 font-mono text-2xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+            {stats.standaloneCount}
+          </div>
+        </div>
+        <div className="p-4 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732]">
+          <div className="text-xs text-slate-500 dark:text-slate-400">{t.hub.statsPlayers}</div>
+          <div className="mt-1 font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+            {stats.totalPlays.toLocaleString(lang === 'id' ? 'id-ID' : 'en-US')}
+          </div>
+        </div>
+      </section>
+
+      {/* Filter Bar & Game Catalog */}
+      <section aria-label="Game catalog" className="space-y-5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          {/* Segmented Routing & Audience Filter */}
+          <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#141821] w-fit">
+            {(
+              [
+                ['all', t.hub.routingTabs.all],
+                ['mini', t.hub.routingTabs.mini],
+                ['standalone', t.hub.routingTabs.standalone],
+                ['senior', t.hub.routingTabs.senior],
+              ] as [RoutingFilter, string][]
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setRoutingFilter(key)}
+                className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  routingFilter === key
+                    ? 'bg-white dark:bg-[#232938] text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Filter by category"
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value as 'all' | GameCategory)}
+              className="px-3 py-2 rounded-lg bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#2A3040] text-xs font-medium text-slate-800 dark:text-slate-100 cursor-pointer"
+            >
+              <option value="all">{t.hub.categories.all}</option>
+              <option value="word_language">{t.hub.categories.word_language}</option>
+              <option value="logic_puzzle">{t.hub.categories.logic_puzzle}</option>
+              <option value="arcade_reflex">{t.hub.categories.arcade_reflex}</option>
+              <option value="strategy_board">{t.hub.categories.strategy_board}</option>
+              <option value="memory_focus">{t.hub.categories.memory_focus}</option>
+              <option value="narrative_interactive">{t.hub.categories.narrative_interactive}</option>
+            </select>
+
+            <div className="relative flex-1 sm:w-72">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={t.hub.searchPlaceholder}
+                className="w-full pl-9 pr-3 py-2 rounded-lg bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#2A3040] text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-blue-600"
+              />
+            </div>
+          </div>
+        </div>
+
+        {filteredGames.length === 0 ? (
+          <div className="p-10 rounded-2xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] text-center">
+            <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+              {t.hub.emptyTitle}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setRoutingFilter('all');
+                setCategoryFilter('all');
+                setSearchQuery('');
+              }}
+              className="mt-3 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+            >
+              {t.hub.emptyAction}
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {filteredGames.map((game) => {
+              const dest = resolveGameDestination(game);
+              const audienceText = game.audiences
+                .map((a) => t.hub.audiences[a])
+                .join(' · ');
+
+              return (
+                <article
+                  key={game.id}
+                  className="flex flex-col justify-between p-5 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] hover:border-slate-300 dark:hover:border-[#343C4F] transition-colors"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-3">
+                      <div
+                        className={`w-10 h-10 rounded-lg border flex items-center justify-center shrink-0 ${THEME_THUMB_BG[game.coverTheme]}`}
+                      >
+                        <GameIcon name={game.iconName} className="w-5 h-5" />
+                      </div>
+                      <div className="text-right text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                        {game.playsCount.toLocaleString(lang === 'id' ? 'id-ID' : 'en-US')}{' '}
+                        {lang === 'id' ? 'main' : 'plays'}
+                      </div>
+                    </div>
+
+                    <h3 className="mt-4 font-display text-lg font-bold text-slate-900 dark:text-white">
+                      {game.title}
+                    </h3>
+
+                    {/* Unboxed Clean Metadata (Zero-Pill Rule) */}
+                    <p className="mt-1 font-mono text-xs text-blue-600 dark:text-blue-400 truncate">
+                      {dest.displayHost}
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                      {t.hub.categories[game.category]} · {audienceText}
+                      {game.seniorFriendly
+                        ? lang === 'id'
+                          ? ' · Ramah Mata'
+                          : ' · Accessible'
+                        : ''}
+                    </p>
+
+                    <p className="mt-3 text-sm text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-2">
+                      {game.subtitle || game.description}
+                    </p>
+                  </div>
+
+                  <div className="mt-5 pt-4 border-t border-slate-100 dark:border-[#1E232F] flex items-center justify-between gap-2">
+                    <span className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                      {game.authorName}
+                    </span>
+
+                    {game.routingKind === 'mini' ? (
+                      <button
+                        type="button"
+                        onClick={() => onPlayMiniGame(game)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        <Play className="w-3.5 h-3.5" />
+                        <span>{t.hub.actionPlayMini}</span>
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onOpenStandalonePreview(game)}
+                          className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          <span>{t.hub.actionPreviewSubdomain}</span>
+                        </button>
+                        <a
+                          href={dest.productionUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`Open ${dest.displayHost} in new window`}
+                          className="p-2 rounded-lg border border-slate-200 dark:border-[#2A3040] text-slate-600 dark:text-slate-300 hover:border-blue-500 hover:text-blue-600 dark:hover:text-blue-400"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Compact Recent Scores Table */}
+      <section aria-label={t.hub.leaderboardTitle} className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <Trophy className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+            <span>{t.hub.leaderboardTitle}</span>
+          </h2>
+          <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
+            games.vz.gay · D1 Leaderboard
+          </span>
+        </div>
+
+        <div className="rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] overflow-x-auto">
+          <table className="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-slate-200 dark:border-[#232732] text-xs text-slate-500 dark:text-slate-400">
+                <th className="py-3 px-4 font-medium">{lang === 'id' ? 'Pemain' : 'Player'}</th>
+                <th className="py-3 px-4 font-medium">Game</th>
+                <th className="py-3 px-4 font-medium">{lang === 'id' ? 'Capaian' : 'Metric'}</th>
+                <th className="py-3 px-4 font-medium text-right">{lang === 'id' ? 'Skor' : 'Score'}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-[#1D222E]">
+              {scores.slice(0, 8).map((sc) => {
+                const matched = games.find((g) => g.slug === sc.gameSlug);
+                return (
+                  <tr
+                    key={sc.id}
+                    className="hover:bg-slate-50/80 dark:hover:bg-[#171B24] transition-colors"
+                  >
+                    <td className="py-2.5 px-4 font-medium text-slate-900 dark:text-white">
+                      {sc.playerName}
+                    </td>
+                    <td className="py-2.5 px-4 text-slate-600 dark:text-slate-300">
+                      {matched ? matched.title : sc.gameSlug}
+                    </td>
+                    <td className="py-2.5 px-4 text-xs text-slate-500 dark:text-slate-400">
+                      {sc.metricLabel}
+                    </td>
+                    <td className="py-2.5 px-4 text-right font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
+                      {sc.score.toLocaleString(lang === 'id' ? 'id-ID' : 'en-US')}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}

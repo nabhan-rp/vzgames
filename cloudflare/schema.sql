@@ -1,0 +1,56 @@
+-- Cloudflare D1 SQLite Schema for VZ Games (games.vz.gay & *.game.vz.gay)
+
+CREATE TABLE IF NOT EXISTS games (
+  id TEXT PRIMARY KEY,
+  slug TEXT NOT NULL UNIQUE,
+  title TEXT NOT NULL,
+  subtitle TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  routing_kind TEXT NOT NULL CHECK (routing_kind IN ('mini', 'standalone')),
+  category TEXT NOT NULL,
+  audiences_json TEXT NOT NULL DEFAULT '["all_ages"]',
+  senior_friendly INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL CHECK (status IN ('published', 'draft', 'unlisted')) DEFAULT 'published',
+  builtin_key TEXT DEFAULT NULL,
+  external_subdomain_url TEXT DEFAULT NULL,
+  alt_domain TEXT DEFAULT NULL,
+  r2_bundle_key TEXT DEFAULT NULL,
+  source_html TEXT DEFAULT NULL,
+  source_css TEXT DEFAULT NULL,
+  source_js TEXT DEFAULT NULL,
+  cover_theme TEXT NOT NULL DEFAULT 'cobalt',
+  icon_name TEXT NOT NULL DEFAULT 'gamepad-2',
+  version TEXT NOT NULL DEFAULT '1.0.0',
+  author_id TEXT NOT NULL,
+  author_name TEXT NOT NULL,
+  author_email TEXT NOT NULL DEFAULT '',
+  plays_count INTEGER NOT NULL DEFAULT 0,
+  avg_minutes INTEGER NOT NULL DEFAULT 5,
+  featured INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_games_routing_status ON games (routing_kind, status);
+CREATE INDEX IF NOT EXISTS idx_games_author ON games (author_id);
+
+CREATE TABLE IF NOT EXISTS game_scores (
+  id TEXT PRIMARY KEY,
+  game_slug TEXT NOT NULL,
+  player_name TEXT NOT NULL,
+  player_sub TEXT DEFAULT NULL,
+  score INTEGER NOT NULL DEFAULT 0,
+  metric_label TEXT NOT NULL DEFAULT 'Poin',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_scores_slug ON game_scores (game_slug, score DESC);
+
+CREATE TABLE IF NOT EXISTS abuse_reports (
+  ticket_id TEXT PRIMARY KEY,
+  category TEXT NOT NULL,
+  target_url TEXT NOT NULL,
+  reporter_email TEXT NOT NULL,
+  details TEXT NOT NULL,
+  submitted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
