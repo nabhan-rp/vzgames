@@ -163,21 +163,26 @@ export function CloudflareStackView({
           <dl className="space-y-2.5 text-xs">
             <div className="pb-2 border-b border-slate-100 dark:border-[#1E232F]">
               <dt className="text-slate-500 dark:text-slate-400">Allowed Callback URLs</dt>
-              <dd className="mt-1 font-mono text-slate-900 dark:text-slate-100">
-                https://games.vz.gay/, https://games.vz.gay/studio
+              <dd className="mt-1 font-mono text-slate-900 dark:text-slate-100 break-all">
+                https://games.vz.gay, https://games.vz.gay/, https://games.vz.gay/studio, http://localhost:3000, http://localhost:3000/
               </dd>
             </div>
             <div className="pb-2 border-b border-slate-100 dark:border-[#1E232F]">
               <dt className="text-slate-500 dark:text-slate-400">Allowed Logout URLs</dt>
-              <dd className="mt-1 font-mono text-slate-900 dark:text-slate-100">
-                https://games.vz.gay/
+              <dd className="mt-1 font-mono text-slate-900 dark:text-slate-100 break-all">
+                https://games.vz.gay, https://games.vz.gay/, http://localhost:3000, http://localhost:3000/
               </dd>
             </div>
             <div>
               <dt className="text-slate-500 dark:text-slate-400">Allowed Web Origins</dt>
               <dd className="mt-1 font-mono text-slate-900 dark:text-slate-100">
-                https://games.vz.gay, https://play.vz.gay
+                https://games.vz.gay, http://localhost:3000
               </dd>
+              <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                {lang === 'id'
+                  ? 'play.vz.gay dan vz app memakai Auth0 App terpisah; akses katalog lintas domain diatur lewat CORS Worker.'
+                  : 'play.vz.gay and vz app use separate Auth0 Apps; cross-origin catalog fetches use Worker CORS.'}
+              </p>
             </div>
           </dl>
         </div>

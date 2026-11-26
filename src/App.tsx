@@ -526,8 +526,11 @@ export default function App() {
         lang={lang}
         user={auth.user}
         isAuth0Configured={auth.isAuth0Configured}
+        isPreviewHost={auth.isPreviewHost}
         auth0Domain={auth.auth0Domain}
+        authError={auth.authError}
         onLoginAuth0={auth.loginWithAuth0}
+        onSignupAuth0={auth.signupWithAuth0}
         onSignInPreview={auth.signInPreview}
         onSignOut={auth.signOut}
         onClose={() => setSsoModalOpen(false)}

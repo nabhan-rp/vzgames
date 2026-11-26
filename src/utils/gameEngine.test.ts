@@ -15,7 +15,14 @@ import {
   moveBoard2048,
   validateSudokuGrid,
 } from './puzzleEngines';
-import { ADMIN_OWNER_EMAIL, isVerifiedAdminOwner } from './authAccess';
+import {
+  ADMIN_OWNER_EMAIL,
+  DEFAULT_AUTH0_DOMAIN,
+  DEFAULT_GAMES_CLIENT_ID,
+  isStandaloneGameSubdomainHost,
+  isVerifiedAdminOwner,
+  resolveAuth0Config,
+} from './authAccess';
 
 test('routingEngine keeps mini-games on games.vz.gay and routes standalone games to *.game.vz.gay', () => {
   const mini = resolveGameDestination({ slug: 'kata-nusantara', routingKind: 'mini' });
@@ -206,4 +213,21 @@ test('isVerifiedAdminOwner grants access strictly to Auth0 verified ADMIN_OWNER_
     }),
     false
   );
+});
+
+test('resolveAuth0Config defaults to accounts.vz.gay and public VZ Games SPA clientId, and detects *.game.vz.gay', () => {
+  const cfg = resolveAuth0Config({});
+  assert.equal(cfg.domain, DEFAULT_AUTH0_DOMAIN);
+  assert.equal(cfg.clientId, DEFAULT_GAMES_CLIENT_ID);
+  assert.equal(cfg.redirectUri, 'https://games.vz.gay');
+
+  const custom = resolveAuth0Config({
+    VITE_AUTH0_DOMAIN: 'galbay.eu.auth0.com',
+    VITE_AUTH0_CLIENT_ID: 'custom-client',
+  });
+  assert.equal(custom.domain, 'galbay.eu.auth0.com');
+  assert.equal(custom.clientId, 'custom-client');
+
+  assert.equal(isStandaloneGameSubdomainHost('inkframeflipbook.game.vz.gay'), true);
+  assert.equal(isStandaloneGameSubdomainHost('games.vz.gay'), false);
 });

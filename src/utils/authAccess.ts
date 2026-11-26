@@ -1,4 +1,16 @@
 export const ADMIN_OWNER_EMAIL = 'nabhanraflipratama.id@gmail.com';
+export const DEFAULT_AUTH0_DOMAIN = 'accounts.vz.gay';
+export const DEFAULT_GAMES_CLIENT_ID = 'wiYoK9oMli0JtMDpRGiDmBWch0AY5rOz';
+export const GAMES_CANONICAL_ORIGIN = 'https://games.vz.gay';
+
+export interface Auth0ResolvedConfig {
+  domain: string;
+  clientId: string;
+  redirectUri: string;
+  logoutReturnTo: string;
+  isPreviewHost: boolean;
+  isStandaloneGameHost: boolean;
+}
 
 export interface AdminCheckInput {
   auth0Configured: boolean;
@@ -29,6 +41,19 @@ export function isVerifiedAdminOwner(input: AdminCheckInput): boolean {
 }
 
 /**
+ * Detects isolated standalone *.game.vz.gay hosts so Auth0 redirects always
+ * use the canonical games.vz.gay callback URI (mirroring vzmail's *.imy.li rule).
+ */
+export function isStandaloneGameSubdomainHost(hostname?: string): boolean {
+  const host = (
+    hostname ?? (typeof window !== 'undefined' ? window.location.hostname : '')
+  )
+    .trim()
+    .toLowerCase();
+  return host.endsWith('.game.vz.gay') && host !== 'game.vz.gay';
+}
+
+/**
  * Detects local development or ephemeral AI Studio iframe preview hosts,
  * matching nabhan-rp/vzmail so Auth0Provider skips redirect callbacks safely in preview.
  */
@@ -50,4 +75,41 @@ export function isPreviewOrIframeHost(): boolean {
   }
 
   return isLocalOrEphemeral || isFramed;
+}
+
+/**
+ * Resolves the public Auth0 SPA configuration for VZ Games (tenant galbay / accounts.vz.gay),
+ * overridable via VITE_AUTH0_DOMAIN and VITE_AUTH0_CLIENT_ID at build time.
+ */
+export function resolveAuth0Config(env?: {
+  VITE_AUTH0_DOMAIN?: string;
+  VITE_AUTH0_CLIENT_ID?: string;
+}): Auth0ResolvedConfig {
+  const metaEnv =
+    env ??
+    (typeof import.meta !== 'undefined' && import.meta.env
+      ? (import.meta.env as {
+          VITE_AUTH0_DOMAIN?: string;
+          VITE_AUTH0_CLIENT_ID?: string;
+        })
+      : {});
+
+  const domain = metaEnv.VITE_AUTH0_DOMAIN?.trim() || DEFAULT_AUTH0_DOMAIN;
+  const clientId = metaEnv.VITE_AUTH0_CLIENT_ID?.trim() || DEFAULT_GAMES_CLIENT_ID;
+  const isPreviewHost = isPreviewOrIframeHost();
+  const isStandaloneGameHost = isStandaloneGameSubdomainHost();
+
+  let redirectUri = GAMES_CANONICAL_ORIGIN;
+  if (typeof window !== 'undefined' && !isStandaloneGameHost) {
+    redirectUri = window.location.origin;
+  }
+
+  return {
+    domain,
+    clientId,
+    redirectUri,
+    logoutReturnTo: redirectUri,
+    isPreviewHost,
+    isStandaloneGameHost,
+  };
 }

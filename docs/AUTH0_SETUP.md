@@ -33,14 +33,18 @@ Open **Applications → VZ Games → Settings** and fill in **Application URIs**
 
 | Field di Auth0 / Auth0 Field | Nilai / Value (Comma-Separated) |
 | :--- | :--- |
-| **Allowed Callback URLs** | `https://games.vz.gay/, https://games.vz.gay/studio, http://localhost:3000/` |
-| **Allowed Logout URLs** | `https://games.vz.gay/, http://localhost:3000/` |
-| **Allowed Web Origins** | `https://games.vz.gay, https://play.vz.gay, http://localhost:3000` |
-| **Allowed Origins (CORS)** | `https://games.vz.gay, https://play.vz.gay, http://localhost:3000` |
+| **Allowed Callback URLs** | `https://games.vz.gay, https://games.vz.gay/, https://games.vz.gay/studio, http://localhost:3000, http://localhost:3000/` |
+| **Allowed Logout URLs** | `https://games.vz.gay, https://games.vz.gay/, http://localhost:3000, http://localhost:3000/` |
+| **Allowed Web Origins** | `https://games.vz.gay, http://localhost:3000` |
+| **Allowed Origins (CORS)** | `https://games.vz.gay, http://localhost:3000` |
 
 > [!TIP]
-> **ID:** Hapus `http://localhost:3000` dari daftar di atas apabila Anda tidak lagi menguji login Auth0 secara lokal.  
-> **EN:** Remove `http://localhost:3000` once local Auth0 testing is no longer needed.
+> **ID:** Server lokal proyek ini berjalan di port **`3000`** (`http://localhost:3000`), bukan `5173`. Pastikan URL `https://games.vz.gay` dan `http://localhost:3000` tercantum di Auth0 Settings (gantikan `http://localhost:5173/` bawaan Quickstart).  
+> **EN:** This project's local dev server runs on port **`3000`** (`http://localhost:3000`), not `5173`. Replace Quickstart's `http://localhost:5173/` with `https://games.vz.gay` and `http://localhost:3000` in Auth0 Settings.
+
+> [!NOTE]
+> **ID — Pemisahan Auth0 App per Layanan & CORS:** Layanan ekosistem (`vz app`, `play.vz.gay`, dan `games.vz.gay`) memakai **Auth0 Application (Client ID) terpisah**, sehingga jangan memasukkan `https://play.vz.gay` ke **Allowed Web Origins** milik VZ Games. Token SPA di browser terisolasi per subdomain (memori di `games.vz.gay`), sementara cookie sesi SSO berada di domain tenant `accounts.vz.gay`. Akses katalog publik `GET https://games.vz.gay/api/games` dari `play.vz.gay` diatur melalui header **CORS Cloudflare Worker**, bukan dari Auth0 Allowed Web Origins.  
+> **EN — Separate Auth0 Apps & Worker CORS:** Ecosystem services (`vz app`, `play.vz.gay`, and `games.vz.gay`) each use a **separate Auth0 Application (Client ID)**, so keep `https://play.vz.gay` out of VZ Games's **Allowed Web Origins**. Browser SPA tokens remain isolated per subdomain (stored in memory on `games.vz.gay`), while the central SSO session cookie lives on `accounts.vz.gay`. Cross-origin catalog fetches from `play.vz.gay` to `GET https://games.vz.gay/api/games` are governed by **Cloudflare Worker CORS**, not Auth0 Allowed Web Origins.
 
 ### Pengaturan Token & Keamanan Tambahan / Recommended Token Settings
 - **Application Login URI**: `https://games.vz.gay/`
