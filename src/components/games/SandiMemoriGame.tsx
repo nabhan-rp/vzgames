@@ -35,13 +35,18 @@ export function SandiMemoriGame({ lang, onScoreSubmit }: SandiMemoriGameProps) {
   }, []);
 
   useEffect(() => {
+    return () => {
+      clearTimers();
+    };
+  }, [clearTimers]);
+
+  useEffect(() => {
     document.body.dataset.state =
       phase === 'title' ? 'title' : phase === 'gameover' ? 'gameover' : 'playing';
     return () => {
-      clearTimers();
       delete document.body.dataset.state;
     };
-  }, [clearTimers, phase]);
+  }, [phase]);
 
   const playSequence = useCallback(
     (seq: number[]) => {

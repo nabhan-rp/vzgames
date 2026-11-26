@@ -116,7 +116,7 @@ export function NonogramPikselGame({ lang, onScoreSubmit }: NonogramPikselGamePr
   };
 
   return (
-    <div className="max-w-2xl mx-auto p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732]">
+    <div className="max-w-2xl mx-auto p-3 sm:p-6 rounded-2xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732]">
       {/* Puzzle Selector */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div className="flex flex-wrap gap-1.5">
@@ -222,9 +222,12 @@ export function NonogramPikselGame({ lang, onScoreSubmit }: NonogramPikselGamePr
       {/* Nonogram Table */}
       <div className="overflow-x-auto flex justify-center">
         <div
-          className="inline-grid gap-1 select-none"
+          className="inline-grid gap-0.5 sm:gap-1 select-none"
           style={{
-            gridTemplateColumns: `auto repeat(${puzzle.size}, minmax(38px, 46px))`,
+            gridTemplateColumns:
+              puzzle.size >= 7
+                ? `auto repeat(${puzzle.size}, minmax(30px, 44px))`
+                : `auto repeat(${puzzle.size}, minmax(40px, 50px))`,
           }}
         >
           {/* Top-left corner */}
@@ -267,13 +270,13 @@ export function NonogramPikselGame({ lang, onScoreSubmit }: NonogramPikselGamePr
                       e.preventDefault();
                       applyCell(rIdx, cIdx, true);
                     }}
-                    className={`aspect-square min-h-[38px] sm:min-h-[44px] rounded-md border flex items-center justify-center cursor-pointer transition-colors ${
+                    className={`aspect-square min-h-[30px] sm:min-h-[44px] rounded-md border flex items-center justify-center cursor-pointer transition-colors ${
                       val === 1
                         ? 'bg-blue-600 dark:bg-blue-500 border-blue-700 dark:border-blue-400'
                         : 'bg-slate-50 dark:bg-[#0D1016] border-slate-300 dark:border-[#2A3040] hover:border-blue-400'
                     } ${isHinted ? 'ring-2 ring-amber-400' : ''}`}
                   >
-                    {val === 2 && <X className="w-4 h-4 text-rose-500 dark:text-rose-400" />}
+                    {val === 2 && <X className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-rose-500 dark:text-rose-400" />}
                   </button>
                 );
               })}

@@ -50,6 +50,7 @@ export function UlarNeonGame({ lang, onScoreSubmit }: UlarNeonGameProps) {
   const bonusRef = useRef<{ pos: Point; ticksLeft: number } | null>(null);
   const scoreRef = useRef(0);
   const submittedRef = useRef(false);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     document.body.dataset.state = phase;
@@ -145,6 +146,7 @@ export function UlarNeonGame({ lang, onScoreSubmit }: UlarNeonGameProps) {
   );
 
   const changeDirection = useCallback((nx: number, ny: number) => {
+    if (phase === 'gameover' || phase === 'paused') return;
     const cur = dirRef.current;
     if (cur.x + nx === 0 && cur.y + ny === 0) return;
     queuedDirRef.current = { x: nx, y: ny };
@@ -157,6 +159,8 @@ export function UlarNeonGame({ lang, onScoreSubmit }: UlarNeonGameProps) {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
         e.preventDefault();
         changeDirection(0, -1);
@@ -248,7 +252,7 @@ export function UlarNeonGame({ lang, onScoreSubmit }: UlarNeonGameProps) {
   }, [drawFrame, lang, onScoreSubmit, phase, speed]);
 
   return (
-    <div className="max-w-xl mx-auto p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732]">
+    <div className="max-w-xl mx-auto p-3.5 sm:p-6 rounded-2xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732]">
       {/* Speed & Score Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div className="flex gap-1.5">
@@ -314,8 +318,28 @@ export function UlarNeonGame({ lang, onScoreSubmit }: UlarNeonGameProps) {
         </div>
       </div>
 
-      {/* Canvas Arena */}
-      <div className="relative mx-auto w-full max-w-[440px] aspect-square rounded-xl overflow-hidden border border-slate-800 bg-[#0D1017]">
+      {/* Canvas Arena (touch swipe supported) */}
+      <div
+        onTouchStart={(e) => {
+          const t = e.touches[0];
+          if (t) touchStartRef.current = { x: t.clientX, y: t.clientY };
+        }}
+        onTouchEnd={(e) => {
+          const start = touchStartRef.current;
+          touchStartRef.current = null;
+          const t = e.changedTouches[0];
+          if (!start || !t) return;
+          const dx = t.clientX - start.x;
+          const dy = t.clientY - start.y;
+          if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
+          if (Math.abs(dx) > Math.abs(dy)) {
+            changeDirection(dx > 0 ? 1 : -1, 0);
+          } else {
+            changeDirection(0, dy > 0 ? 1 : -1);
+          }
+        }}
+        className="relative mx-auto w-full max-w-[440px] aspect-square rounded-xl overflow-hidden border border-slate-800 bg-[#0D1017] touch-none"
+      >
         <canvas
           ref={canvasRef}
           width={CANVAS_PX}

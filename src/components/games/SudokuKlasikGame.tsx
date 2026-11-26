@@ -97,6 +97,36 @@ export function SudokuKlasikGame({ lang, onScoreSubmit }: SudokuKlasikGameProps)
     soundEngine.playClick();
   };
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (validation.isSolved) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+      if (e.key >= '1' && e.key <= String(size)) {
+        if (!selected) return;
+        e.preventDefault();
+        setCellValue(Number(e.key));
+      } else if (e.key === 'Backspace' || e.key === 'Delete' || e.key === '0') {
+        if (!selected) return;
+        e.preventDefault();
+        setCellValue(0);
+      } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        setSelected((prev) => {
+          const [r, c] = prev || [0, 0];
+          if (e.key === 'ArrowUp') return [Math.max(0, r - 1), c];
+          if (e.key === 'ArrowDown') return [Math.min(size - 1, r + 1), c];
+          if (e.key === 'ArrowLeft') return [r, Math.max(0, c - 1)];
+          return [r, Math.min(size - 1, c + 1)];
+        });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [grid, selected, size, startBoard, validation.isSolved]);
+
   const applyHint = () => {
     for (let r = 0; r < size; r += 1) {
       for (let c = 0; c < size; c += 1) {
@@ -164,7 +194,9 @@ export function SudokuKlasikGame({ lang, onScoreSubmit }: SudokuKlasikGameProps)
 
       {/* Board */}
       <div
-        className="grid border-2 border-slate-800 dark:border-slate-500 rounded-xl overflow-hidden bg-white dark:bg-[#13161C]"
+        className={`grid w-full ${
+          mode === '6x6' ? 'max-w-[360px]' : 'max-w-[440px]'
+        } border-2 border-slate-800 dark:border-slate-500 rounded-xl overflow-hidden bg-white dark:bg-[#13161C]`}
         style={{ gridTemplateColumns: `repeat(${size}, minmax(0, 1fr))` }}
       >
         {grid.map((row, r) =>
@@ -183,9 +215,10 @@ export function SudokuKlasikGame({ lang, onScoreSubmit }: SudokuKlasikGameProps)
               <button
                 key={`${r}-${c}`}
                 type="button"
+                aria-label={`Row ${r + 1} Col ${c + 1}`}
                 onClick={() => setSelected([r, c])}
-                className={`${
-                  mode === '6x6' ? 'w-13 h-13 sm:w-15 sm:h-15 text-xl' : 'w-9 h-9 sm:w-11 sm:h-11 text-base sm:text-lg'
+                className={`aspect-square w-full ${
+                  mode === '6x6' ? 'text-xl sm:text-2xl' : 'text-sm sm:text-lg'
                 } font-mono font-bold tabular-nums flex items-center justify-center cursor-pointer transition-colors ${boxRowBorder} ${boxColBorder} ${
                   isSel
                     ? 'bg-blue-600 text-white'

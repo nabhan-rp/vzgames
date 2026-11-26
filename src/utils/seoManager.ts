@@ -1,0 +1,192 @@
+import type { ActiveView, GameRecord, Language, LegalTab } from '../types/games';
+import { resolveGameDestination } from './routingEngine';
+
+const DEFAULT_TITLE = 'VZ Games — Portal Mini-Games & Creator Studio · games.vz.gay';
+const DEFAULT_DESCRIPTION =
+  'Portal game web ekosistem vz.gay untuk remaja, dewasa, dan lansia. Mainkan 16+ mini-games gratis langsung di games.vz.gay atau terbitkan game ke *.game.vz.gay.';
+const BASE_ORIGIN = 'https://games.vz.gay';
+const OG_IMAGE_URL = `${BASE_ORIGIN}/og-cover.png`;
+
+function upsertMeta(attrName: 'name' | 'property', attrValue: string, content: string): void {
+  if (typeof document === 'undefined') return;
+  let el = document.head.querySelector(`meta[${attrName}="${attrValue}"]`) as HTMLMetaElement | null;
+  if (!el) {
+    el = document.createElement('meta');
+    el.setAttribute(attrName, attrValue);
+    document.head.appendChild(el);
+  }
+  el.setAttribute('content', content);
+}
+
+function upsertCanonical(href: string): void {
+  if (typeof document === 'undefined') return;
+  let link = document.head.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+  if (!link) {
+    link = document.createElement('link');
+    link.setAttribute('rel', 'canonical');
+    document.head.appendChild(link);
+  }
+  link.setAttribute('href', href);
+}
+
+function upsertDynamicJsonLd(payload: Record<string, unknown> | null): void {
+  if (typeof document === 'undefined') return;
+  const scriptId = 'vz-dynamic-seo-jsonld';
+  const existing = document.getElementById(scriptId);
+  if (!payload) {
+    if (existing) existing.remove();
+    return;
+  }
+  let script = existing as HTMLScriptElement | null;
+  if (!script) {
+    script = document.createElement('script');
+    script.id = scriptId;
+    script.type = 'application/ld+json';
+    document.head.appendChild(script);
+  }
+  script.textContent = JSON.stringify(payload);
+}
+
+export function buildSeoPayload(params: {
+  activeView: ActiveView;
+  activeGame: GameRecord | null;
+  legalTab: LegalTab;
+  lang: Language;
+}): {
+  title: string;
+  description: string;
+  canonicalUrl: string;
+  jsonLd: Record<string, unknown> | null;
+} {
+  const { activeView, activeGame, legalTab, lang } = params;
+
+  if ((activeView === 'play_mini' || activeView === 'standalone_host') && activeGame) {
+    const dest = resolveGameDestination(activeGame);
+    const title = `${activeGame.title} — ${lang === 'id' ? 'Main Gratis di VZ Games' : 'Play Free on VZ Games'}`;
+    const rawDesc = activeGame.description || activeGame.subtitle || DEFAULT_DESCRIPTION;
+    const description = rawDesc.length > 160 ? `${rawDesc.slice(0, 157)}...` : rawDesc;
+    const canonicalUrl = dest.productionUrl;
+
+    return {
+      title,
+      description,
+      canonicalUrl,
+      jsonLd: {
+        '@context': 'https://schema.org',
+        '@type': 'VideoGame',
+        name: activeGame.title,
+        description,
+        url: canonicalUrl,
+        image: OG_IMAGE_URL,
+        inLanguage: ['id', 'en'],
+        gamePlatform: ['Web Browser', 'Mobile Web'],
+        applicationCategory: 'Game',
+        operatingSystem: 'All',
+        author: {
+          '@type': 'Person',
+          name: activeGame.authorName,
+        },
+        publisher: {
+          '@type': 'Organization',
+          name: 'PT Galeri Langkah Bahagia Yuwana (galbay)',
+          url: 'https://vz.gay',
+        },
+        offers: {
+          '@type': 'Offer',
+          price: '0',
+          priceCurrency: 'IDR',
+          availability: 'https://schema.org/InStock',
+        },
+      },
+    };
+  }
+
+  if (activeView === 'studio') {
+    return {
+      title:
+        lang === 'id'
+          ? 'Studio Kreator HTML5 — Terbitkan Game ke *.game.vz.gay · VZ Games'
+          : 'HTML5 Creator Studio — Publish Games to *.game.vz.gay · VZ Games',
+      description:
+        lang === 'id'
+          ? 'Buat, pratinjau, dan publikasikan mini-game di games.vz.gay atau game web mandiri ke subdomain *.game.vz.gay dengan Auth0 SSO.'
+          : 'Build, preview, and publish HTML5 mini-games on games.vz.gay or standalone web games on *.game.vz.gay with Auth0 SSO.',
+      canonicalUrl: `${BASE_ORIGIN}/studio`,
+      jsonLd: null,
+    };
+  }
+
+  if (activeView === 'routing_matrix') {
+    return {
+      title:
+        lang === 'id'
+          ? 'Peta Subdomain *.game.vz.gay & Direktori Game · VZ Games'
+          : 'Subdomain Map *.game.vz.gay & Game Directory · VZ Games',
+      description:
+        lang === 'id'
+          ? 'Lihat peta rute mini-games di games.vz.gay serta daftar subdomain mandiri *.game.vz.gay.'
+          : 'Explore in-portal mini-game routes on games.vz.gay and dedicated *.game.vz.gay standalone game subdomains.',
+      canonicalUrl: `${BASE_ORIGIN}/routing`,
+      jsonLd: null,
+    };
+  }
+
+  if (activeView === 'legal') {
+    return {
+      title:
+        lang === 'id'
+          ? 'Pusat Legal, Privasi & Pelaporan Penyalahgunaan · VZ Games'
+          : 'Legal, Privacy & Abuse Reporting Center · VZ Games',
+      description:
+        lang === 'id'
+          ? 'Ketentuan layanan, kebijakan privasi UU PDP, transparansi penyimpanan, dan pelaporan penyalahgunaan ekosistem VZ Games.'
+          : 'Terms of service, privacy policy, storage transparency, and abuse reporting for VZ Games.',
+      canonicalUrl: `${BASE_ORIGIN}/legal/${legalTab}`,
+      jsonLd: null,
+    };
+  }
+
+  if (activeView === 'changelog') {
+    return {
+      title:
+        lang === 'id'
+          ? 'Catatan Rilis & Pembaruan · VZ Games'
+          : 'Release Notes & Changelog · VZ Games',
+      description:
+        lang === 'id'
+          ? 'Riwayat pembaruan fitur, penambahan mini-game bawaan, dan peningkatan keamanan VZ Games.'
+          : 'Release history, new built-in mini-games, and security updates on VZ Games.',
+      canonicalUrl: `${BASE_ORIGIN}/changelog`,
+      jsonLd: null,
+    };
+  }
+
+  return {
+    title: DEFAULT_TITLE,
+    description: DEFAULT_DESCRIPTION,
+    canonicalUrl: `${BASE_ORIGIN}/`,
+    jsonLd: null,
+  };
+}
+
+export function applyDocumentSeo(params: {
+  activeView: ActiveView;
+  activeGame: GameRecord | null;
+  legalTab: LegalTab;
+  lang: Language;
+}): void {
+  if (typeof document === 'undefined') return;
+  const seo = buildSeoPayload(params);
+  document.title = seo.title;
+  document.documentElement.lang = params.lang;
+  upsertMeta('name', 'description', seo.description);
+  upsertMeta('property', 'og:title', seo.title);
+  upsertMeta('property', 'og:description', seo.description);
+  upsertMeta('property', 'og:url', seo.canonicalUrl);
+  upsertMeta('property', 'og:image', OG_IMAGE_URL);
+  upsertMeta('name', 'twitter:title', seo.title);
+  upsertMeta('name', 'twitter:description', seo.description);
+  upsertMeta('name', 'twitter:image', OG_IMAGE_URL);
+  upsertCanonical(seo.canonicalUrl);
+  upsertDynamicJsonLd(seo.jsonLd);
+}

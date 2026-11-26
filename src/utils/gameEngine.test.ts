@@ -55,6 +55,8 @@ import {
   revealMinesweeperCell,
 } from './classicGameEngines';
 import { SEED_GAMES } from '../data/seedGames';
+import { buildSeoPayload } from './seoManager';
+import { LANDSCAPE_RECOMMENDED_KEYS } from '../components/games/MobileOrientationBanner';
 
 test('routingEngine keeps mini-games on games.vz.gay and routes standalone games to *.game.vz.gay', () => {
   const mini = resolveGameDestination({ slug: 'kata-nusantara', routingKind: 'mini' });
@@ -499,4 +501,34 @@ test('catalog integrity: all 16 built-in mini-games are client-only mini routes 
   assert.equal(merged[0].slug, 'karya-komunitas');
   assert.equal(merged.filter((g) => Boolean(g.builtinKey)).length, 16);
 });
+
+test('seoManager builds dynamic VideoGame JSON-LD and canonical URLs per route', () => {
+  const solitaire = SEED_GAMES.find((g) => g.slug === 'solitaire-santai');
+  assert.ok(solitaire);
+
+  const gameSeo = buildSeoPayload({
+    activeView: 'play_mini',
+    activeGame: solitaire,
+    legalTab: 'terms',
+    lang: 'id',
+  });
+  assert.ok(gameSeo.title.includes(solitaire.title));
+  assert.equal(gameSeo.canonicalUrl, 'https://games.vz.gay/play/solitaire-santai');
+  assert.equal(gameSeo.jsonLd?.['@type'], 'VideoGame');
+  assert.equal(gameSeo.jsonLd?.name, solitaire.title);
+
+  const studioSeo = buildSeoPayload({
+    activeView: 'studio',
+    activeGame: null,
+    legalTab: 'terms',
+    lang: 'id',
+  });
+  assert.equal(studioSeo.canonicalUrl, 'https://games.vz.gay/studio');
+  assert.equal(studioSeo.jsonLd, null);
+
+  for (const key of LANDSCAPE_RECOMMENDED_KEYS) {
+    assert.ok(ALLOWED_BUILTIN_KEYS.has(key), `Unknown landscape key: ${key}`);
+  }
+});
+
 

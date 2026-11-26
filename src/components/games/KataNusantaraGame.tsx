@@ -278,7 +278,9 @@ export function KataNusantaraGame({ lang, onScoreSubmit }: KataNusantaraGameProp
                   type="button"
                   onClick={() => handleKey(key)}
                   className={`h-11 sm:h-12 ${
-                    isAction ? 'px-2.5 sm:px-3.5 text-xs' : 'flex-1 max-w-[44px] text-sm sm:text-base'
+                    isAction
+                      ? 'px-2 sm:px-3.5 text-[11px] sm:text-xs shrink-0'
+                      : 'flex-1 min-w-0 max-w-[44px] text-xs sm:text-base'
                   } rounded-lg border font-semibold flex items-center justify-center transition-colors cursor-pointer select-none ${
                     st
                       ? statusClasses(st)

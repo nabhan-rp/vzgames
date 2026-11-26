@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Heart, Play, RotateCcw, Trophy } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Heart, Play, RotateCcw, Trophy } from 'lucide-react';
 import type { Language } from '../../types/games';
 import { soundEngine } from '../../utils/soundEngine';
 
@@ -119,6 +119,8 @@ export function PemecahBataGame({ lang, onScoreSubmit }: PemecahBataGameProps) {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keysRef.current.left = true;
       if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keysRef.current.right = true;
     };
@@ -255,6 +257,9 @@ export function PemecahBataGame({ lang, onScoreSubmit }: PemecahBataGameProps) {
           ) {
             b.hp -= 1;
             ball.vy = -ball.vy;
+            if (Math.abs(ball.vy) < 95) {
+              ball.vy = ball.vy >= 0 ? 110 : -110;
+            }
             if (b.hp <= 0) {
               bricksRef.current.splice(i, 1);
               scoreRef.current += 25;
@@ -268,6 +273,11 @@ export function PemecahBataGame({ lang, onScoreSubmit }: PemecahBataGameProps) {
             }
             break;
           }
+        }
+
+        // Prevent flat horizontal bounce loops
+        if (Math.abs(ball.vy) < 95) {
+          ball.vy = ball.vy >= 0 ? 110 : -110;
         }
 
         // Power-up drops
@@ -337,7 +347,7 @@ export function PemecahBataGame({ lang, onScoreSubmit }: PemecahBataGameProps) {
   }, [lang, onScoreSubmit, phase]);
 
   return (
-    <div className="max-w-2xl mx-auto p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732]">
+    <div className="max-w-2xl mx-auto p-3.5 sm:p-6 rounded-2xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732]">
       {/* HUD */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div className="flex items-center gap-5 text-sm">
@@ -391,6 +401,9 @@ export function PemecahBataGame({ lang, onScoreSubmit }: PemecahBataGameProps) {
           width={WIDTH}
           height={HEIGHT}
           onMouseMove={(e) => updatePointerX(e.clientX)}
+          onTouchStart={(e) => {
+            if (e.touches[0]) updatePointerX(e.touches[0].clientX);
+          }}
           onTouchMove={(e) => {
             if (e.touches[0]) updatePointerX(e.touches[0].clientX);
           }}
@@ -398,9 +411,9 @@ export function PemecahBataGame({ lang, onScoreSubmit }: PemecahBataGameProps) {
         />
 
         {phase !== 'playing' && (
-          <div className="absolute inset-0 bg-slate-950/75 flex flex-col items-center justify-center p-6 text-center text-white">
-            {phase === 'won' && <Trophy className="w-10 h-10 text-amber-400 mb-2" />}
-            <h3 className="font-display text-2xl font-bold">
+          <div className="absolute inset-0 bg-slate-950/75 flex flex-col items-center justify-center p-3 sm:p-6 text-center text-white">
+            {phase === 'won' && <Trophy className="w-8 h-8 sm:w-10 sm:h-10 text-amber-400 mb-1.5 sm:mb-2" />}
+            <h3 className="font-display text-lg sm:text-2xl font-bold">
               {phase === 'won'
                 ? lang === 'id'
                   ? 'Semua 3 Level Tuntas!'
@@ -413,15 +426,15 @@ export function PemecahBataGame({ lang, onScoreSubmit }: PemecahBataGameProps) {
                     ? 'Pemecah Bata'
                     : 'Brick Breaker'}
             </h3>
-            <p className="mt-1.5 text-xs text-slate-300 max-w-sm">
+            <p className="mt-1 sm:mt-1.5 text-[11px] sm:text-xs text-slate-300 max-w-sm leading-snug">
               {lang === 'id'
-                ? 'Geser mouse, sentuh layar, atau tekan Panah Kiri/Kanan. Tangkap kapsul WIDE untuk memperlebar papan.'
-                : 'Move mouse, drag touch, or press Left/Right Arrows. Catch WIDE capsules to expand your paddle.'}
+                ? 'Geser layar, gunakan tombol Kiri/Kanan di bawah, atau panah keyboard. Tangkap kapsul WIDE untuk memperlebar papan.'
+                : 'Drag on screen, use the Left/Right buttons below, or keyboard arrows. Catch WIDE capsules to expand your paddle.'}
             </p>
             <button
               type="button"
               onClick={startFreshGame}
-              className="mt-4 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold cursor-pointer"
+              className="mt-3 sm:mt-4 inline-flex items-center gap-2 px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs sm:text-sm font-semibold cursor-pointer"
             >
               <Play className="w-4 h-4" />
               <span>
@@ -436,6 +449,50 @@ export function PemecahBataGame({ lang, onScoreSubmit }: PemecahBataGameProps) {
             </button>
           </div>
         )}
+      </div>
+
+      {/* Dedicated Mobile Left / Right Hold Controls */}
+      <div className="mt-3 grid grid-cols-2 gap-3 sm:hidden select-none">
+        <button
+          type="button"
+          aria-label={lang === 'id' ? 'Geser Kiri' : 'Move Left'}
+          onPointerDown={() => {
+            keysRef.current.left = true;
+          }}
+          onPointerUp={() => {
+            keysRef.current.left = false;
+          }}
+          onPointerLeave={() => {
+            keysRef.current.left = false;
+          }}
+          onPointerCancel={() => {
+            keysRef.current.left = false;
+          }}
+          className="min-h-[50px] rounded-xl bg-slate-100 dark:bg-[#1B202C] border border-slate-200 dark:border-[#2A3040] text-slate-800 dark:text-slate-100 font-semibold text-sm inline-flex items-center justify-center gap-2 active:bg-blue-600 active:text-white touch-none cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>{lang === 'id' ? 'Kiri' : 'Left'}</span>
+        </button>
+        <button
+          type="button"
+          aria-label={lang === 'id' ? 'Geser Kanan' : 'Move Right'}
+          onPointerDown={() => {
+            keysRef.current.right = true;
+          }}
+          onPointerUp={() => {
+            keysRef.current.right = false;
+          }}
+          onPointerLeave={() => {
+            keysRef.current.right = false;
+          }}
+          onPointerCancel={() => {
+            keysRef.current.right = false;
+          }}
+          className="min-h-[50px] rounded-xl bg-slate-100 dark:bg-[#1B202C] border border-slate-200 dark:border-[#2A3040] text-slate-800 dark:text-slate-100 font-semibold text-sm inline-flex items-center justify-center gap-2 active:bg-blue-600 active:text-white touch-none cursor-pointer"
+        >
+          <span>{lang === 'id' ? 'Kanan' : 'Right'}</span>
+          <ArrowRight className="w-4 h-4" />
+        </button>
       </div>
     </div>
   );

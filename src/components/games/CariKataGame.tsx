@@ -60,6 +60,13 @@ export function CariKataGame({ lang, onScoreSubmit }: CariKataGameProps) {
   const allSolved = puzzle.placed.length > 0 && foundWords.length === puzzle.placed.length;
 
   useEffect(() => {
+    setFoundWords([]);
+    setStartCell(null);
+    setHintTier(0);
+    setFeedback('');
+  }, [lang]);
+
+  useEffect(() => {
     document.body.dataset.state = allSolved ? 'gameover' : 'playing';
     return () => {
       delete document.body.dataset.state;
@@ -198,11 +205,11 @@ export function CariKataGame({ lang, onScoreSubmit }: CariKataGameProps) {
       )}
 
       <div className="mt-5 grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-6 items-start">
-        {/* Large-Type High-Contrast Grid (>=44px cells for senior accessibility) */}
-        <div className="p-3 sm:p-5 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] overflow-x-auto">
+        {/* Large-Type High-Contrast Grid (responsive mobile fit + senior accessibility) */}
+        <div className="p-3 sm:p-5 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732]">
           <div
-            className="grid gap-1.5 mx-auto w-fit"
-            style={{ gridTemplateColumns: `repeat(${puzzle.size}, minmax(40px, 48px))` }}
+            className="grid gap-1 sm:gap-1.5 mx-auto w-full max-w-[440px]"
+            style={{ gridTemplateColumns: `repeat(${puzzle.size}, minmax(0, 1fr))` }}
           >
             {puzzle.grid.map((row, r) =>
               row.map((ch, c) => {
@@ -218,7 +225,7 @@ export function CariKataGame({ lang, onScoreSubmit }: CariKataGameProps) {
                     type="button"
                     onClick={() => handleCellClick(r, c)}
                     aria-label={`Row ${r + 1} Column ${c + 1} letter ${ch}`}
-                    className={`w-10 h-10 sm:w-12 sm:h-12 rounded-lg border font-display text-lg sm:text-xl font-bold flex items-center justify-center transition-colors cursor-pointer select-none ${
+                    className={`aspect-square w-full rounded-lg border font-display text-sm sm:text-xl font-bold flex items-center justify-center transition-colors cursor-pointer select-none ${
                       isSelected
                         ? 'bg-blue-600 text-white border-blue-600'
                         : isFound

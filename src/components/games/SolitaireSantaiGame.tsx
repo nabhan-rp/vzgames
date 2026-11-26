@@ -282,7 +282,7 @@ export function SolitaireSantaiGame({ lang, onScoreSubmit }: SolitaireSantaiGame
       </div>
 
       {/* Felt Play Surface */}
-      <div className="p-3 sm:p-5">
+      <div className="p-2 sm:p-5">
         {won && (
           <div className="mb-4 px-4 py-3 rounded-xl bg-amber-400 text-slate-950 flex flex-wrap items-center justify-between gap-2 text-sm font-bold">
             <span className="inline-flex items-center gap-2">
@@ -304,7 +304,7 @@ export function SolitaireSantaiGame({ lang, onScoreSubmit }: SolitaireSantaiGame
         )}
 
         {/* Top Row: Stock, Waste & 4 Foundations */}
-        <div className="grid grid-cols-7 gap-2 sm:gap-3 mb-5">
+        <div className="grid grid-cols-7 gap-1 sm:gap-3 mb-4 sm:mb-5">
           {/* Stock Pile */}
           <button
             type="button"
@@ -342,24 +342,24 @@ export function SolitaireSantaiGame({ lang, onScoreSubmit }: SolitaireSantaiGame
                     }
                   }}
                   onDoubleClick={() => tryAutoMoveToFoundation('waste')}
-                  className={`w-full h-full rounded-lg bg-white border-2 p-1.5 sm:p-2 flex flex-col justify-between text-left cursor-pointer shadow-md transition-transform ${
+                  className={`w-full h-full rounded-md sm:rounded-lg bg-white border-2 p-0.5 sm:p-2 flex flex-col justify-between text-left cursor-pointer shadow-md transition-transform ${
                     isSel ? 'border-amber-400 ring-2 ring-amber-300 -translate-y-0.5' : 'border-slate-300'
                   } ${red ? 'text-rose-600' : 'text-slate-900'}`}
                 >
-                  <span className="font-mono text-xs sm:text-sm font-bold leading-none">
+                  <span className="font-mono text-[10px] sm:text-sm font-bold leading-none">
                     {formatRank(top.rank)}
                     {SUIT_GLYPH[top.suit]}
                   </span>
-                  <span className="text-center text-xl sm:text-2xl leading-none">
+                  <span className="text-center text-base sm:text-2xl leading-none">
                     {SUIT_GLYPH[top.suit]}
                   </span>
-                  <span className="font-mono text-xs sm:text-sm font-bold leading-none self-end">
+                  <span className="hidden sm:inline font-mono text-xs sm:text-sm font-bold leading-none self-end">
                     {formatRank(top.rank)}
                   </span>
                 </button>
               );
             })() : (
-              <div className="w-full h-full rounded-lg border-2 border-dashed border-emerald-600/60" />
+              <div className="w-full h-full rounded-md sm:rounded-lg border-2 border-dashed border-emerald-600/60" />
             )}
           </div>
 
@@ -374,7 +374,7 @@ export function SolitaireSantaiGame({ lang, onScoreSubmit }: SolitaireSantaiGame
                 key={`f-${fIdx}`}
                 type="button"
                 onClick={() => handleFoundationClick(fIdx)}
-                className={`aspect-[5/7] rounded-lg border-2 flex flex-col justify-between p-1.5 sm:p-2 cursor-pointer transition-colors ${
+                className={`aspect-[5/7] rounded-md sm:rounded-lg border-2 flex flex-col justify-between p-0.5 sm:p-2 cursor-pointer transition-colors ${
                   top
                     ? `bg-white border-slate-300 shadow-md ${red ? 'text-rose-600' : 'text-slate-900'}`
                     : 'border-emerald-500/60 bg-[#0B3B24]/70 hover:bg-[#125B38] items-center justify-center text-emerald-300/70'
@@ -382,19 +382,19 @@ export function SolitaireSantaiGame({ lang, onScoreSubmit }: SolitaireSantaiGame
               >
                 {top ? (
                   <>
-                    <span className="font-mono text-xs sm:text-sm font-bold leading-none">
+                    <span className="font-mono text-[10px] sm:text-sm font-bold leading-none">
                       {formatRank(top.rank)}
                       {SUIT_GLYPH[top.suit]}
                     </span>
-                    <span className="text-center text-xl sm:text-2xl leading-none">
+                    <span className="text-center text-base sm:text-2xl leading-none">
                       {SUIT_GLYPH[top.suit]}
                     </span>
-                    <span className="font-mono text-xs sm:text-sm font-bold leading-none self-end">
+                    <span className="hidden sm:inline font-mono text-xs sm:text-sm font-bold leading-none self-end">
                       {formatRank(top.rank)}
                     </span>
                   </>
                 ) : (
-                  <span className="font-mono text-sm font-bold">A</span>
+                  <span className="font-mono text-xs sm:text-sm font-bold">A</span>
                 )}
               </button>
             );
@@ -403,7 +403,7 @@ export function SolitaireSantaiGame({ lang, onScoreSubmit }: SolitaireSantaiGame
 
         {/* 7 Tableau Columns */}
         <div
-          className="grid grid-cols-7 gap-2 sm:gap-3"
+          className="grid grid-cols-7 gap-1 sm:gap-3"
           style={{ minHeight: `${maxTableauHeightPx}px` }}
         >
           {state.tableau.map((col, colIdx) => (
@@ -412,7 +412,7 @@ export function SolitaireSantaiGame({ lang, onScoreSubmit }: SolitaireSantaiGame
                 <button
                   type="button"
                   onClick={() => handleTableauClick(colIdx, null)}
-                  className="w-full aspect-[5/7] rounded-lg border-2 border-dashed border-emerald-500/50 hover:border-amber-300 text-emerald-300/60 font-mono text-sm font-bold flex items-center justify-center cursor-pointer"
+                  className="w-full aspect-[5/7] rounded-md sm:rounded-lg border-2 border-dashed border-emerald-500/50 hover:border-amber-300 text-emerald-300/60 font-mono text-xs sm:text-sm font-bold flex items-center justify-center cursor-pointer"
                 >
                   K
                 </button>
@@ -425,7 +425,7 @@ export function SolitaireSantaiGame({ lang, onScoreSubmit }: SolitaireSantaiGame
                     cardIdx >= selected.index;
                   let topOffset = 0;
                   for (let i = 0; i < cardIdx; i += 1) {
-                    topOffset += col[i].faceUp ? 26 : 12;
+                    topOffset += col[i].faceUp ? 24 : 11;
                   }
 
                   return (
@@ -440,7 +440,7 @@ export function SolitaireSantaiGame({ lang, onScoreSubmit }: SolitaireSantaiGame
                         }
                       }}
                       style={{ top: `${topOffset}px` }}
-                      className={`absolute left-0 right-0 aspect-[5/7] rounded-lg border-2 p-1 sm:p-1.5 flex flex-col justify-between text-left transition-transform ${
+                      className={`absolute left-0 right-0 aspect-[5/7] rounded-md sm:rounded-lg border-2 p-0.5 sm:p-1.5 flex flex-col justify-between text-left transition-transform ${
                         card.faceUp
                           ? `bg-white shadow-md cursor-pointer ${
                               isSel
@@ -452,14 +452,14 @@ export function SolitaireSantaiGame({ lang, onScoreSubmit }: SolitaireSantaiGame
                     >
                       {card.faceUp ? (
                         <>
-                          <span className="font-mono text-[11px] sm:text-sm font-bold leading-none">
+                          <span className="font-mono text-[10px] sm:text-sm font-bold leading-none">
                             {formatRank(card.rank)}
                             {SUIT_GLYPH[card.suit]}
                           </span>
-                          <span className="text-center text-lg sm:text-2xl leading-none">
+                          <span className="text-center text-base sm:text-2xl leading-none">
                             {SUIT_GLYPH[card.suit]}
                           </span>
-                          <span className="font-mono text-[11px] sm:text-xs font-bold leading-none self-end">
+                          <span className="hidden sm:inline font-mono text-[11px] sm:text-xs font-bold leading-none self-end">
                             {formatRank(card.rank)}
                           </span>
                         </>

@@ -103,14 +103,16 @@ export function HitungCepatGame({ lang, onScoreSubmit }: HitungCepatGameProps) {
 
   useEffect(() => {
     if (mode !== 'timed' || finished) return;
-    if (timeLeft <= 0) {
-      conclude(score, solvedCount);
-      return;
-    }
     const id = window.setInterval(() => {
-      setTimeLeft((prev) => prev - 1);
+      setTimeLeft((prev) => Math.max(0, prev - 1));
     }, 1000);
     return () => window.clearInterval(id);
+  }, [finished, mode]);
+
+  useEffect(() => {
+    if (mode === 'timed' && !finished && timeLeft <= 0) {
+      conclude(score, solvedCount);
+    }
   }, [conclude, finished, mode, score, solvedCount, timeLeft]);
 
   const startMode = (nextMode: MathMode) => {
@@ -168,6 +170,8 @@ export function HitungCepatGame({ lang, onScoreSubmit }: HitungCepatGameProps) {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (finished) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       const idx = ['1', '2', '3', '4'].indexOf(e.key);
       if (idx >= 0 && question.options[idx] !== undefined) {
         handleAnswer(question.options[idx]);
@@ -178,7 +182,7 @@ export function HitungCepatGame({ lang, onScoreSubmit }: HitungCepatGameProps) {
   }, [finished, handleAnswer, question.options]);
 
   return (
-    <div className="max-w-xl mx-auto p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732]">
+    <div className="max-w-xl mx-auto p-3.5 sm:p-6 rounded-2xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732]">
       {/* Mode Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
         <div className="flex gap-2">

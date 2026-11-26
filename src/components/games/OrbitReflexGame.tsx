@@ -183,6 +183,8 @@ export function OrbitReflexGame({ lang, onScoreSubmit }: OrbitReflexGameProps) {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       if (e.repeat) return;
       if (phaseRef.current === 'title' && (e.code === 'Space' || e.code === 'Enter')) {
         e.preventDefault();
@@ -505,28 +507,28 @@ export function OrbitReflexGame({ lang, onScoreSubmit }: OrbitReflexGameProps) {
 
         {/* World-matched Perimeter HUD (Playing) */}
         {phase !== 'title' && (
-          <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-4">
-            <div className="flex items-start justify-between gap-4">
-              <div className="flex items-center gap-5 bg-[#0B0D11]/85 px-4 py-2 rounded-xl border border-slate-800">
+          <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-2 sm:p-4">
+            <div className="flex items-start justify-between gap-2 sm:gap-4">
+              <div className="flex items-center gap-2.5 sm:gap-5 bg-[#0B0D11]/85 px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl border border-slate-800">
                 <div>
-                  <div className="text-[10px] font-mono tracking-wider text-slate-400">SKOR</div>
-                  <div className="font-mono text-2xl font-bold text-white tabular-nums" data-testid="orbit-score">
+                  <div className="text-[9px] sm:text-[10px] font-mono tracking-wider text-slate-400">SKOR</div>
+                  <div className="font-mono text-base sm:text-2xl font-bold text-white tabular-nums" data-testid="orbit-score">
                     {hud.score}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[10px] font-mono tracking-wider text-slate-400">KOMBO</div>
-                  <div className="font-mono text-xl font-bold text-sky-400 tabular-nums">×{hud.combo}</div>
+                  <div className="text-[9px] sm:text-[10px] font-mono tracking-wider text-slate-400">KOMBO</div>
+                  <div className="font-mono text-sm sm:text-xl font-bold text-sky-400 tabular-nums">×{hud.combo}</div>
                 </div>
                 <div>
-                  <div className="text-[10px] font-mono tracking-wider text-slate-400">WAVE</div>
-                  <div className="font-mono text-xl font-bold text-slate-200 tabular-nums">{hud.wave}</div>
+                  <div className="text-[9px] sm:text-[10px] font-mono tracking-wider text-slate-400">WAVE</div>
+                  <div className="font-mono text-sm sm:text-xl font-bold text-slate-200 tabular-nums">{hud.wave}</div>
                 </div>
-                <div className="flex items-center gap-1.5 pl-2 border-l border-slate-800" aria-label={`HP ${hud.hp} of 3`}>
+                <div className="flex items-center gap-1 sm:gap-1.5 pl-1.5 sm:pl-2 border-l border-slate-800" aria-label={`HP ${hud.hp} of 3`}>
                   {[0, 1, 2].map((i) => (
                     <span
                       key={i}
-                      className={`w-3.5 h-3.5 rounded-sm border ${
+                      className={`w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 rounded-sm border ${
                         i < hud.hp
                           ? 'bg-emerald-500 border-emerald-300'
                           : 'bg-transparent border-slate-600'
@@ -536,7 +538,7 @@ export function OrbitReflexGame({ lang, onScoreSubmit }: OrbitReflexGameProps) {
                 </div>
               </div>
 
-              <div className="pointer-events-auto flex items-center gap-1.5">
+              <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5">
                 <button
                   type="button"
                   tabIndex={-1}
@@ -545,7 +547,7 @@ export function OrbitReflexGame({ lang, onScoreSubmit }: OrbitReflexGameProps) {
                     setMuted(soundEngine.toggleMute());
                   }}
                   aria-label="Toggle Sound"
-                  className="w-9 h-9 rounded-lg bg-[#13161C] border border-slate-700 text-slate-200 hover:bg-slate-800 flex items-center justify-center cursor-pointer"
+                  className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-[#13161C] border border-slate-700 text-slate-200 hover:bg-slate-800 flex items-center justify-center cursor-pointer"
                 >
                   {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
                 </button>
@@ -559,7 +561,7 @@ export function OrbitReflexGame({ lang, onScoreSubmit }: OrbitReflexGameProps) {
                     setPhase(next);
                   }}
                   aria-label="Pause"
-                  className="w-9 h-9 rounded-lg bg-[#13161C] border border-slate-700 text-slate-200 hover:bg-slate-800 flex items-center justify-center cursor-pointer"
+                  className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-[#13161C] border border-slate-700 text-slate-200 hover:bg-slate-800 flex items-center justify-center cursor-pointer"
                 >
                   {phase === 'paused' ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
                 </button>
@@ -571,52 +573,36 @@ export function OrbitReflexGame({ lang, onScoreSubmit }: OrbitReflexGameProps) {
                     startGame();
                   }}
                   aria-label="Restart"
-                  className="w-9 h-9 rounded-lg bg-[#13161C] border border-slate-700 text-slate-200 hover:bg-slate-800 flex items-center justify-center cursor-pointer"
+                  className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-[#13161C] border border-slate-700 text-slate-200 hover:bg-slate-800 flex items-center justify-center cursor-pointer"
                 >
                   <RotateCcw className="w-4 h-4" />
                 </button>
               </div>
             </div>
 
-            <div className="flex items-center justify-between text-xs text-slate-400">
+            <div className="hidden sm:flex items-center justify-between text-xs text-slate-400">
               <span>
                 {lang === 'id'
                   ? 'Spasi / Klik: Pindah Jalur Orbit · A/D / Panah: Balik Arah · P: Jeda'
                   : 'Space / Click: Switch Orbit Ring · A/D / Arrows: Reverse · P: Pause'}
               </span>
-              <div className="pointer-events-auto flex items-center gap-2 sm:hidden">
-                <button
-                  type="button"
-                  onClick={toggleRing}
-                  className="px-3 py-1.5 rounded-lg bg-blue-600 text-white font-semibold"
-                >
-                  Orbit
-                </button>
-                <button
-                  type="button"
-                  onClick={reverseDir}
-                  className="px-3 py-1.5 rounded-lg bg-slate-800 text-white font-semibold"
-                >
-                  Balik
-                </button>
-              </div>
             </div>
           </div>
         )}
 
         {/* Title Overlay */}
         {phase === 'title' && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-[#0B0D11]/72">
-            <svg width="64" height="64" viewBox="0 0 64 64" fill="none" aria-hidden="true" className="mb-3">
+          <div className="absolute inset-0 flex flex-col items-center justify-center p-3 sm:p-6 text-center bg-[#0B0D11]/76">
+            <svg width="64" height="64" viewBox="0 0 64 64" fill="none" aria-hidden="true" className="hidden sm:block mb-3">
               <circle cx="32" cy="32" r="26" stroke="#3B82F6" strokeWidth="2.5" strokeDasharray="6 4" />
               <circle cx="32" cy="32" r="14" stroke="#94A3B8" strokeWidth="2" />
               <polygon points="32,4 38,16 32,13 26,16" fill="#F8FAFC" />
               <circle cx="32" cy="32" r="5" fill="#38BDF8" />
             </svg>
-            <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-white">
+            <h2 className="font-display text-xl sm:text-4xl font-extrabold tracking-tight text-white">
               Orbit Reflex
             </h2>
-            <p className="mt-2 max-w-md text-sm text-slate-300">
+            <p className="mt-1 sm:mt-2 max-w-md text-xs sm:text-sm text-slate-300 leading-snug">
               {lang === 'id'
                 ? 'Berpindah antara orbit dalam dan luar untuk menangkap inti biru serta menghindari 3 jenis ancaman berkala.'
                 : 'Switch between inner and outer rings to collect blue cores while dodging 3 hazard archetypes.'}
@@ -625,11 +611,11 @@ export function OrbitReflexGame({ lang, onScoreSubmit }: OrbitReflexGameProps) {
               type="button"
               data-start="true"
               onClick={startGame}
-              className="mt-5 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-display font-bold text-sm tracking-wide cursor-pointer"
+              className="mt-3 sm:mt-5 px-5 sm:px-6 py-2 sm:py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-display font-bold text-xs sm:text-sm tracking-wide cursor-pointer"
             >
               {lang === 'id' ? 'Mulai Bermain' : 'Start Game'}
             </button>
-            <p className="mt-4 text-xs text-slate-400">
+            <p className="hidden sm:block mt-4 text-xs text-slate-400">
               {lang === 'id'
                 ? 'Spasi / Klik Pindah Orbit · Panah Kiri/Kanan Balik Arah · Esc Jeda'
                 : 'Space / Click Switch Ring · Left/Right Reverse · Esc Pause'}
@@ -702,6 +688,26 @@ export function OrbitReflexGame({ lang, onScoreSubmit }: OrbitReflexGameProps) {
             </div>
           </div>
         )}
+      </div>
+
+      {/* Dedicated Mobile Touch Controls (below canvas so thumbs never block orbital view) */}
+      <div className="mt-3 grid grid-cols-2 gap-3 sm:hidden">
+        <button
+          type="button"
+          onClick={toggleRing}
+          disabled={phase !== 'playing'}
+          className="min-h-[52px] rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-45 text-white font-display font-bold text-sm cursor-pointer active:scale-[0.98] transition-transform"
+        >
+          {lang === 'id' ? 'Pindah Orbit' : 'Switch Orbit'}
+        </button>
+        <button
+          type="button"
+          onClick={reverseDir}
+          disabled={phase !== 'playing'}
+          className="min-h-[52px] rounded-xl bg-slate-900 dark:bg-[#1A202E] border border-slate-700 disabled:opacity-45 text-white font-display font-bold text-sm cursor-pointer active:scale-[0.98] transition-transform"
+        >
+          {lang === 'id' ? 'Balik Arah' : 'Reverse Dir'}
+        </button>
       </div>
     </div>
   );

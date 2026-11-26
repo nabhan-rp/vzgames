@@ -157,7 +157,7 @@ export function ReversiDuelGame({ lang, onScoreSubmit }: ReversiDuelGameProps) {
           : `Draw! (${counts.black} – ${counts.white})`;
 
   return (
-    <div className="max-w-xl mx-auto p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732]">
+    <div className="max-w-xl mx-auto p-3.5 sm:p-6 rounded-2xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732]">
       {/* Scoreboard HUD */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div className="flex items-center gap-3">

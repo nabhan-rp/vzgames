@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, RotateCcw, Undo2 } from 'lucide-react';
 import type { Language } from '../../types/games';
 import {
@@ -51,6 +51,8 @@ export function Taktik2048Game({ lang, onScoreSubmit }: Taktik2048GameProps) {
   const [prevScore, setPrevScore] = useState(0);
   const [best, setBest] = useState(0);
   const [gameOver, setGameOver] = useState(false);
+  const submittedRef = useRef(false);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const maxTile = Math.max(...board.flat());
 
@@ -67,6 +69,7 @@ export function Taktik2048Game({ lang, onScoreSubmit }: Taktik2048GameProps) {
     setScore(0);
     setPrevScore(0);
     setGameOver(false);
+    submittedRef.current = false;
     soundEngine.playClick();
   }, []);
 
@@ -92,8 +95,11 @@ export function Taktik2048Game({ lang, onScoreSubmit }: Taktik2048GameProps) {
 
       if (!hasMoves2048(spawned)) {
         setGameOver(true);
-        const top = Math.max(...spawned.flat());
-        onScoreSubmit(nextScore, `Ubin ${top}`);
+        if (!submittedRef.current) {
+          submittedRef.current = true;
+          const top = Math.max(...spawned.flat());
+          onScoreSubmit(nextScore, `Ubin ${top}`);
+        }
       }
     },
     [board, gameOver, onScoreSubmit, score]
@@ -183,14 +189,34 @@ export function Taktik2048Game({ lang, onScoreSubmit }: Taktik2048GameProps) {
         </div>
       </div>
 
-      {/* 4x4 Tile Grid */}
-      <div className="relative p-3 rounded-2xl bg-slate-200/70 dark:bg-[#12151C] border border-slate-200 dark:border-[#232732]">
-        <div className="grid grid-cols-4 gap-2.5">
+      {/* 4x4 Tile Grid (touch swipe enabled for mobile) */}
+      <div
+        onTouchStart={(e) => {
+          const t = e.touches[0];
+          if (t) touchStartRef.current = { x: t.clientX, y: t.clientY };
+        }}
+        onTouchEnd={(e) => {
+          const start = touchStartRef.current;
+          touchStartRef.current = null;
+          const t = e.changedTouches[0];
+          if (!start || !t) return;
+          const dx = t.clientX - start.x;
+          const dy = t.clientY - start.y;
+          if (Math.max(Math.abs(dx), Math.abs(dy)) < 26) return;
+          if (Math.abs(dx) > Math.abs(dy)) {
+            handleMove(dx > 0 ? 'right' : 'left');
+          } else {
+            handleMove(dy > 0 ? 'down' : 'up');
+          }
+        }}
+        className="relative p-3 rounded-2xl bg-slate-200/70 dark:bg-[#12151C] border border-slate-200 dark:border-[#232732] touch-none"
+      >
+        <div className="grid grid-cols-4 gap-2 sm:gap-2.5">
           {board.map((row, r) =>
             row.map((val, c) => (
               <div
                 key={`${r}-${c}`}
-                className={`aspect-square rounded-xl border flex items-center justify-center font-mono text-2xl sm:text-3xl font-bold tabular-nums select-none transition-colors ${tileClasses(
+                className={`aspect-square rounded-xl border flex items-center justify-center font-mono text-xl sm:text-3xl font-bold tabular-nums select-none transition-colors ${tileClasses(
                   val
                 )}`}
               >
@@ -259,8 +285,8 @@ export function Taktik2048Game({ lang, onScoreSubmit }: Taktik2048GameProps) {
       </div>
       <p className="text-center text-xs text-slate-500 dark:text-slate-400">
         {lang === 'id'
-          ? 'Gunakan tombol panah / WASD atau tombol arah di atas untuk menggabungkan angka yang sama.'
-          : 'Use Arrow keys / WASD or the buttons above to slide and merge matching numbers.'}
+          ? 'Geser (swipe) di papan, gunakan tombol panah / WASD, atau tombol arah di atas.'
+          : 'Swipe directly on the board, use Arrow keys / WASD, or tap the directional buttons.'}
       </p>
     </div>
   );

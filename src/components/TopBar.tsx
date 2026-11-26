@@ -41,13 +41,20 @@ export function TopBar({
     <>
       <header className="sticky top-0 z-30 bg-[#FAFAFA]/95 dark:bg-[#0B0D11]/95 border-b border-slate-200 dark:border-[#232732]">
         <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
-          {/* Zone 1: Single-line Brand Wordmark */}
+          {/* Zone 1: Single-line Brand Wordmark + Favicon Emblem */}
           <button
             type="button"
             onClick={() => onNavigate('hub')}
-            className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-md"
+            className="inline-flex items-center gap-2 font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-md"
           >
-            VZ Games
+            <img
+              src="/favicon.svg"
+              alt=""
+              width={28}
+              height={28}
+              className="w-7 h-7 rounded-md shrink-0"
+            />
+            <span>VZ Games</span>
           </button>
 
           {/* Zone 2: 4 Clean Single-Line Nav Links */}

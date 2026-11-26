@@ -100,6 +100,7 @@ export function TtsMiniGame({ lang, onScoreSubmit }: TtsMiniGameProps) {
     if (solved) return;
     const [r, c] = cursor;
     if (puzzle.grid[r][c] === '#') return;
+    const effectiveDir = activeClue?.direction ?? direction;
 
     const next = letters.map((row) => [...row]);
     if (char === 'BACKSPACE') {
@@ -107,7 +108,7 @@ export function TtsMiniGame({ lang, onScoreSubmit }: TtsMiniGameProps) {
         next[r][c] = '';
         setLetters(next);
       } else {
-        advanceCursor(r, c, direction, -1);
+        advanceCursor(r, c, effectiveDir, -1);
       }
       soundEngine.playClick();
       return;
@@ -120,7 +121,7 @@ export function TtsMiniGame({ lang, onScoreSubmit }: TtsMiniGameProps) {
     setLetters(next);
     soundEngine.playClick();
     if (!checkSolved(next, hintsUsed)) {
-      advanceCursor(r, c, direction, 1);
+      advanceCursor(r, c, effectiveDir, 1);
     }
   };
 
@@ -160,10 +161,23 @@ export function TtsMiniGame({ lang, onScoreSubmit }: TtsMiniGameProps) {
   const handleCellClick = (r: number, c: number) => {
     if (puzzle.grid[r][c] === '#') return;
     soundEngine.playClick();
+    const hasAcross = puzzle.clues.some(
+      (cl) => cl.direction === 'across' && cl.row === r && c >= cl.col && c < cl.col + cl.answer.length,
+    );
+    const hasDown = puzzle.clues.some(
+      (cl) => cl.direction === 'down' && cl.col === c && r >= cl.row && r < cl.row + cl.answer.length,
+    );
     if (cursor[0] === r && cursor[1] === c) {
-      setDirection((prev) => (prev === 'across' ? 'down' : 'across'));
+      if (hasAcross && hasDown) {
+        setDirection((prev) => (prev === 'across' ? 'down' : 'across'));
+      }
     } else {
       setCursor([r, c]);
+      if (direction === 'across' && !hasAcross && hasDown) {
+        setDirection('down');
+      } else if (direction === 'down' && !hasDown && hasAcross) {
+        setDirection('across');
+      }
     }
   };
 
@@ -210,7 +224,7 @@ export function TtsMiniGame({ lang, onScoreSubmit }: TtsMiniGameProps) {
   const downClues = puzzle.clues.filter((c) => c.direction === 'down');
 
   return (
-    <div className="max-w-4xl mx-auto p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732]">
+    <div className="max-w-4xl mx-auto p-3.5 sm:p-6 rounded-2xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732]">
       {/* Edition Selector & Tools */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div className="flex flex-wrap gap-2">
@@ -343,13 +357,14 @@ export function TtsMiniGame({ lang, onScoreSubmit }: TtsMiniGameProps) {
                 key={letter}
                 type="button"
                 onClick={() => inputChar(letter)}
-                className="w-8 h-9 rounded-md border border-slate-200 dark:border-[#2A3040] bg-slate-50 dark:bg-[#171B24] hover:border-blue-500 font-mono text-xs font-bold text-slate-800 dark:text-slate-100 cursor-pointer"
+                className="w-[30px] sm:w-8 h-9 rounded-md border border-slate-200 dark:border-[#2A3040] bg-slate-50 dark:bg-[#171B24] hover:border-blue-500 font-mono text-xs font-bold text-slate-800 dark:text-slate-100 cursor-pointer"
               >
                 {letter}
               </button>
             ))}
             <button
               type="button"
+              aria-label="Backspace"
               onClick={() => inputChar('BACKSPACE')}
               className="px-2.5 h-9 rounded-md border border-rose-300 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/30 font-mono text-xs font-bold text-rose-700 dark:text-rose-300 cursor-pointer"
             >

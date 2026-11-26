@@ -37,6 +37,7 @@ import {
   normalizeGameRecord,
   normalizeScoreEntry,
 } from './utils/gameRecordMapper';
+import { applyDocumentSeo } from './utils/seoManager';
 
 function parseRouteFromLocation(): {
   view: ActiveView;
@@ -426,6 +427,16 @@ export default function App() {
     if (!activeSlug) return null;
     return games.find((g) => g.slug === activeSlug) || null;
   }, [activeSlug, games]);
+
+  // Dynamically sync document title, meta tags, canonical URL, and VideoGame JSON-LD
+  useEffect(() => {
+    applyDocumentSeo({
+      activeView,
+      activeGame,
+      legalTab,
+      lang,
+    });
+  }, [activeGame, activeView, lang, legalTab]);
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAFAFA] dark:bg-[#0B0D11] text-slate-900 dark:text-slate-100">

@@ -7,6 +7,7 @@ import {
 } from '../../utils/routingEngine';
 import { CariKataGame } from './CariKataGame';
 import { KataNusantaraGame } from './KataNusantaraGame';
+import { MobileOrientationBanner } from './MobileOrientationBanner';
 import { OrbitReflexGame } from './OrbitReflexGame';
 import { SandiMemoriGame } from './SandiMemoriGame';
 import { SudokuKlasikGame } from './SudokuKlasikGame';
@@ -100,7 +101,7 @@ export function GameArenaView({
   }, [game.builtinKey, game.sourceCss, game.sourceHtml, game.sourceJs, game.title]);
 
   return (
-    <section className="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 sm:py-8">
+    <section className="max-w-[1200px] mx-auto px-3 sm:px-6 py-4 sm:py-8">
       {/* Arena Context Strip */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-slate-200 dark:border-[#232732]">
         <div className="flex items-center gap-3 min-w-0">
@@ -160,8 +161,11 @@ export function GameArenaView({
         </div>
       )}
 
+      {/* Mobile Landscape Rotation Guidance for Wide-Board Games */}
+      <MobileOrientationBanner builtinKey={game.builtinKey} lang={lang} />
+
       {/* Playable Game Viewport */}
-      <div className="mt-6">
+      <div className="mt-5 sm:mt-6">
         <Suspense
           fallback={
             <div className="max-w-xl mx-auto p-10 rounded-2xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] text-center text-sm text-slate-500 dark:text-slate-400">
@@ -228,7 +232,7 @@ export function GameArenaView({
               srcDoc={sandboxDoc}
               sandbox="allow-scripts"
               referrerPolicy="no-referrer"
-              className="w-full h-[540px] border-0 block"
+              className="w-full h-[460px] sm:h-[540px] border-0 block"
             />
           </div>
         )}

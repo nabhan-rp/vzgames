@@ -4,9 +4,17 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>VZ Games — Portal Mini-Games &amp; Creator Studio · games.vz.gay</title>
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <meta
       name="description"
-      content="Portal game web ekosistem vz.gay untuk remaja, dewasa, dan lansia. Mainkan mini-games langsung di games.vz.gay atau publikasikan game mandiri ke *.game.vz.gay."
+      content="Portal game web ekosistem vz.gay untuk remaja, dewasa, dan lansia. Mainkan 16+ mini-games gratis langsung di games.vz.gay atau publikasikan game mandiri ke *.game.vz.gay."
+    />
+    <meta
+      name="keywords"
+      content="VZ Games, games.vz.gay, mini games gratis, sudoku online, catur mini, minesweeper, solitaire, teka-teki silang, nonogram, game ramah lansia, game browser mobile, HTML5 creator studio"
     />
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <meta name="author" content="PT Galeri Langkah Bahagia Yuwana (galbay)" />
@@ -21,14 +29,20 @@
     <meta property="og:title" content="VZ Games — Portal Mini-Games &amp; Creator Studio · games.vz.gay" />
     <meta
       property="og:description"
-      content="Mainkan mini-games interaktif langsung di games.vz.gay atau buat, unggah, dan terbitkan game HTML5 Anda ke subdomain mandiri *.game.vz.gay."
+      content="Mainkan 16+ mini-games interaktif langsung di games.vz.gay atau buat, unggah, dan terbitkan game HTML5 Anda ke subdomain mandiri *.game.vz.gay."
     />
+    <meta property="og:image" content="https://games.vz.gay/og-cover.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="VZ Games — Portal 16+ Mini-Game Web & Studio Kreator di games.vz.gay" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="VZ Games — Portal Mini-Games &amp; Creator Studio · games.vz.gay" />
     <meta
       name="twitter:description"
-      content="Portal game lintas usia (remaja, dewasa, lansia) & studio kreator ekosistem vz.gay berbasis Cloudflare Workers dan Auth0 SSO."
+      content="Portal 16+ mini-games lintas usia (remaja, dewasa, lansia) & studio kreator ekosistem vz.gay berbasis Cloudflare Workers."
     />
+    <meta name="twitter:image" content="https://games.vz.gay/og-cover.png" />
+    <meta name="twitter:image:alt" content="VZ Games — Portal Mini-Games & Creator Studio" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -49,10 +63,11 @@
             "@id": "https://games.vz.gay/#app",
             "name": "VZ Games Portal & Creator Studio",
             "url": "https://games.vz.gay/",
+            "image": "https://games.vz.gay/og-cover.png",
             "applicationCategory": "GameApplication",
             "operatingSystem": "All",
             "inLanguage": ["id", "en"],
-            "description": "Portal mini-games web lintas usia dan studio kreator game HTML5 dengan publikasi otomatis ke subdomain *.game.vz.gay.",
+            "description": "Portal 16+ mini-games web lintas usia dan studio kreator game HTML5 dengan publikasi otomatis ke subdomain *.game.vz.gay.",
             "offers": {
               "@type": "Offer",
               "price": "0",
@@ -63,11 +78,28 @@
             }
           },
           {
+            "@type": "ItemList",
+            "@id": "https://games.vz.gay/#builtin-catalog",
+            "name": "Koleksi Mini-Game Bawaan VZ Games",
+            "numberOfItems": 16,
+            "itemListElement": [
+              { "@type": "ListItem", "position": 1, "name": "Kata Nusantara", "url": "https://games.vz.gay/play/kata-nusantara" },
+              { "@type": "ListItem", "position": 2, "name": "Sudoku Klasik 6×6 & 9×9", "url": "https://games.vz.gay/play/sudoku-klasik" },
+              { "@type": "ListItem", "position": 3, "name": "Ranjau Logika (Minesweeper)", "url": "https://games.vz.gay/play/ranjau-logika" },
+              { "@type": "ListItem", "position": 4, "name": "Catur Mini 5×6", "url": "https://games.vz.gay/play/catur-mini" },
+              { "@type": "ListItem", "position": 5, "name": "Solitaire Santai", "url": "https://games.vz.gay/play/solitaire-santai" },
+              { "@type": "ListItem", "position": 6, "name": "Teka-Teki Silang Mini", "url": "https://games.vz.gay/play/tts-mini" },
+              { "@type": "ListItem", "position": 7, "name": "Ular Neon", "url": "https://games.vz.gay/play/ular-neon" },
+              { "@type": "ListItem", "position": 8, "name": "Pemecah Bata", "url": "https://games.vz.gay/play/pemecah-bata" }
+            ]
+          },
+          {
             "@type": "Organization",
             "@id": "https://vz.gay/#org",
             "name": "PT Galeri Langkah Bahagia Yuwana (galbay)",
             "alternateName": "galbay",
             "url": "https://vz.gay",
+            "logo": "https://games.vz.gay/apple-touch-icon.png",
             "sameAs": [
               "https://vz.gay",
               "https://play.vz.gay",

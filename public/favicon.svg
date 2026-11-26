@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="vzBg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A" />
+      <stop offset="100%" stop-color="#0B0D11" />
+    </linearGradient>
+    <linearGradient id="vzAccent" x1="12" y1="12" x2="52" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="100%" stop-color="#2563EB" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#vzBg)" stroke="#1E293B" stroke-width="2.5" />
+  <!-- Geometric VZ Controller Emblem -->
+  <path
+    d="M14 21L23.5 44H28.5L38 21H32.5L26 37.2L19.5 21H14Z"
+    fill="url(#vzAccent)"
+  />
+  <path
+    d="M36 21H50V25.5L41.8 39H50.5V44H35.5V39.5L43.7 26H36V21Z"
+    fill="#F8FAFC"
+  />
+  <circle cx="48.5" cy="15.5" r="3" fill="#10B981" />
+</svg>

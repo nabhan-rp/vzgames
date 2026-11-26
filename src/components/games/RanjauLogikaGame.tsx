@@ -45,6 +45,7 @@ export function RanjauLogikaGame({ lang, onScoreSubmit }: RanjauLogikaGameProps)
   const [status, setStatus] = useState<'playing' | 'won' | 'lost'>('playing');
   const [inputMode, setInputMode] = useState<'open' | 'flag'>('open');
   const [elapsedSec, setElapsedSec] = useState(0);
+  const [flagHint, setFlagHint] = useState(false);
   const submittedRef = useRef(false);
 
   useEffect(() => {
@@ -69,6 +70,7 @@ export function RanjauLogikaGame({ lang, onScoreSubmit }: RanjauLogikaGameProps)
     setStarted(false);
     setStatus('playing');
     setElapsedSec(0);
+    setFlagHint(false);
     submittedRef.current = false;
     soundEngine.playClick();
   };
@@ -80,12 +82,18 @@ export function RanjauLogikaGame({ lang, onScoreSubmit }: RanjauLogikaGameProps)
     if (status !== 'playing') return;
 
     if (forceFlag || inputMode === 'flag') {
-      if (!started) return;
+      if (!started) {
+        setFlagHint(true);
+        soundEngine.playHit();
+        return;
+      }
+      setFlagHint(false);
       soundEngine.playClick();
       setBoard((prev) => toggleMinesweeperFlag(prev, row, col));
       return;
     }
 
+    setFlagHint(false);
     let workingBoard = board;
     if (!started) {
       workingBoard = placeMinesSafely(board, cfg.mines, row, col);
@@ -118,7 +126,7 @@ export function RanjauLogikaGame({ lang, onScoreSubmit }: RanjauLogikaGameProps)
   };
 
   return (
-    <div className="max-w-2xl mx-auto p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732]">
+    <div className="max-w-2xl mx-auto p-3 sm:p-6 rounded-2xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732]">
       {/* Mode & HUD Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div className="flex flex-wrap gap-2">
@@ -201,9 +209,13 @@ export function RanjauLogikaGame({ lang, onScoreSubmit }: RanjauLogikaGameProps)
           </button>
         </div>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          {lang === 'id'
-            ? 'Klik pertama selalu aman · Klik kanan untuk bendera'
-            : 'First click is always safe · Right-click to flag'}
+          {flagHint
+            ? lang === 'id'
+              ? 'Buka 1 petak aman dulu (Mode Buka Petak) sebelum memasang bendera.'
+              : 'Open 1 safe cell first (Open Cell Mode) before placing flags.'
+            : lang === 'id'
+              ? 'Klik pertama selalu aman · Klik kanan untuk bendera'
+              : 'First click is always safe · Right-click to flag'}
         </p>
       </div>
 
@@ -238,7 +250,7 @@ export function RanjauLogikaGame({ lang, onScoreSubmit }: RanjauLogikaGameProps)
 
       {/* Minesweeper Board */}
       <div
-        className="grid gap-1 mx-auto select-none"
+        className="grid gap-0.5 sm:gap-1 mx-auto select-none w-full"
         style={{
           gridTemplateColumns: `repeat(${cfg.cols}, minmax(0, 1fr))`,
           maxWidth: difficulty === 'relaxed' ? '440px' : '480px',
@@ -257,7 +269,7 @@ export function RanjauLogikaGame({ lang, onScoreSubmit }: RanjauLogikaGameProps)
                   e.preventDefault();
                   handleCellAction(rIdx, cIdx, true);
                 }}
-                className={`aspect-square min-h-[34px] sm:min-h-[42px] rounded-md font-mono font-bold text-sm sm:text-base flex items-center justify-center transition-colors cursor-pointer border ${
+                className={`aspect-square w-full min-h-[28px] sm:min-h-[42px] rounded-md font-mono font-bold text-xs sm:text-base flex items-center justify-center transition-colors cursor-pointer border ${
                   cell.revealed
                     ? isExploded
                       ? 'bg-rose-600 border-rose-700 text-white'
@@ -269,12 +281,12 @@ export function RanjauLogikaGame({ lang, onScoreSubmit }: RanjauLogikaGameProps)
               >
                 {cell.revealed ? (
                   cell.isMine ? (
-                    <Bomb className="w-4 h-4" />
+                    <Bomb className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   ) : cell.adjacent > 0 ? (
                     <span className={NUMBER_COLORS[cell.adjacent] || ''}>{cell.adjacent}</span>
                   ) : null
                 ) : cell.flagged ? (
-                  <Flag className="w-4 h-4" />
+                  <Flag className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 ) : null}
               </button>
             );
