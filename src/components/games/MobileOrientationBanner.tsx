@@ -15,6 +15,8 @@ export const LANDSCAPE_RECOMMENDED_KEYS = new Set<BuiltinGameKey>([
   'benteng-nusantara',
   'duel-kartu-strategi',
   'dam-taktis',
+  'congklak-nusantara',
+  'mahjong-santuy',
 ]);
 
 interface MobileOrientationBannerProps {

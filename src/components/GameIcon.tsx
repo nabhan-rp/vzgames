@@ -1,11 +1,15 @@
 import {
   Activity,
+  Blocks,
   Bomb,
   BookOpen,
+  Box,
   Brain,
   Calculator,
+  CircleDot,
   Code2,
   Compass,
+  Cpu,
   Crown,
   Disc,
   FileText,
@@ -17,8 +21,17 @@ import {
   Hash,
   Landmark,
   Layers,
+  LayoutGrid,
+  Palette,
+  PawPrint,
+  Plane,
   Search,
+  Shield,
   Spade,
+  Sparkles,
+  SpellCheck,
+  Star,
+  Swords,
   Type,
   Zap,
 } from 'lucide-react';
@@ -72,6 +85,32 @@ export function GameIcon({ name, className = 'w-5 h-5' }: GameIconProps) {
       return <Activity className={className} />;
     case 'layers':
       return <Layers className={className} />;
+    case 'shield':
+      return <Shield className={className} />;
+    case 'swords':
+      return <Swords className={className} />;
+    case 'cpu':
+      return <Cpu className={className} />;
+    case 'blocks':
+      return <Blocks className={className} />;
+    case 'box':
+      return <Box className={className} />;
+    case 'circle-dot':
+      return <CircleDot className={className} />;
+    case 'layout-grid':
+      return <LayoutGrid className={className} />;
+    case 'plane':
+      return <Plane className={className} />;
+    case 'star':
+      return <Star className={className} />;
+    case 'paw-print':
+      return <PawPrint className={className} />;
+    case 'palette':
+      return <Palette className={className} />;
+    case 'sparkles':
+      return <Sparkles className={className} />;
+    case 'spell-check':
+      return <SpellCheck className={className} />;
     default:
       return <Gamepad2 className={className} />;
   }

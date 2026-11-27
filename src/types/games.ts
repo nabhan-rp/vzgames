@@ -16,7 +16,7 @@ export type GameCategory =
   | 'memory_focus'
   | 'narrative_interactive';
 
-export type AudienceSegment = 'all_ages' | 'teens' | 'adults' | 'seniors';
+export type AudienceSegment = 'all_ages' | 'kids' | 'teens' | 'adults' | 'seniors';
 
 export type GamePublishStatus = 'published' | 'draft' | 'unlisted';
 
@@ -41,7 +41,17 @@ export type BuiltinGameKey =
   | 'jaringan-energi'
   | 'duel-kartu-strategi'
   | 'kerajaan-nusantara'
-  | 'benteng-nusantara';
+  | 'benteng-nusantara'
+  | 'congklak-nusantara'
+  | 'balok-jatuh'
+  | 'mahjong-santuy'
+  | 'empat-beruntun'
+  | 'gudang-logika'
+  | 'terbang-nusantara'
+  | 'tangkap-bintang'
+  | 'cocok-kartu-satwa'
+  | 'kanvas-piksel'
+  | 'tangga-kata-ceria';
 
 export interface GameRecord {
   id: string;

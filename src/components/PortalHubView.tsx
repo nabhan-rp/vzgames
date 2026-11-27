@@ -1,6 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
+  ChevronLeft,
+  ChevronRight,
   ExternalLink,
   Eye,
   Globe,
@@ -19,6 +21,13 @@ import type {
   Language,
   ScoreEntry,
 } from '../types/games';
+import {
+  CATALOG_PAGE_SIZE_OPTIONS,
+  DEFAULT_CATALOG_PAGE_SIZE,
+  buildPageNumberList,
+  paginateCatalogItems,
+  type CatalogPageSize,
+} from '../utils/catalogPagination';
 import { resolveGameDestination } from '../utils/routingEngine';
 import { GameIcon } from './GameIcon';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -40,7 +49,7 @@ interface PortalHubViewProps {
   onOpenStudioCreate: () => void;
 }
 
-type RoutingFilter = 'all' | 'mini' | 'standalone' | 'senior';
+type RoutingFilter = 'all' | 'mini' | 'standalone' | 'kids' | 'senior';
 
 const THEME_THUMB_BG: Record<GameRecord['coverTheme'], string> = {
   cobalt: 'bg-blue-50 dark:bg-blue-950/35 text-blue-700 dark:text-blue-300 border-blue-200/70 dark:border-blue-900/60',
@@ -71,6 +80,9 @@ export function PortalHubView({
   const [routingFilter, setRoutingFilter] = useState<RoutingFilter>('all');
   const [categoryFilter, setCategoryFilter] = useState<'all' | GameCategory>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [pageSize, setPageSize] = useState<CatalogPageSize>(DEFAULT_CATALOG_PAGE_SIZE);
+  const [currentPage, setCurrentPage] = useState(1);
+  const catalogSectionRef = useRef<HTMLElement | null>(null);
 
   const publishedGames = useMemo(
     () => games.filter((g) => g.status === 'published'),
@@ -87,6 +99,12 @@ export function PortalHubView({
     return publishedGames.filter((g) => {
       if (routingFilter === 'mini' && g.routingKind !== 'mini') return false;
       if (routingFilter === 'standalone' && g.routingKind !== 'standalone') return false;
+      if (
+        routingFilter === 'kids' &&
+        !(Array.isArray(g.audiences) && (g.audiences.includes('kids') || g.audiences.includes('teens')))
+      ) {
+        return false;
+      }
       if (routingFilter === 'senior' && !g.seniorFriendly) return false;
       if (categoryFilter !== 'all' && g.category !== categoryFilter) return false;
       if (q) {
@@ -97,6 +115,28 @@ export function PortalHubView({
       return true;
     });
   }, [publishedGames, routingFilter, categoryFilter, searchQuery]);
+
+  // Reset to page 1 whenever filters, search, or page size change
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [routingFilter, categoryFilter, searchQuery, pageSize]);
+
+  const paginated = useMemo(
+    () => paginateCatalogItems(filteredGames, currentPage, pageSize),
+    [filteredGames, currentPage, pageSize]
+  );
+
+  const pageNumbers = useMemo(
+    () => buildPageNumberList(paginated.currentPage, paginated.totalPages),
+    [paginated.currentPage, paginated.totalPages]
+  );
+
+  const goToPage = (nextPage: number) => {
+    setCurrentPage(nextPage);
+    if (catalogSectionRef.current && typeof catalogSectionRef.current.scrollIntoView === 'function') {
+      catalogSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
 
   const stats = useMemo(() => {
     const miniCount = publishedGames.filter((g) => g.routingKind === 'mini').length;
@@ -302,7 +342,7 @@ export function PortalHubView({
       </section>
 
       {/* Filter Bar & Game Catalog */}
-      <section aria-label="Game catalog" className="space-y-5">
+      <section ref={catalogSectionRef} aria-label="Game catalog" className="space-y-5 scroll-mt-20">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           {/* Segmented Routing & Audience Filter */}
           <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#141821] w-fit">
@@ -311,6 +351,7 @@ export function PortalHubView({
                 ['all', t.hub.routingTabs.all],
                 ['mini', t.hub.routingTabs.mini],
                 ['standalone', t.hub.routingTabs.standalone],
+                ['kids', t.hub.routingTabs.kids],
                 ['senior', t.hub.routingTabs.senior],
               ] as [RoutingFilter, string][]
             ).map(([key, label]) => (
@@ -358,6 +399,45 @@ export function PortalHubView({
           </div>
         </div>
 
+        {/* Compact Catalog Pagination Control Strip (5 / 10 / 25 / 50 / 100 / ALL, Default 10) */}
+        {filteredGames.length > 0 && (
+          <div
+            data-testid="catalog-pagination-header"
+            className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] text-xs"
+          >
+            <span className="font-mono text-slate-600 dark:text-slate-300 tabular-nums">
+              {lang === 'id'
+                ? `Menampilkan ${paginated.startIndex}–${paginated.endIndex} dari ${paginated.totalItems} game`
+                : `Showing ${paginated.startIndex}–${paginated.endIndex} of ${paginated.totalItems} games`}
+            </span>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <label
+                htmlFor="catalog-page-size"
+                className="text-slate-500 dark:text-slate-400 font-medium whitespace-nowrap"
+              >
+                {lang === 'id' ? 'Tampilkan:' : 'Per page:'}
+              </label>
+              <select
+                id="catalog-page-size"
+                data-testid="catalog-page-size-select"
+                value={String(pageSize)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setPageSize(val === 'all' ? 'all' : (Number(val) as CatalogPageSize));
+                }}
+                className="font-mono text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-[#181C26] border border-slate-200 dark:border-[#2A3040] text-slate-900 dark:text-white cursor-pointer"
+              >
+                {CATALOG_PAGE_SIZE_OPTIONS.map((opt) => (
+                  <option key={String(opt)} value={String(opt)}>
+                    {opt === 'all' ? (lang === 'id' ? 'ALL (Semua)' : 'ALL') : `${opt} ${lang === 'id' ? 'game' : 'games'}`}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
+
         {filteredGames.length === 0 ? (
           <div className="p-10 rounded-2xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] text-center">
             <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
@@ -376,8 +456,11 @@ export function PortalHubView({
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {filteredGames.map((game) => {
+          <div
+            data-testid="catalog-game-grid"
+            className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"
+          >
+            {paginated.items.map((game) => {
               const dest = resolveGameDestination(game);
               const safeAudiences = Array.isArray(game.audiences) && game.audiences.length > 0
                 ? game.audiences
@@ -466,6 +549,68 @@ export function PortalHubView({
               );
             })}
           </div>
+        )}
+
+        {/* Bottom Page Navigation Bar */}
+        {paginated.totalPages > 1 && (
+          <nav
+            aria-label={lang === 'id' ? 'Navigasi halaman katalog' : 'Catalog pagination'}
+            data-testid="catalog-pagination-nav"
+            className="flex flex-wrap items-center justify-between gap-3 pt-2"
+          >
+            <span className="font-mono text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+              {lang === 'id'
+                ? `Halaman ${paginated.currentPage} dari ${paginated.totalPages}`
+                : `Page ${paginated.currentPage} of ${paginated.totalPages}`}
+            </span>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={paginated.currentPage <= 1}
+                onClick={() => goToPage(paginated.currentPage - 1)}
+                className="min-h-[38px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-[#2A3040] bg-white dark:bg-[#13161C] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                <span>{lang === 'id' ? 'Sebelumnya' : 'Prev'}</span>
+              </button>
+
+              {pageNumbers.map((pNum, idx) =>
+                pNum === -1 ? (
+                  <span
+                    key={`ellipsis-${idx}`}
+                    className="px-2 text-xs text-slate-400 select-none"
+                  >
+                    …
+                  </span>
+                ) : (
+                  <button
+                    key={pNum}
+                    type="button"
+                    aria-current={pNum === paginated.currentPage ? 'page' : undefined}
+                    onClick={() => goToPage(pNum)}
+                    className={`min-w-[38px] min-h-[38px] px-2.5 rounded-lg font-mono text-xs font-semibold border cursor-pointer transition-colors ${
+                      pNum === paginated.currentPage
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-white dark:bg-[#13161C] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-[#2A3040] hover:border-blue-500'
+                    }`}
+                  >
+                    {pNum}
+                  </button>
+                )
+              )}
+
+              <button
+                type="button"
+                disabled={paginated.currentPage >= paginated.totalPages}
+                onClick={() => goToPage(paginated.currentPage + 1)}
+                className="min-h-[38px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-[#2A3040] bg-white dark:bg-[#13161C] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+              >
+                <span>{lang === 'id' ? 'Berikutnya' : 'Next'}</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </nav>
         )}
       </section>
 

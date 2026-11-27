@@ -9,8 +9,8 @@ import type {
 } from '../types/games';
 import { normalizeSlug, sanitizeSafeUrl } from './routingEngine';
 
-export const ALL_AGE_SEGMENTS: AudienceSegment[] = ['all_ages', 'teens', 'adults', 'seniors'];
-export const INDIVIDUAL_AGE_SEGMENTS: AudienceSegment[] = ['teens', 'adults', 'seniors'];
+export const ALL_AGE_SEGMENTS: AudienceSegment[] = ['all_ages', 'kids', 'teens', 'adults', 'seniors'];
+export const INDIVIDUAL_AGE_SEGMENTS: AudienceSegment[] = ['kids', 'teens', 'adults', 'seniors'];
 
 export const ALLOWED_CATEGORIES = new Set<GameCategory>([
   'word_language',
@@ -54,6 +54,16 @@ export const ALLOWED_BUILTIN_KEYS = new Set<BuiltinGameKey>([
   'duel-kartu-strategi',
   'kerajaan-nusantara',
   'benteng-nusantara',
+  'congklak-nusantara',
+  'balok-jatuh',
+  'mahjong-santuy',
+  'empat-beruntun',
+  'gudang-logika',
+  'terbang-nusantara',
+  'tangkap-bintang',
+  'cocok-kartu-satwa',
+  'kanvas-piksel',
+  'tangga-kata-ceria',
 ]);
 
 export const ALLOWED_STATUSES = new Set<GamePublishStatus>(['published', 'draft', 'unlisted']);

@@ -58,6 +58,37 @@ import {
 import { SEED_GAMES } from '../data/seedGames';
 import { CHANGELOG_ENTRIES, SUB_PROCESSORS } from '../data/legalData';
 import { buildSeoPayload } from './seoManager';
+import {
+  CATALOG_PAGE_SIZE_OPTIONS,
+  DEFAULT_CATALOG_PAGE_SIZE,
+  buildPageNumberList,
+  paginateCatalogItems,
+} from './catalogPagination';
+import {
+  PIXEL_TEMPLATES,
+  SOKOBAN_LEVELS,
+  TETROMINOES,
+  checkConnect4Winner,
+  chooseCongklakBotMove,
+  chooseConnect4BotCol,
+  computeGhostY,
+  createAnimalMemoryDeck,
+  createCongklakState,
+  createConnect4Board,
+  createEmptyTetrisBoard,
+  createMahjongBoard,
+  dropConnect4Piece,
+  evaluatePixelTemplateMatch,
+  findMahjongHint,
+  isMahjongTileFree,
+  isSokobanSolved,
+  lockAndClearTetrisLines,
+  moveSokobanPlayer,
+  parseSokobanLevel,
+  rotateMatrixCW,
+  scrambleWordLetters,
+  sowCongklakPit,
+} from './newArcadeEngines';
 import { LANDSCAPE_RECOMMENDED_KEYS } from '../components/games/MobileOrientationBanner';
 import {
   BREVO_SMTP_ENDPOINT,
@@ -373,17 +404,18 @@ test('mergeCatalogWithSeeds retains all built-in seed games alongside D1 communi
 
 test('toggleAudienceSelection auto-selects and locks individual ages when all_ages is enabled', () => {
   const locked = toggleAudienceSelection(['teens', 'adults'], 'all_ages');
-  assert.deepEqual(locked, ['all_ages', 'teens', 'adults', 'seniors']);
+  assert.deepEqual(locked, ['all_ages', 'kids', 'teens', 'adults', 'seniors']);
 
-  // Clicking teens/adults/seniors while all_ages is active must remain locked
-  assert.deepEqual(toggleAudienceSelection(locked, 'teens'), ['all_ages', 'teens', 'adults', 'seniors']);
-  assert.deepEqual(toggleAudienceSelection(locked, 'adults'), ['all_ages', 'teens', 'adults', 'seniors']);
-  assert.deepEqual(toggleAudienceSelection(locked, 'seniors'), ['all_ages', 'teens', 'adults', 'seniors']);
+  // Clicking kids/teens/adults/seniors while all_ages is active must remain locked
+  assert.deepEqual(toggleAudienceSelection(locked, 'kids'), ['all_ages', 'kids', 'teens', 'adults', 'seniors']);
+  assert.deepEqual(toggleAudienceSelection(locked, 'teens'), ['all_ages', 'kids', 'teens', 'adults', 'seniors']);
+  assert.deepEqual(toggleAudienceSelection(locked, 'adults'), ['all_ages', 'kids', 'teens', 'adults', 'seniors']);
+  assert.deepEqual(toggleAudienceSelection(locked, 'seniors'), ['all_ages', 'kids', 'teens', 'adults', 'seniors']);
 
   // Clicking all_ages again unlocks individual age selection
   const unlocked = toggleAudienceSelection(locked, 'all_ages');
-  assert.deepEqual(unlocked, ['teens', 'adults', 'seniors']);
-  assert.deepEqual(toggleAudienceSelection(unlocked, 'seniors'), ['teens', 'adults']);
+  assert.deepEqual(unlocked, ['kids', 'teens', 'adults', 'seniors']);
+  assert.deepEqual(toggleAudienceSelection(unlocked, 'seniors'), ['kids', 'teens', 'adults']);
 });
 
 test('normalizeScoreEntry maps snake_case D1 score rows and clamps out-of-range scores', () => {
@@ -512,10 +544,10 @@ test('classicGameEngines: All 3 Crossword editions match grid intersections 100%
   }
 });
 
-test('catalog integrity: all 21 built-in mini-games are client-only mini routes retained below D1 community games', () => {
+test('catalog integrity: all 31 built-in mini-games are client-only mini routes retained below D1 community games', () => {
   const builtins = SEED_GAMES.filter((g) => Boolean(g.builtinKey));
-  assert.equal(builtins.length, 21);
-  assert.equal(ALLOWED_BUILTIN_KEYS.size, 21);
+  assert.equal(builtins.length, 31);
+  assert.equal(ALLOWED_BUILTIN_KEYS.size, 31);
   for (const game of builtins) {
     assert.equal(game.routingKind, 'mini');
     assert.ok(ALLOWED_BUILTIN_KEYS.has(game.builtinKey!));
@@ -526,7 +558,7 @@ test('catalog integrity: all 21 built-in mini-games are client-only mini routes 
     SEED_GAMES,
   );
   assert.equal(merged[0].slug, 'karya-komunitas');
-  assert.equal(merged.filter((g) => Boolean(g.builtinKey)).length, 21);
+  assert.equal(merged.filter((g) => Boolean(g.builtinKey)).length, 31);
 });
 
 test('seoManager builds dynamic VideoGame JSON-LD and canonical URLs per route', () => {
@@ -799,3 +831,117 @@ test('useMobileViewport: evaluateMobileViewport accurately classifies portrait, 
   assert.equal(desktop.isMobilePortrait, false);
   assert.equal(desktop.isMobileLandscape, false);
 });
+
+test('catalogPagination supports 5/10/25/50/100/all with default 10, clamping, and ellipsis', () => {
+  assert.equal(DEFAULT_CATALOG_PAGE_SIZE, 10);
+  assert.deepEqual(CATALOG_PAGE_SIZE_OPTIONS, [5, 10, 25, 50, 100, 'all']);
+
+  const items = Array.from({ length: 34 }, (_, i) => `game-${i + 1}`);
+  const p1 = paginateCatalogItems(items, 1, DEFAULT_CATALOG_PAGE_SIZE);
+  assert.equal(p1.items.length, 10);
+  assert.equal(p1.totalPages, 4);
+  assert.equal(p1.startIndex, 1);
+  assert.equal(p1.endIndex, 10);
+
+  const p4 = paginateCatalogItems(items, 99, 10);
+  assert.equal(p4.currentPage, 4);
+  assert.equal(p4.items.length, 4);
+  assert.equal(p4.startIndex, 31);
+  assert.equal(p4.endIndex, 34);
+
+  const p5 = paginateCatalogItems(items, 2, 5);
+  assert.equal(p5.items[0], 'game-6');
+  assert.equal(p5.totalPages, 7);
+
+  const pAll = paginateCatalogItems(items, 3, 'all');
+  assert.equal(pAll.items.length, 34);
+  assert.equal(pAll.currentPage, 1);
+  assert.equal(pAll.totalPages, 1);
+
+  assert.deepEqual(buildPageNumberList(5, 10), [1, -1, 4, 5, 6, -1, 10]);
+});
+
+test('newArcadeEngines: Congklak sowing grants bonus turn on own store and selects valid bot move', () => {
+  const initial = createCongklakState();
+  assert.equal(initial.pits[0], 7);
+  // Pit 0 with 7 seeds lands directly on player lumbung (index 7) -> bonus turn!
+  const afterBonus = sowCongklakPit(initial, 0);
+  assert.equal(afterBonus.pits[7], 1);
+  assert.equal(afterBonus.turn, 'player');
+
+  // Next pit 1 lands past lumbung -> switches to bot
+  const afterBotTurn = sowCongklakPit(afterBonus, 1);
+  assert.equal(afterBotTurn.turn, 'bot');
+  const botChoice = chooseCongklakBotMove(afterBotTurn);
+  assert.ok(botChoice !== null && botChoice >= 8 && botChoice <= 14);
+});
+
+test('newArcadeEngines: Connect 4 detects horizontal 4-in-a-row and Bot blocks imminent threat', () => {
+  let board = createConnect4Board();
+  board = dropConnect4Piece(board, 0, 1)!.board;
+  board = dropConnect4Piece(board, 1, 1)!.board;
+  board = dropConnect4Piece(board, 2, 1)!.board;
+  assert.equal(checkConnect4Winner(board).winner, null);
+
+  // Medium/Hard bot MUST block column 3
+  assert.equal(chooseConnect4BotCol(board, 'medium'), 3);
+
+  const wonBoard = dropConnect4Piece(board, 3, 1)!.board;
+  const winCheck = checkConnect4Winner(wonBoard);
+  assert.equal(winCheck.winner, 1);
+  assert.equal(winCheck.line.length, 4);
+});
+
+test('newArcadeEngines: Sokoban Level 1 pushes box onto goal and detects win', () => {
+  const s0 = parseSokobanLevel(SOKOBAN_LEVELS[0]);
+  assert.equal(isSokobanSolved(s0), false);
+  const s1 = moveSokobanPlayer(s0, -1, 0);
+  assert.ok(s1);
+  assert.equal(s1.pushes, 1);
+  assert.equal(isSokobanSolved(s1), true);
+});
+
+test('newArcadeEngines: Mahjong creates 48 balanced tiles, respects free-tile blocking, and finds hints', () => {
+  const tiles = createMahjongBoard(12345);
+  assert.equal(tiles.length, 48);
+  const topTile = tiles.find((t) => t.z === 2);
+  assert.ok(topTile && isMahjongTileFree(tiles, topTile));
+  // Center bottom tile covered by z=1 & flanked on both sides is blocked
+  const buried = tiles.find((t) => t.z === 0 && t.x === 3 && t.y === 1);
+  assert.ok(buried && !isMahjongTileFree(tiles, buried));
+  assert.ok(findMahjongHint(tiles) !== null);
+});
+
+test('newArcadeEngines: Tetris rotates matrices, computes ghost Y, and clears completed rows', () => {
+  const rotatedT = rotateMatrixCW(TETROMINOES.T.matrix);
+  assert.deepEqual(rotatedT, [
+    [0, 1, 0],
+    [0, 1, 1],
+    [0, 1, 0],
+  ]);
+
+  const board = createEmptyTetrisBoard();
+  const gy = computeGhostY(board, TETROMINOES.O.matrix, 4, 0);
+  assert.equal(gy, 18);
+
+  // Fill bottom row except columns 4 & 5, then lock O piece at (4, 18) -> clears 1 line
+  for (let c = 0; c < 10; c += 1) {
+    if (c !== 4 && c !== 5) board[19][c] = '#fff';
+  }
+  const cleared = lockAndClearTetrisLines(board, TETROMINOES.O.matrix, '#facc15', 4, 18);
+  assert.equal(cleared.linesCleared, 1);
+});
+
+test('newArcadeEngines: Kid-to-teen engines (Animal Memory, Pixel Art, Word Scramble) work deterministically', () => {
+  const deck = createAnimalMemoryDeck(6, 99);
+  assert.equal(deck.length, 12);
+
+  const tpl = PIXEL_TEMPLATES[0];
+  const perfectCanvas = tpl.grid.map((row) => row.split(''));
+  assert.equal(evaluatePixelTemplateMatch(perfectCanvas, tpl).accuracyPct, 100);
+
+  const scrambled = scrambleWordLetters('PELANGI', 42);
+  assert.equal(scrambled.length, 7);
+  assert.notEqual(scrambled.join(''), 'PELANGI');
+});
+

@@ -40,6 +40,7 @@ export const UI_COPY = {
         all: 'Semua Game',
         mini: 'Mini-Games (games.vz.gay)',
         standalone: 'Mandiri (*.game.vz.gay)',
+        kids: 'Ramah Anak & Remaja',
         senior: 'Ramah Lansia & Fokus',
       },
       categories: {
@@ -53,6 +54,7 @@ export const UI_COPY = {
       },
       audiences: {
         all_ages: 'Semua Usia',
+        kids: 'Anak',
         teens: 'Remaja',
         adults: 'Dewasa',
         seniors: 'Lansia',
@@ -182,6 +184,7 @@ export const UI_COPY = {
         all: 'All Games',
         mini: 'Mini-Games (games.vz.gay)',
         standalone: 'Standalone (*.game.vz.gay)',
+        kids: 'Kids & Teens Friendly',
         senior: 'Senior-Friendly & Focus',
       },
       categories: {
@@ -195,6 +198,7 @@ export const UI_COPY = {
       },
       audiences: {
         all_ages: 'All Ages',
+        kids: 'Kids',
         teens: 'Teens',
         adults: 'Adults',
         seniors: 'Seniors',

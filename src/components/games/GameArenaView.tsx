@@ -58,6 +58,36 @@ const KerajaanNusantaraGame = lazy(() =>
 const BentengNusantaraGame = lazy(() =>
   import('./BentengNusantaraGame').then((m) => ({ default: m.BentengNusantaraGame })),
 );
+const CongklakNusantaraGame = lazy(() =>
+  import('./CongklakNusantaraGame').then((m) => ({ default: m.CongklakNusantaraGame })),
+);
+const BalokJatuhGame = lazy(() =>
+  import('./BalokJatuhGame').then((m) => ({ default: m.BalokJatuhGame })),
+);
+const MahjongSantuyGame = lazy(() =>
+  import('./MahjongSantuyGame').then((m) => ({ default: m.MahjongSantuyGame })),
+);
+const EmpatBeruntunGame = lazy(() =>
+  import('./EmpatBeruntunGame').then((m) => ({ default: m.EmpatBeruntunGame })),
+);
+const GudangLogikaGame = lazy(() =>
+  import('./GudangLogikaGame').then((m) => ({ default: m.GudangLogikaGame })),
+);
+const TerbangNusantaraGame = lazy(() =>
+  import('./TerbangNusantaraGame').then((m) => ({ default: m.TerbangNusantaraGame })),
+);
+const TangkapBintangGame = lazy(() =>
+  import('./TangkapBintangGame').then((m) => ({ default: m.TangkapBintangGame })),
+);
+const CocokKartuSatwaGame = lazy(() =>
+  import('./CocokKartuSatwaGame').then((m) => ({ default: m.CocokKartuSatwaGame })),
+);
+const KanvasPikselGame = lazy(() =>
+  import('./KanvasPikselGame').then((m) => ({ default: m.KanvasPikselGame })),
+);
+const TanggaKataCeriaGame = lazy(() =>
+  import('./TanggaKataCeriaGame').then((m) => ({ default: m.TanggaKataCeriaGame })),
+);
 
 interface GameArenaViewProps {
   game: GameRecord;
@@ -356,6 +386,36 @@ export function GameArenaView({
           )}
           {game.builtinKey === 'benteng-nusantara' && (
             <BentengNusantaraGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'congklak-nusantara' && (
+            <CongklakNusantaraGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'balok-jatuh' && (
+            <BalokJatuhGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'mahjong-santuy' && (
+            <MahjongSantuyGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'empat-beruntun' && (
+            <EmpatBeruntunGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'gudang-logika' && (
+            <GudangLogikaGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'terbang-nusantara' && (
+            <TerbangNusantaraGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'tangkap-bintang' && (
+            <TangkapBintangGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'cocok-kartu-satwa' && (
+            <CocokKartuSatwaGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'kanvas-piksel' && (
+            <KanvasPikselGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'tangga-kata-ceria' && (
+            <TanggaKataCeriaGame lang={lang} onScoreSubmit={handleScoreSubmit} />
           )}
         </Suspense>
 

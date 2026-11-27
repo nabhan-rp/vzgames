@@ -628,7 +628,7 @@ export function CreatorStudioView({
                   {t.studio.fieldAudience}
                 </span>
                 <div className="flex flex-wrap gap-2">
-                  {(['all_ages', 'teens', 'adults', 'seniors'] as AudienceSegment[]).map((seg) => {
+                  {(['all_ages', 'kids', 'teens', 'adults', 'seniors'] as AudienceSegment[]).map((seg) => {
                     const isSelected = audiences.includes(seg);
                     const isLockedChild = isAllAgesLocked && seg !== 'all_ages';
                     return (
