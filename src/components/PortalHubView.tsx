@@ -17,6 +17,7 @@ import { getCopy } from '../data/i18n';
 import type {
   DailyChallenge,
   GameCategory,
+  GameComplexity,
   GameRecord,
   Language,
   ScoreEntry,
@@ -28,9 +29,18 @@ import {
   paginateCatalogItems,
   type CatalogPageSize,
 } from '../utils/catalogPagination';
+import { GAME_CATEGORY_LIST } from '../utils/gameRecordMapper';
 import { resolveGameDestination } from '../utils/routingEngine';
+import { AudioMixerControl } from './AudioMixerControl';
 import { GameIcon } from './GameIcon';
 import { PWAInstallButton } from './PWAInstallButton';
+
+function resolveGameComplexity(game: GameRecord): GameComplexity {
+  if (game.complexity) return game.complexity;
+  if (game.avgMinutes >= 8) return 'complex';
+  if (game.avgMinutes >= 6) return 'medium';
+  return 'simple';
+}
 
 interface PortalHubViewProps {
   lang: Language;
@@ -49,7 +59,7 @@ interface PortalHubViewProps {
   onOpenStudioCreate: () => void;
 }
 
-type RoutingFilter = 'all' | 'mini' | 'standalone' | 'kids' | 'senior';
+type RoutingFilter = 'all' | 'mini' | 'standalone' | 'multiplayer' | 'kids' | 'senior';
 
 const THEME_THUMB_BG: Record<GameRecord['coverTheme'], string> = {
   cobalt: 'bg-blue-50 dark:bg-blue-950/35 text-blue-700 dark:text-blue-300 border-blue-200/70 dark:border-blue-900/60',
@@ -79,6 +89,7 @@ export function PortalHubView({
   const t = getCopy(lang);
   const [routingFilter, setRoutingFilter] = useState<RoutingFilter>('all');
   const [categoryFilter, setCategoryFilter] = useState<'all' | GameCategory>('all');
+  const [complexityFilter, setComplexityFilter] = useState<'all' | GameComplexity>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [pageSize, setPageSize] = useState<CatalogPageSize>(DEFAULT_CATALOG_PAGE_SIZE);
   const [currentPage, setCurrentPage] = useState(1);
@@ -94,11 +105,34 @@ export function PortalHubView({
     [publishedGames]
   );
 
+  const categoryCounts = useMemo(() => {
+    const counts: Record<GameCategory, number> = {
+      arcade_reflex: 0,
+      action_shooter: 0,
+      strategy_board: 0,
+      card_casino: 0,
+      education_quiz: 0,
+      casual_relax: 0,
+      logic_puzzle: 0,
+      word_language: 0,
+      memory_focus: 0,
+      simulation_tycoon: 0,
+      narrative_interactive: 0,
+    };
+    for (const g of publishedGames) {
+      if (g.category in counts) {
+        counts[g.category] += 1;
+      }
+    }
+    return counts;
+  }, [publishedGames]);
+
   const filteredGames = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return publishedGames.filter((g) => {
       if (routingFilter === 'mini' && g.routingKind !== 'mini') return false;
       if (routingFilter === 'standalone' && g.routingKind !== 'standalone') return false;
+      if (routingFilter === 'multiplayer' && !g.multiplayer) return false;
       if (
         routingFilter === 'kids' &&
         !(Array.isArray(g.audiences) && (g.audiences.includes('kids') || g.audiences.includes('teens')))
@@ -107,6 +141,7 @@ export function PortalHubView({
       }
       if (routingFilter === 'senior' && !g.seniorFriendly) return false;
       if (categoryFilter !== 'all' && g.category !== categoryFilter) return false;
+      if (complexityFilter !== 'all' && resolveGameComplexity(g) !== complexityFilter) return false;
       if (q) {
         const dest = resolveGameDestination(g);
         const hay = `${g.title} ${g.subtitle} ${g.slug} ${dest.displayHost} ${g.authorName}`.toLowerCase();
@@ -114,12 +149,12 @@ export function PortalHubView({
       }
       return true;
     });
-  }, [publishedGames, routingFilter, categoryFilter, searchQuery]);
+  }, [publishedGames, routingFilter, categoryFilter, complexityFilter, searchQuery]);
 
   // Reset to page 1 whenever filters, search, or page size change
   useEffect(() => {
     setCurrentPage(1);
-  }, [routingFilter, categoryFilter, searchQuery, pageSize]);
+  }, [routingFilter, categoryFilter, complexityFilter, searchQuery, pageSize]);
 
   const paginated = useMemo(
     () => paginateCatalogItems(filteredGames, currentPage, pageSize),
@@ -182,6 +217,7 @@ export function PortalHubView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <AudioMixerControl lang={lang} />
           <PWAInstallButton lang={lang} variant="toolbar" />
           <button
             type="button"
@@ -343,14 +379,15 @@ export function PortalHubView({
 
       {/* Filter Bar & Game Catalog */}
       <section ref={catalogSectionRef} aria-label="Game catalog" className="space-y-5 scroll-mt-20">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          {/* Segmented Routing & Audience Filter */}
-          <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#141821] w-fit">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          {/* Segmented Routing & Audience Filter (Single-line on desktop, scrollable on narrow mobile) */}
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#141821] overflow-x-auto max-w-full lg:w-fit">
             {(
               [
                 ['all', t.hub.routingTabs.all],
                 ['mini', t.hub.routingTabs.mini],
                 ['standalone', t.hub.routingTabs.standalone],
+                ['multiplayer', t.hub.routingTabs.multiplayer],
                 ['kids', t.hub.routingTabs.kids],
                 ['senior', t.hub.routingTabs.senior],
               ] as [RoutingFilter, string][]
@@ -359,7 +396,7 @@ export function PortalHubView({
                 key={key}
                 type="button"
                 onClick={() => setRoutingFilter(key)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   routingFilter === key
                     ? 'bg-white dark:bg-[#232938] text-slate-900 dark:text-white shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -370,23 +407,21 @@ export function PortalHubView({
             ))}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
             <select
-              aria-label="Filter by category"
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value as 'all' | GameCategory)}
-              className="px-3 py-2 rounded-lg bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#2A3040] text-xs font-medium text-slate-800 dark:text-slate-100 cursor-pointer"
+              aria-label={lang === 'id' ? 'Filter tingkat kompleksitas' : 'Filter by complexity'}
+              data-testid="complexity-filter-select"
+              value={complexityFilter}
+              onChange={(e) => setComplexityFilter(e.target.value as 'all' | GameComplexity)}
+              className="px-3 py-2 rounded-lg bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#2A3040] text-xs font-medium text-slate-800 dark:text-slate-100 cursor-pointer shrink-0"
             >
-              <option value="all">{t.hub.categories.all}</option>
-              <option value="word_language">{t.hub.categories.word_language}</option>
-              <option value="logic_puzzle">{t.hub.categories.logic_puzzle}</option>
-              <option value="arcade_reflex">{t.hub.categories.arcade_reflex}</option>
-              <option value="strategy_board">{t.hub.categories.strategy_board}</option>
-              <option value="memory_focus">{t.hub.categories.memory_focus}</option>
-              <option value="narrative_interactive">{t.hub.categories.narrative_interactive}</option>
+              <option value="all">{t.hub.complexities.all}</option>
+              <option value="simple">{t.hub.complexities.simple}</option>
+              <option value="medium">{t.hub.complexities.medium}</option>
+              <option value="complex">{t.hub.complexities.complex}</option>
             </select>
 
-            <div className="relative flex-1 sm:w-72">
+            <div className="relative flex-1 sm:w-52">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
@@ -397,6 +432,45 @@ export function PortalHubView({
               />
             </div>
           </div>
+        </div>
+
+        {/* Interactive Genre Quick-Filter Strip (All 11 Genres + Live Counts, clean wrap) */}
+        <div
+          data-testid="genre-filter-bar"
+          role="group"
+          aria-label={lang === 'id' ? 'Filter cepat genre game' : 'Quick game genre filter'}
+          className="flex flex-wrap items-center gap-1.5"
+        >
+          <button
+            type="button"
+            onClick={() => setCategoryFilter('all')}
+            aria-pressed={categoryFilter === 'all'}
+            className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              categoryFilter === 'all'
+                ? 'bg-slate-900 dark:bg-blue-600 text-white border-slate-900 dark:border-blue-600'
+                : 'bg-white dark:bg-[#13161C] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-[#262C3B] hover:border-blue-500'
+            }`}
+          >
+            {lang === 'id' ? 'Semua Genre' : 'All Genres'} ({publishedGames.length})
+          </button>
+          {GAME_CATEGORY_LIST.map((cat) => {
+            const active = categoryFilter === cat;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCategoryFilter(cat)}
+                aria-pressed={active}
+                className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  active
+                    ? 'bg-slate-900 dark:bg-blue-600 text-white border-slate-900 dark:border-blue-600'
+                    : 'bg-white dark:bg-[#13161C] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-[#262C3B] hover:border-blue-500'
+                }`}
+              >
+                {t.hub.categories[cat]} ({categoryCounts[cat]})
+              </button>
+            );
+          })}
         </div>
 
         {/* Compact Catalog Pagination Control Strip (5 / 10 / 25 / 50 / 100 / ALL, Default 10) */}
@@ -448,6 +522,7 @@ export function PortalHubView({
               onClick={() => {
                 setRoutingFilter('all');
                 setCategoryFilter('all');
+                setComplexityFilter('all');
                 setSearchQuery('');
               }}
               className="mt-3 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
@@ -497,7 +572,21 @@ export function PortalHubView({
                       {dest.displayHost}
                     </p>
                     <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                      {t.hub.categories[game.category]} · {audienceText}
+                      {t.hub.categories[game.category]} · {t.hub.complexities[resolveGameComplexity(game)]}
+                      {game.multiplayer === 'online'
+                        ? game.maxPlayers && game.maxPlayers > 2
+                          ? lang === 'id'
+                            ? ` · Party 2–${game.maxPlayers}P`
+                            : ` · Party 2–${game.maxPlayers}P`
+                          : lang === 'id'
+                          ? ' · Online & Lokal 2P'
+                          : ' · Online & Local 2P'
+                        : game.multiplayer === 'local'
+                        ? lang === 'id'
+                          ? ' · Lokal 2P'
+                          : ' · Local 2P'
+                        : ''}{' '}
+                      · {audienceText}
                       {game.seniorFriendly
                         ? lang === 'id'
                           ? ' · Ramah Mata'

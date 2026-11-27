@@ -17,6 +17,8 @@ export const LANDSCAPE_RECOMMENDED_KEYS = new Set<BuiltinGameKey>([
   'dam-taktis',
   'congklak-nusantara',
   'mahjong-santuy',
+  'perang-armada-laut',
+  'gomoku-lima-baris',
 ]);
 
 interface MobileOrientationBannerProps {

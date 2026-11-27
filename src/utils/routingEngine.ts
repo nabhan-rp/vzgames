@@ -1,4 +1,8 @@
 import type { GameRecord, GameRoutingKind, ResolvedHostContext } from '../types/games';
+import {
+  extractStudioProjectManifest,
+  stripStudioProjectManifest,
+} from './studioBuilderEngine';
 
 export const PORTAL_HOST = 'games.vz.gay';
 export const GAME_WILDCARD_BASE = 'game.vz.gay';
@@ -201,18 +205,74 @@ export function escapeHtml(input: string): string {
     .replace(/'/g, '&#39;');
 }
 
-export const MAX_GAME_BUNDLE_BYTES = 512 * 1024; // 512 KB limit per creator game source bundle
+export const MAX_GAME_BUNDLE_BYTES = 1536 * 1024; // 1.5 MB limit per creator game source + uploaded audio assets
+
+export interface SandboxAudioAssetInput {
+  key: string;
+  category: 'sfx' | 'bgm' | 'ui' | 'ambient';
+  dataUrl: string;
+  loop?: boolean;
+  volume?: number;
+}
+
+export interface SandboxExtraFileInput {
+  path: string;
+  language: 'js' | 'css' | 'json';
+  content: string;
+}
 
 export function buildSandboxedGameDocument(params: {
   title: string;
   html: string;
   css: string;
   js: string;
+  audioAssets?: SandboxAudioAssetInput[];
+  extraFiles?: SandboxExtraFileInput[];
+  initialMixer?: {
+    volumes: { master: number; ui: number; sfx: number; bgm: number };
+    muted: { master: boolean; ui: boolean; sfx: boolean; bgm: boolean };
+  };
 }): string {
   const safeTitle = escapeHtml(params.title || 'VZ Game');
+  const embedded = extractStudioProjectManifest(params.js);
+  const effectiveExtraFiles = params.extraFiles ?? embedded?.extraFiles ?? [];
+  const effectiveAudioAssets = params.audioAssets ?? embedded?.audioAssets ?? [];
+  const cleanMainJs = stripStudioProjectManifest(params.js || '');
+
+  const extraCss = effectiveExtraFiles
+    .filter((f) => f.language === 'css')
+    .map((f) => f.content)
+    .join('\n');
+  const extraJs = effectiveExtraFiles
+    .filter((f) => f.language === 'js')
+    .map((f) => `// File: ${f.path}\n${f.content}`)
+    .join('\n\n');
+
   // Prevent closing </style> or </script> injection out of inline tags
-  const safeCss = (params.css || '').replace(/<\/style/gi, '<\\/style');
-  const safeJs = (params.js || '').replace(/<\/script/gi, '<\\/script');
+  const safeCss = `${params.css || ''}\n${extraCss}`.replace(/<\/style/gi, '<\\/style');
+  const safeJs = `${extraJs ? `${extraJs}\n\n` : ''}${cleanMainJs}`.replace(
+    /<\/script/gi,
+    '<\\/script'
+  );
+
+  // Filter audio assets strictly to validated data:audio/* URLs
+  const safeAudioAssets = effectiveAudioAssets
+    .filter((a) => typeof a.dataUrl === 'string' && a.dataUrl.startsWith('data:audio/'))
+    .map((a) => ({
+      key: String(a.key || '').slice(0, 40),
+      category: a.category || 'sfx',
+      dataUrl: a.dataUrl,
+      loop: Boolean(a.loop || a.category === 'bgm' || a.category === 'ambient'),
+      volume: Math.max(0, Math.min(1, Number(a.volume ?? 0.85))),
+    }));
+
+  const safeAudioJson = JSON.stringify(safeAudioAssets).replace(/<\/script/gi, '<\\/script');
+  const safeMixerJson = JSON.stringify(
+    params.initialMixer || {
+      volumes: { master: 0.85, ui: 0.7, sfx: 0.85, bgm: 0.45 },
+      muted: { master: false, ui: false, sfx: false, bgm: false },
+    }
+  ).replace(/<\/script/gi, '<\\/script');
 
   return `<!doctype html>
 <html lang="id">
@@ -231,13 +291,154 @@ export function buildSandboxedGameDocument(params: {
 ${params.html || '<main style="display:grid;place-items:center;height:100vh;background:#0f172a;color:#f8fafc;"><h1>VZ Game Canvas</h1></main>'}
 <script>
 "use strict";
-window.vzGamesBridge = {
-  reportScore: function(score, label) {
+(function(){
+  var audioAssets = ${safeAudioJson};
+  var assetMap = {};
+  for (var i = 0; i < audioAssets.length; i++) {
+    assetMap[audioAssets[i].key] = audioAssets[i];
+  }
+  var mixerState = ${safeMixerJson};
+  var activeLoops = {};
+  var synthCtx = null;
+
+  function getGain(cat) {
+    var ch = cat === 'ambient' ? 'bgm' : (cat === 'ui' || cat === 'bgm' ? cat : 'sfx');
+    if (mixerState.muted && (mixerState.muted.master || mixerState.muted[ch])) return 0;
+    var m = (mixerState.volumes && typeof mixerState.volumes.master === 'number') ? mixerState.volumes.master : 0.85;
+    var v = (mixerState.volumes && typeof mixerState.volumes[ch] === 'number') ? mixerState.volumes[ch] : 0.8;
+    return Math.max(0, Math.min(1, m * v));
+  }
+
+  function updateActiveLoops() {
+    for (var k in activeLoops) {
+      if (!Object.prototype.hasOwnProperty.call(activeLoops, k)) continue;
+      var entry = activeLoops[k];
+      var g = getGain(entry.category) * entry.baseVol;
+      entry.el.volume = Math.max(0, Math.min(1, g));
+      entry.el.muted = g <= 0;
+    }
+  }
+
+  function synthTone(freq, dur, wave, baseVol, cat) {
+    var g = getGain(cat || 'sfx');
+    if (g <= 0) return;
     try {
-      window.parent.postMessage({ type: 'vz_game_score', score: Number(score) || 0, label: String(label || 'Skor') }, '*');
+      if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!synthCtx) synthCtx = new AC();
+      if (synthCtx.state === 'suspended') synthCtx.resume().catch(function(){});
+      var osc = synthCtx.createOscillator();
+      var gn = synthCtx.createGain();
+      osc.type = wave || 'triangle';
+      osc.frequency.setValueAtTime(freq, synthCtx.currentTime);
+      gn.gain.setValueAtTime(Math.max(0.0002, baseVol * g), synthCtx.currentTime);
+      gn.gain.exponentialRampToValueAtTime(0.0001, synthCtx.currentTime + dur);
+      osc.connect(gn);
+      gn.connect(synthCtx.destination);
+      osc.start();
+      osc.stop(synthCtx.currentTime + dur);
     } catch (e) {}
   }
-};
+
+  window.vzAudio = {
+    list: function() { return audioAssets.slice(); },
+    has: function(key) { return Boolean(assetMap[key]); },
+    play: function(key) {
+      var asset = assetMap[key];
+      if (!asset) {
+        this.playPreset(key && key.indexOf('bgm') >= 0 ? 'bgm' : key && key.indexOf('hit') >= 0 ? 'hit' : 'pickup');
+        return;
+      }
+      var g = getGain(asset.category) * (asset.volume || 0.85);
+      if (asset.loop) {
+        if (!activeLoops[key]) {
+          var bgEl = new Audio(asset.dataUrl);
+          bgEl.loop = true;
+          activeLoops[key] = { el: bgEl, category: asset.category, baseVol: asset.volume || 0.85 };
+        }
+        activeLoops[key].el.volume = Math.max(0, Math.min(1, g));
+        activeLoops[key].el.muted = g <= 0;
+        activeLoops[key].el.play().catch(function(){});
+        return;
+      }
+      if (g <= 0) return;
+      try {
+        var el = new Audio(asset.dataUrl);
+        el.volume = Math.max(0, Math.min(1, g));
+        el.play().catch(function(){});
+      } catch (e) {}
+    },
+    stop: function(key) {
+      if (activeLoops[key]) {
+        activeLoops[key].el.pause();
+        activeLoops[key].el.currentTime = 0;
+      }
+    },
+    playPreset: function(kind) {
+      if (kind === 'click') synthTone(540, 0.055, 'triangle', 0.08, 'ui');
+      else if (kind === 'hit') synthTone(165, 0.16, 'sawtooth', 0.1, 'sfx');
+      else if (kind === 'victory') {
+        synthTone(523.25, 0.12, 'triangle', 0.1, 'sfx');
+        setTimeout(function(){ synthTone(659.25, 0.14, 'triangle', 0.1, 'sfx'); }, 80);
+        setTimeout(function(){ synthTone(783.99, 0.22, 'triangle', 0.11, 'sfx'); }, 160);
+      } else if (kind === 'bgm') {
+        synthTone(392.0, 0.2, 'sine', 0.05, 'bgm');
+      } else {
+        synthTone(698.46, 0.09, 'triangle', 0.09, 'sfx');
+        setTimeout(function(){ synthTone(880, 0.1, 'triangle', 0.09, 'sfx'); }, 55);
+      }
+    }
+  };
+
+  var mpStateListeners = [];
+  var mpSyncListeners = [];
+  var mpBridge = {
+    roomCode: null,
+    seat: 1,
+    players: [],
+    state: null,
+    sendMove: function(action) {
+      try { window.parent.postMessage({ type: 'vz_mp_send_move', action: action || {} }, '*'); } catch (e) {}
+    },
+    sendSync: function(payload) {
+      try { window.parent.postMessage({ type: 'vz_mp_send_sync', payload: payload || {} }, '*'); } catch (e) {}
+    },
+    onState: function(fn) { if (typeof fn === 'function') mpStateListeners.push(fn); },
+    onSync: function(fn) { if (typeof fn === 'function') mpSyncListeners.push(fn); }
+  };
+
+  window.vzGamesBridge = {
+    reportScore: function(score, label) {
+      try {
+        window.parent.postMessage({ type: 'vz_game_score', score: Number(score) || 0, label: String(label || 'Skor') }, '*');
+      } catch (e) {}
+    },
+    multiplayer: mpBridge,
+    audio: window.vzAudio
+  };
+
+  window.addEventListener('message', function(ev) {
+    var msg = ev && ev.data;
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'vz_audio_mixer' && msg.mixer) {
+      mixerState = msg.mixer;
+      updateActiveLoops();
+    } else if (msg.type === 'vz_mp_state' && msg.snapshot) {
+      mpBridge.roomCode = msg.snapshot.code || null;
+      mpBridge.seat = msg.seat || 1;
+      mpBridge.players = msg.snapshot.players || [];
+      mpBridge.state = msg.snapshot.state || null;
+      for (var i = 0; i < mpStateListeners.length; i++) {
+        try { mpStateListeners[i](msg.snapshot, mpBridge.seat); } catch (e) {}
+      }
+    } else if (msg.type === 'vz_mp_sync') {
+      for (var j = 0; j < mpSyncListeners.length; j++) {
+        try { mpSyncListeners[j]({ fromSeat: msg.fromSeat, payload: msg.payload }); } catch (e) {}
+      }
+    }
+  });
+})();
 try {
 ${safeJs}
 } catch (err) {

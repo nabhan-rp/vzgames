@@ -21,6 +21,7 @@ const AbuseInboxView = lazy(() =>
   }))
 );
 import { SEED_GAMES, SEED_SCORES, getDailyChallengeForToday } from './data/seedGames';
+import { MultiplayerAuthProvider } from './context/MultiplayerAuthContext';
 import { useAuthSession } from './hooks/useAuthSession';
 import { useLanguage } from './hooks/useLanguage';
 import { useMobileViewport } from './hooks/useMobileViewport';
@@ -46,6 +47,7 @@ import {
   normalizeScoreEntry,
 } from './utils/gameRecordMapper';
 import { applyDocumentSeo } from './utils/seoManager';
+import { soundEngine } from './utils/soundEngine';
 
 function parseRouteFromLocation(): {
   view: ActiveView;
@@ -189,6 +191,25 @@ export default function App() {
       setManualFocusPlay(false);
     }
   }, [activeView]);
+
+  // Global delegated UI click sound for every button/tab across portal & games (independently mutable via UI channel)
+  useEffect(() => {
+    let lastClickTs = 0;
+    const onPointerDown = (event: PointerEvent) => {
+      soundEngine.unlock();
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      const btn = target.closest('button, [role="tab"], [role="button"]');
+      if (!btn || (btn as HTMLButtonElement).disabled) return;
+      if (btn.getAttribute('data-silent-click') === 'true') return;
+      const now = Date.now();
+      if (now - lastClickTs < 45) return;
+      lastClickTs = now;
+      soundEngine.playClick();
+    };
+    window.addEventListener('pointerdown', onPointerDown, { passive: true });
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, []);
 
   const pushUrl = useCallback((url: string) => {
     try {
@@ -364,6 +385,8 @@ export default function App() {
       description: string;
       routingKind: GameRoutingKind;
       category: GameCategory;
+      multiplayer?: 'local' | 'online';
+      maxPlayers?: number;
       audiences: AudienceSegment[];
       seniorFriendly: boolean;
       status: GamePublishStatus;
@@ -466,6 +489,13 @@ export default function App() {
   const showBottomNav = !isCompactFocusActive;
 
   return (
+    <MultiplayerAuthProvider
+      value={{
+        user: auth.user,
+        getAccessToken: auth.getAccessToken,
+        onOpenSso: () => setSsoModalOpen(true),
+      }}
+    >
     <div
       className={`min-h-screen flex flex-col bg-[#FAFAFA] dark:bg-[#0B0D11] text-slate-900 dark:text-slate-100 ${
         showBottomNav ? 'pb-16 md:pb-0' : ''
@@ -650,5 +680,6 @@ export default function App() {
         onClose={() => setSsoModalOpen(false)}
       />
     </div>
+    </MultiplayerAuthProvider>
   );
 }

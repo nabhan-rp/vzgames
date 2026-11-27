@@ -4,9 +4,17 @@ import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import crypto from 'crypto';
+import { WebSocketServer, WebSocket } from 'ws';
 import { createServer as createViteServer } from 'vite';
 import { SEED_GAMES, SEED_SCORES } from './src/data/seedGames';
 import type { AbuseReportRecord, GameRecord, ScoreEntry } from './src/types/games';
+import {
+  ALLOWED_MULTIPLAYER_GAMES,
+  MultiplayerRoomManager,
+  validateHostCreationAuth,
+  type MultiplayerGameType,
+  type RoomSeat,
+} from './src/utils/multiplayerEngine';
 import {
   MAX_GAME_BUNDLE_BYTES,
   buildSandboxedGameDocument,
@@ -127,7 +135,7 @@ async function startServer() {
   const app = express();
   const store = loadStore();
 
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '2mb' }));
 
   // -------------------------------------------------------------------------
   // Auth preview session bootstrap (only active when Auth0 Client ID is unset)
@@ -372,7 +380,7 @@ async function startServer() {
     if (
       Buffer.byteLength(sourceHtml + sourceCss + sourceJs, 'utf-8') > MAX_GAME_BUNDLE_BYTES
     ) {
-      res.status(413).json({ error: 'Ukuran bundel kode melebihi batas 512 KB.' });
+      res.status(413).json({ error: 'Ukuran bundel kode + audio melebihi batas 1.5 MB.' });
       return;
     }
 
@@ -390,12 +398,16 @@ async function startServer() {
       'word_language',
       'logic_puzzle',
       'arcade_reflex',
+      'action_shooter',
       'strategy_board',
+      'card_casino',
+      'education_quiz',
+      'casual_relax',
       'memory_focus',
+      'simulation_tycoon',
       'narrative_interactive',
     ]);
     const allowedThemes = new Set(['cobalt', 'emerald', 'amber', 'slate', 'rose', 'teal']);
-    const allowedAudiences = new Set(['all_ages', 'teens', 'adults', 'seniors']);
 
     const audiences = normalizeAudiences(body.audiences);
 
@@ -410,6 +422,14 @@ async function startServer() {
       category: allowedCategories.has(String(body.category))
         ? (String(body.category) as GameRecord['category'])
         : 'arcade_reflex',
+      multiplayer:
+        body.multiplayer === 'online' || body.multiplayer === 'local'
+          ? body.multiplayer
+          : undefined,
+      maxPlayers:
+        Number(body.maxPlayers) >= 2
+          ? Math.min(8, Math.round(Number(body.maxPlayers)))
+          : undefined,
       audiences,
       seniorFriendly: Boolean(body.seniorFriendly),
       status:
@@ -479,7 +499,7 @@ async function startServer() {
     const sourceCss = body.sourceCss !== undefined ? String(body.sourceCss) : existing.sourceCss || '';
     const sourceJs = body.sourceJs !== undefined ? String(body.sourceJs) : existing.sourceJs || '';
     if (Buffer.byteLength(sourceHtml + sourceCss + sourceJs, 'utf-8') > MAX_GAME_BUNDLE_BYTES) {
-      res.status(413).json({ error: 'Ukuran bundel kode melebihi batas 512 KB.' });
+      res.status(413).json({ error: 'Ukuran bundel kode + audio melebihi batas 1.5 MB.' });
       return;
     }
 
@@ -513,6 +533,18 @@ async function startServer() {
       description: String(body.description ?? existing.description).trim().slice(0, 1000),
       routingKind: nextRoutingKind,
       category: body.category || existing.category,
+      multiplayer:
+        body.multiplayer === 'online' || body.multiplayer === 'local'
+          ? body.multiplayer
+          : body.multiplayer === null
+          ? undefined
+          : existing.multiplayer,
+      maxPlayers:
+        body.maxPlayers !== undefined
+          ? Number(body.maxPlayers) >= 2
+            ? Math.min(8, Math.round(Number(body.maxPlayers)))
+            : undefined
+          : existing.maxPlayers,
       audiences: body.audiences !== undefined ? normalizeAudiences(body.audiences) : existing.audiences,
       seniorFriendly: body.seniorFriendly !== undefined ? Boolean(body.seniorFriendly) : existing.seniorFriendly,
       status: body.status === 'draft' || body.status === 'unlisted' || body.status === 'published' ? body.status : existing.status,
@@ -733,6 +765,239 @@ async function startServer() {
       res.sendFile(path.resolve(distDir, 'index.html'));
     });
   }
+
+  // -------------------------------------------------------------------------
+  // Real-Time Multiplayer WebSocket Server (/ws/multiplayer)
+  // Mirrors Cloudflare Durable Object `MultiplayerRoomDO` in cloudflare/worker-games.ts:
+  // - Creating a room (Host) requires a verified SSO session token
+  // - Joining a room works via SSO OR directly via 6-character Room Access Code
+  // -------------------------------------------------------------------------
+  const roomManager = new MultiplayerRoomManager();
+  const wss = new WebSocketServer({ noServer: true });
+  const socketMeta = new Map<
+    WebSocket,
+    { clientId: string; roomCode: string; seat: RoomSeat }
+  >();
+  const roomSockets = new Map<string, Set<WebSocket>>();
+
+  const resolveWsTokenActor = async (rawToken?: string): Promise<VerifiedActor | null> => {
+    const token = String(rawToken || '').trim();
+    if (!token) return null;
+    const preview = previewSessions.get(token);
+    if (preview) return preview;
+    try {
+      const res = await fetch(`https://${AUTH0_DOMAIN}/userinfo`, {
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as {
+        sub?: string;
+        name?: string;
+        nickname?: string;
+        email?: string;
+        email_verified?: boolean;
+      };
+      if (!data.sub) return null;
+      return {
+        sub: data.sub,
+        name: data.name || data.nickname || 'VZ Creator',
+        email: (data.email || '').trim().toLowerCase(),
+        emailVerified: data.email_verified,
+        provider: 'auth0',
+      };
+    } catch {
+      return null;
+    }
+  };
+
+  const broadcastRoomState = (code: string) => {
+    const room = roomManager.getRoom(code);
+    const sockets = roomSockets.get(code);
+    if (!room || !sockets) return;
+    const snapshot = roomManager.toSnapshot(room);
+    for (const sock of sockets) {
+      if (sock.readyState === WebSocket.OPEN) {
+        const meta = socketMeta.get(sock);
+        sock.send(
+          JSON.stringify({
+            type: 'room:state',
+            seat: meta?.seat,
+            snapshot,
+          })
+        );
+      }
+    }
+  };
+
+  const detachSocket = (ws: WebSocket) => {
+    const meta = socketMeta.get(ws);
+    if (!meta) return;
+    socketMeta.delete(ws);
+    const set = roomSockets.get(meta.roomCode);
+    if (set) {
+      set.delete(ws);
+      if (set.size === 0) roomSockets.delete(meta.roomCode);
+    }
+    const updated = roomManager.markDisconnected(meta.roomCode, meta.clientId);
+    if (updated) broadcastRoomState(meta.roomCode);
+  };
+
+  wss.on('connection', (ws) => {
+    ws.on('message', (raw) => {
+      void (async () => {
+        try {
+          const msg = JSON.parse(String(raw || '{}')) as {
+            type?: string;
+            gameType?: MultiplayerGameType;
+            code?: string;
+            clientId?: string;
+            playerName?: string;
+            authToken?: string;
+            options?: Record<string, unknown>;
+            action?: Record<string, unknown>;
+            payload?: Record<string, unknown>;
+          };
+          const clientId = String(msg.clientId || '').trim().slice(0, 64);
+          if (!clientId) return;
+
+          if (msg.type === 'room:create') {
+            if (!msg.gameType || !ALLOWED_MULTIPLAYER_GAMES.has(msg.gameType)) {
+              ws.send(
+                JSON.stringify({
+                  type: 'room:error',
+                  error: 'Jenis game multiplayer tidak dikenal.',
+                })
+              );
+              return;
+            }
+            const actor = await resolveWsTokenActor(msg.authToken);
+            const authCheck = validateHostCreationAuth(
+              actor ? { isAuthenticated: true, sub: actor.sub, name: actor.name } : null
+            );
+            if (!authCheck.ok) {
+              ws.send(
+                JSON.stringify({
+                  type: 'room:error',
+                  code: 'HOST_SSO_REQUIRED',
+                  error: authCheck.error,
+                })
+              );
+              return;
+            }
+
+            detachSocket(ws);
+            const room = roomManager.createRoom(
+              msg.gameType,
+              clientId,
+              authCheck.hostName || String(msg.playerName || 'Host SSO'),
+              {
+                ...msg.options,
+                hostSub: authCheck.hostSub,
+                authMode: 'sso',
+              }
+            );
+            socketMeta.set(ws, { clientId, roomCode: room.code, seat: 1 });
+            if (!roomSockets.has(room.code)) roomSockets.set(room.code, new Set());
+            roomSockets.get(room.code)!.add(ws);
+            broadcastRoomState(room.code);
+            return;
+          }
+
+          if (msg.type === 'room:join') {
+            if (!msg.gameType || !ALLOWED_MULTIPLAYER_GAMES.has(msg.gameType)) {
+              ws.send(JSON.stringify({ type: 'room:error', error: 'Jenis game tidak cocok.' }));
+              return;
+            }
+            detachSocket(ws);
+            const joinActor = await resolveWsTokenActor(msg.authToken);
+            const joined = roomManager.joinRoom(
+              String(msg.code || ''),
+              msg.gameType,
+              clientId,
+              joinActor?.name || String(msg.playerName || 'Pemain Tamu'),
+              {
+                authMode: joinActor ? 'sso' : 'access_code',
+                userSub: joinActor?.sub,
+              }
+            );
+            if (!joined.ok) {
+              ws.send(JSON.stringify({ type: 'room:error', error: joined.error }));
+              return;
+            }
+            socketMeta.set(ws, { clientId, roomCode: joined.room.code, seat: joined.seat });
+            if (!roomSockets.has(joined.room.code)) roomSockets.set(joined.room.code, new Set());
+            roomSockets.get(joined.room.code)!.add(ws);
+            broadcastRoomState(joined.room.code);
+            return;
+          }
+
+          if (msg.type === 'room:move') {
+            const meta = socketMeta.get(ws);
+            if (!meta) return;
+            const res = roomManager.applyMove(meta.roomCode, meta.clientId, msg.action || {});
+            if (!res.ok) {
+              ws.send(JSON.stringify({ type: 'room:error', error: res.error }));
+              return;
+            }
+            broadcastRoomState(meta.roomCode);
+            return;
+          }
+
+          if (msg.type === 'room:sync') {
+            const meta = socketMeta.get(ws);
+            if (!meta || !msg.payload) return;
+            const peers = roomSockets.get(meta.roomCode);
+            if (!peers) return;
+            const frame = JSON.stringify({
+              type: 'room:sync',
+              fromSeat: meta.seat,
+              payload: msg.payload,
+            });
+            for (const peer of peers) {
+              if (peer !== ws && peer.readyState === WebSocket.OPEN) {
+                peer.send(frame);
+              }
+            }
+            return;
+          }
+
+          if (msg.type === 'room:rematch') {
+            const meta = socketMeta.get(ws);
+            if (!meta) return;
+            const updated = roomManager.rematch(meta.roomCode, meta.clientId, msg.options);
+            if (updated) broadcastRoomState(meta.roomCode);
+            return;
+          }
+
+          if (msg.type === 'room:leave') {
+            detachSocket(ws);
+          }
+        } catch {
+          // Ignore malformed frames
+        }
+      })();
+    });
+
+    ws.on('close', () => {
+      detachSocket(ws);
+    });
+  });
+
+  httpServer.on('upgrade', (req, socket, head) => {
+    try {
+      const reqUrl = new URL(req.url || '/', 'http://localhost');
+      if (reqUrl.pathname === '/ws/multiplayer') {
+        wss.handleUpgrade(req, socket, head, (ws) => {
+          wss.emit('connection', ws, req);
+        });
+      }
+    } catch {
+      socket.destroy();
+    }
+  });
+
+  const cleanupTimer = setInterval(() => roomManager.cleanupStaleRooms(), 5 * 60 * 1000);
+  cleanupTimer.unref?.();
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`VZ Games server listening on http://localhost:${PORT}`);

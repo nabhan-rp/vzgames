@@ -8,18 +8,29 @@ import type {
   ScoreEntry,
 } from '../types/games';
 import { normalizeSlug, sanitizeSafeUrl } from './routingEngine';
+import {
+  extractStudioProjectManifest,
+  mapPlayModeToRecordMultiplayer,
+} from './studioBuilderEngine';
 
 export const ALL_AGE_SEGMENTS: AudienceSegment[] = ['all_ages', 'kids', 'teens', 'adults', 'seniors'];
 export const INDIVIDUAL_AGE_SEGMENTS: AudienceSegment[] = ['kids', 'teens', 'adults', 'seniors'];
 
-export const ALLOWED_CATEGORIES = new Set<GameCategory>([
-  'word_language',
-  'logic_puzzle',
+export const GAME_CATEGORY_LIST: GameCategory[] = [
   'arcade_reflex',
+  'action_shooter',
   'strategy_board',
+  'card_casino',
+  'education_quiz',
+  'casual_relax',
+  'logic_puzzle',
+  'word_language',
   'memory_focus',
+  'simulation_tycoon',
   'narrative_interactive',
-]);
+];
+
+export const ALLOWED_CATEGORIES = new Set<GameCategory>(GAME_CATEGORY_LIST);
 
 export const ALLOWED_THEMES = new Set<GameRecord['coverTheme']>([
   'cobalt',
@@ -64,6 +75,40 @@ export const ALLOWED_BUILTIN_KEYS = new Set<BuiltinGameKey>([
   'cocok-kartu-satwa',
   'kanvas-piksel',
   'tangga-kata-ceria',
+  'batu-gunting-strategi',
+  'tebak-bendera-dunia',
+  'bubble-pop-ceria',
+  'blackjack-21',
+  'penjaga-galaksi',
+  'uno-warna-nusantara',
+  'lab-kimia-unsur',
+  'lampu-logika',
+  'arena-bertahan-aksi',
+  'warung-kopi-tycoon',
+  'gomoku-lima-baris',
+  'perang-armada-laut',
+  'tic-tac-toe-duel',
+  'dots-and-boxes',
+  'duel-pong-neon',
+  'math-duel-arena',
+  'ular-tangga-nusantara',
+  'ludo-mini-nusantara',
+  'bom-taktis-arena',
+  'undercover-kata-rahasia',
+  'kuis-pesta-pertempuran',
+  'balap-ketik-cepat',
+  'tank-taktis-pvp',
+  'rebutan-kubah-neon',
+  'duel-meriam-artileri',
+  'heksagon-penakluk',
+  'perang-kartu-tinggi',
+  'duel-geografi-nusantara',
+  'pancing-laguna-santai',
+  'kode-rahasia-master',
+  'rantai-kata-duel',
+  'duel-memori-pasangan',
+  'bursa-rempah-niaga',
+  'sidang-dewan-kerajaan',
 ]);
 
 export const ALLOWED_STATUSES = new Set<GamePublishStatus>(['published', 'draft', 'unlisted']);
@@ -205,6 +250,36 @@ export function normalizeGameRecord(
 
   const nowIso = new Date().toISOString();
 
+  const rawComplexity = asOptionalString(row.complexity);
+  const complexity: GameRecord['complexity'] =
+    rawComplexity === 'simple' || rawComplexity === 'medium' || rawComplexity === 'complex'
+      ? rawComplexity
+      : avgMinutes >= 8
+      ? 'complex'
+      : avgMinutes >= 6
+      ? 'medium'
+      : 'simple';
+
+  const rawSourceJs =
+    typeof (row.sourceJs ?? row.source_js) === 'string'
+      ? String(row.sourceJs ?? row.source_js)
+      : undefined;
+  const embeddedStudio = rawSourceJs ? extractStudioProjectManifest(rawSourceJs) : null;
+
+  const rawMp = asOptionalString(row.multiplayer);
+  const multiplayer: GameRecord['multiplayer'] =
+    rawMp === 'online' || rawMp === 'local'
+      ? rawMp
+      : embeddedStudio
+      ? mapPlayModeToRecordMultiplayer(embeddedStudio.playMode)
+      : undefined;
+
+  const rawMaxPlayers = Number(row.maxPlayers ?? row.max_players ?? embeddedStudio?.maxPlayers ?? 0);
+  const maxPlayers =
+    Number.isFinite(rawMaxPlayers) && rawMaxPlayers >= 2
+      ? Math.min(8, Math.round(rawMaxPlayers))
+      : undefined;
+
   return {
     id,
     slug,
@@ -213,6 +288,9 @@ export function normalizeGameRecord(
     description: asString(row.description).trim().slice(0, 1000),
     routingKind,
     category,
+    complexity,
+    multiplayer,
+    maxPlayers,
     audiences: normalizeAudiences(row.audiences ?? row.audiences_json),
     seniorFriendly,
     status,

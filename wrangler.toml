@@ -53,3 +53,17 @@ id = "4d2d67b42c8a459fb347288688fad946"
 [[r2_buckets]]
 binding = "GAMES_R2"
 bucket_name = "vz-games-bundles"
+
+# 4. Cloudflare Durable Objects for Real-Time Multiplayer PvP & Multi-User Rooms (2-8 Players):
+#    Automatically provisioned and migrated on `npx wrangler deploy`
+#    - Host (Room Creator): Requires Auth0 SSO session (accounts.vz.gay)
+#    - Joiners: Can join via SSO account OR directly via 6-character Room Access Code (Undercover / Among Us style)
+[durable_objects]
+bindings = [
+  { name = "GAME_ROOMS", class_name = "MultiplayerRoomDO" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["MultiplayerRoomDO"]
+

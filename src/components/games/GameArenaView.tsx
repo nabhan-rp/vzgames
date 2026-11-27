@@ -1,13 +1,17 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ExternalLink, Globe, Maximize2, Minimize2, ShieldCheck, Trophy } from 'lucide-react';
+import { useMultiplayerRoom } from '../../hooks/useMultiplayerRoom';
 import type { GameRecord, Language } from '../../types/games';
 import {
   buildSandboxedGameDocument,
   resolveGameDestination,
 } from '../../utils/routingEngine';
+import { moodForGameCategory, soundEngine } from '../../utils/soundEngine';
+import { AudioMixerControl } from '../AudioMixerControl';
 import { CariKataGame } from './CariKataGame';
 import { KataNusantaraGame } from './KataNusantaraGame';
 import { MobileOrientationBanner } from './MobileOrientationBanner';
+import { MultiplayerRoomBar, type PlayMode } from './MultiplayerRoomBar';
 import { OrbitReflexGame } from './OrbitReflexGame';
 import { SandiMemoriGame } from './SandiMemoriGame';
 import { SudokuKlasikGame } from './SudokuKlasikGame';
@@ -88,6 +92,108 @@ const KanvasPikselGame = lazy(() =>
 const TanggaKataCeriaGame = lazy(() =>
   import('./TanggaKataCeriaGame').then((m) => ({ default: m.TanggaKataCeriaGame })),
 );
+const SuitNusantaraGame = lazy(() =>
+  import('./SuitNusantaraGame').then((m) => ({ default: m.SuitNusantaraGame })),
+);
+const TebakBenderaGame = lazy(() =>
+  import('./TebakBenderaGame').then((m) => ({ default: m.TebakBenderaGame })),
+);
+const BubblePopGame = lazy(() =>
+  import('./BubblePopGame').then((m) => ({ default: m.BubblePopGame })),
+);
+const Blackjack21Game = lazy(() =>
+  import('./Blackjack21Game').then((m) => ({ default: m.Blackjack21Game })),
+);
+const PenjagaGalaksiGame = lazy(() =>
+  import('./PenjagaGalaksiGame').then((m) => ({ default: m.PenjagaGalaksiGame })),
+);
+const UnoWarnaGame = lazy(() =>
+  import('./UnoWarnaGame').then((m) => ({ default: m.UnoWarnaGame })),
+);
+const LabKimiaGame = lazy(() =>
+  import('./LabKimiaGame').then((m) => ({ default: m.LabKimiaGame })),
+);
+const LampuLogikaGame = lazy(() =>
+  import('./LampuLogikaGame').then((m) => ({ default: m.LampuLogikaGame })),
+);
+const ArenaBertahanGame = lazy(() =>
+  import('./ArenaBertahanGame').then((m) => ({ default: m.ArenaBertahanGame })),
+);
+const WarungKopiTycoonGame = lazy(() =>
+  import('./WarungKopiTycoonGame').then((m) => ({ default: m.WarungKopiTycoonGame })),
+);
+const GomokuLimaGame = lazy(() =>
+  import('./GomokuLimaGame').then((m) => ({ default: m.GomokuLimaGame })),
+);
+const PerangArmadaGame = lazy(() =>
+  import('./PerangArmadaGame').then((m) => ({ default: m.PerangArmadaGame })),
+);
+const TicTacToeDuelGame = lazy(() =>
+  import('./TicTacToeDuelGame').then((m) => ({ default: m.TicTacToeDuelGame })),
+);
+const DotsBoxesGame = lazy(() =>
+  import('./DotsBoxesGame').then((m) => ({ default: m.DotsBoxesGame })),
+);
+const DuelPongNeonGame = lazy(() =>
+  import('./DuelPongNeonGame').then((m) => ({ default: m.DuelPongNeonGame })),
+);
+const MathDuelArenaGame = lazy(() =>
+  import('./MathDuelArenaGame').then((m) => ({ default: m.MathDuelArenaGame })),
+);
+const UlarTanggaGame = lazy(() =>
+  import('./UlarTanggaGame').then((m) => ({ default: m.UlarTanggaGame })),
+);
+const LudoMiniGame = lazy(() =>
+  import('./LudoMiniGame').then((m) => ({ default: m.LudoMiniGame })),
+);
+const BomTaktisGame = lazy(() =>
+  import('./BomTaktisGame').then((m) => ({ default: m.BomTaktisGame })),
+);
+const UndercoverKataGame = lazy(() =>
+  import('./UndercoverKataGame').then((m) => ({ default: m.UndercoverKataGame })),
+);
+const KuisPestaGame = lazy(() =>
+  import('./KuisPestaGame').then((m) => ({ default: m.KuisPestaGame })),
+);
+const BalapKetikGame = lazy(() =>
+  import('./BalapKetikGame').then((m) => ({ default: m.BalapKetikGame })),
+);
+const TankTaktisPvpGame = lazy(() =>
+  import('./TankTaktisPvpGame').then((m) => ({ default: m.TankTaktisPvpGame })),
+);
+const RebutanKubahNeonGame = lazy(() =>
+  import('./TripleModeGenreGames').then((m) => ({ default: m.RebutanKubahNeonGame })),
+);
+const DuelMeriamArtileriGame = lazy(() =>
+  import('./TripleModeGenreGames').then((m) => ({ default: m.DuelMeriamArtileriGame })),
+);
+const HeksagonPenaklukGame = lazy(() =>
+  import('./TripleModeGenreGames').then((m) => ({ default: m.HeksagonPenaklukGame })),
+);
+const PerangKartuTinggiGame = lazy(() =>
+  import('./TripleModeGenreGames').then((m) => ({ default: m.PerangKartuTinggiGame })),
+);
+const DuelGeografiNusantaraGame = lazy(() =>
+  import('./TripleModeGenreGames').then((m) => ({ default: m.DuelGeografiNusantaraGame })),
+);
+const PancingLagunaSantaiGame = lazy(() =>
+  import('./TripleModeGenreGames').then((m) => ({ default: m.PancingLagunaSantaiGame })),
+);
+const KodeRahasiaMasterGame = lazy(() =>
+  import('./TripleModeGenreGames').then((m) => ({ default: m.KodeRahasiaMasterGame })),
+);
+const RantaiKataDuelGame = lazy(() =>
+  import('./TripleModeGenreGames').then((m) => ({ default: m.RantaiKataDuelGame })),
+);
+const DuelMemoriPasanganGame = lazy(() =>
+  import('./TripleModeGenreGames').then((m) => ({ default: m.DuelMemoriPasanganGame })),
+);
+const BursaRempahNiagaGame = lazy(() =>
+  import('./TripleModeGenreGames').then((m) => ({ default: m.BursaRempahNiagaGame })),
+);
+const SidangDewanKerajaanGame = lazy(() =>
+  import('./TripleModeGenreGames').then((m) => ({ default: m.SidangDewanKerajaanGame })),
+);
 
 interface GameArenaViewProps {
   game: GameRecord;
@@ -114,9 +220,80 @@ export function GameArenaView({
 }: GameArenaViewProps) {
   const [lastScoreBanner, setLastScoreBanner] = useState<string | null>(null);
   const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
+  const [communityPlayMode, setCommunityPlayMode] = useState<PlayMode>(
+    game.multiplayer === 'online' ? 'online2p' : 'local2p'
+  );
   const arenaContainerRef = useRef<HTMLElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const destination = resolveGameDestination(game);
+  const isCommunityOnlineCapable = !game.builtinKey && game.multiplayer === 'online';
+
+  const communityMp = useMultiplayerRoom<Record<string, unknown>>(
+    'community-custom',
+    useCallback((payload: Record<string, unknown>, fromSeat: 1 | 2) => {
+      try {
+        iframeRef.current?.contentWindow?.postMessage(
+          { type: 'vz_mp_sync', fromSeat, payload },
+          '*'
+        );
+      } catch {
+        // ignore
+      }
+    }, [])
+  );
+
+  // Start genre-matched procedural BGM & transition whoosh for every game arena
+  useEffect(() => {
+    soundEngine.playWhoosh();
+    soundEngine.startBgm(moodForGameCategory(game.category));
+    return () => {
+      soundEngine.stopBgm();
+    };
+  }, [game.slug, game.category]);
+
+  // Keep sandboxed community iframe synced with live Master / BGM / SFX / UI mixer controls
+  useEffect(() => {
+    const pushMixer = () => {
+      try {
+        const st = soundEngine.getState();
+        iframeRef.current?.contentWindow?.postMessage(
+          { type: 'vz_audio_mixer', mixer: { volumes: st.volumes, muted: st.muted } },
+          '*'
+        );
+      } catch {
+        // ignore
+      }
+    };
+    pushMixer();
+    return soundEngine.subscribe(pushMixer);
+  }, [game.slug]);
+
+  // Push online multiplayer room state snapshots into sandboxed community iframe
+  useEffect(() => {
+    if (!isCommunityOnlineCapable || !communityMp.roomCode) return;
+    try {
+      iframeRef.current?.contentWindow?.postMessage(
+        {
+          type: 'vz_mp_state',
+          seat: communityMp.seat || 1,
+          snapshot: {
+            code: communityMp.roomCode,
+            players: communityMp.players,
+            state: communityMp.remoteState,
+          },
+        },
+        '*'
+      );
+    } catch {
+      // ignore
+    }
+  }, [
+    isCommunityOnlineCapable,
+    communityMp.roomCode,
+    communityMp.seat,
+    communityMp.players,
+    communityMp.remoteState,
+  ]);
 
   useEffect(() => {
     const onFullscreenChange = () => {
@@ -143,6 +320,7 @@ export function GameArenaView({
 
   const handleScoreSubmit = useCallback(
     (score: number, metricLabel: string) => {
+      soundEngine.playSuccess();
       setLastScoreBanner(
         lang === 'id'
           ? `Skor tersimpan: ${score} (${metricLabel})`
@@ -153,28 +331,43 @@ export function GameArenaView({
     [game.slug, lang, onRecordScore]
   );
 
-  // Listen to postMessage score bridge strictly from the active sandboxed game iframe
+  // Listen to postMessage score & community multiplayer bridge strictly from active sandboxed iframe
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
-      const payload = event.data as { type?: string; score?: unknown; label?: unknown } | null;
-      if (!payload || payload.type !== 'vz_game_score') return;
-      const numeric = Math.max(0, Math.min(10000000, Math.round(Number(payload.score) || 0)));
-      const label = String(payload.label || 'Skor').slice(0, 32);
-      handleScoreSubmit(numeric, label);
+      const payload = event.data as {
+        type?: string;
+        score?: unknown;
+        label?: unknown;
+        action?: Record<string, unknown>;
+        payload?: Record<string, unknown>;
+      } | null;
+      if (!payload || typeof payload !== 'object') return;
+
+      if (payload.type === 'vz_game_score') {
+        const numeric = Math.max(0, Math.min(10000000, Math.round(Number(payload.score) || 0)));
+        const label = String(payload.label || 'Skor').slice(0, 32);
+        handleScoreSubmit(numeric, label);
+      } else if (payload.type === 'vz_mp_send_move' && isCommunityOnlineCapable) {
+        communityMp.sendMove(payload.action || {});
+      } else if (payload.type === 'vz_mp_send_sync' && isCommunityOnlineCapable) {
+        communityMp.sendSync(payload.payload || {});
+      }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [handleScoreSubmit]);
+  }, [handleScoreSubmit, isCommunityOnlineCapable, communityMp]);
 
   const sandboxDoc = useMemo(() => {
     if (game.builtinKey) return null;
     if (!game.sourceHtml && !game.sourceJs) return null;
+    const st = soundEngine.getState();
     return buildSandboxedGameDocument({
       title: game.title,
       html: game.sourceHtml || '',
       css: game.sourceCss || '',
       js: game.sourceJs || '',
+      initialMixer: { volumes: st.volumes, muted: st.muted },
     });
   }, [game.builtinKey, game.sourceCss, game.sourceHtml, game.sourceJs, game.title]);
 
@@ -239,6 +432,8 @@ export function GameArenaView({
               <span>{lastScoreBanner}</span>
             </span>
           )}
+
+          <AudioMixerControl lang={lang} compact={isCompactMode} />
 
           <button
             type="button"
@@ -417,21 +612,149 @@ export function GameArenaView({
           {game.builtinKey === 'tangga-kata-ceria' && (
             <TanggaKataCeriaGame lang={lang} onScoreSubmit={handleScoreSubmit} />
           )}
+          {game.builtinKey === 'batu-gunting-strategi' && (
+            <SuitNusantaraGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'tebak-bendera-dunia' && (
+            <TebakBenderaGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'bubble-pop-ceria' && (
+            <BubblePopGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'blackjack-21' && (
+            <Blackjack21Game lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'penjaga-galaksi' && (
+            <PenjagaGalaksiGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'uno-warna-nusantara' && (
+            <UnoWarnaGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'lab-kimia-unsur' && (
+            <LabKimiaGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'lampu-logika' && (
+            <LampuLogikaGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'arena-bertahan-aksi' && (
+            <ArenaBertahanGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'warung-kopi-tycoon' && (
+            <WarungKopiTycoonGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'gomoku-lima-baris' && (
+            <GomokuLimaGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'perang-armada-laut' && (
+            <PerangArmadaGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'tic-tac-toe-duel' && (
+            <TicTacToeDuelGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'dots-and-boxes' && (
+            <DotsBoxesGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'duel-pong-neon' && (
+            <DuelPongNeonGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'math-duel-arena' && (
+            <MathDuelArenaGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'ular-tangga-nusantara' && (
+            <UlarTanggaGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'ludo-mini-nusantara' && (
+            <LudoMiniGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'bom-taktis-arena' && (
+            <BomTaktisGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'undercover-kata-rahasia' && (
+            <UndercoverKataGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'kuis-pesta-pertempuran' && (
+            <KuisPestaGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'balap-ketik-cepat' && (
+            <BalapKetikGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'tank-taktis-pvp' && (
+            <TankTaktisPvpGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'rebutan-kubah-neon' && (
+            <RebutanKubahNeonGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'duel-meriam-artileri' && (
+            <DuelMeriamArtileriGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'heksagon-penakluk' && (
+            <HeksagonPenaklukGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'perang-kartu-tinggi' && (
+            <PerangKartuTinggiGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'duel-geografi-nusantara' && (
+            <DuelGeografiNusantaraGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'pancing-laguna-santai' && (
+            <PancingLagunaSantaiGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'kode-rahasia-master' && (
+            <KodeRahasiaMasterGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'rantai-kata-duel' && (
+            <RantaiKataDuelGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'duel-memori-pasangan' && (
+            <DuelMemoriPasanganGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'bursa-rempah-niaga' && (
+            <BursaRempahNiagaGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'sidang-dewan-kerajaan' && (
+            <SidangDewanKerajaanGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
         </Suspense>
 
-        {/* User-Authored Sandboxed HTML5 Runtime (Mini or Standalone) */}
+        {/* User-Authored Sandboxed HTML5 Runtime (Mini or Standalone + Optional Online Multiplayer Room) */}
         {!game.builtinKey && sandboxDoc && (
-          <div className="rounded-2xl overflow-hidden border border-slate-200 dark:border-[#232732] bg-[#0B0D11]">
-            <iframe
-              ref={iframeRef}
-              title={`${game.title} sandbox`}
-              srcDoc={sandboxDoc}
-              sandbox="allow-scripts"
-              referrerPolicy="no-referrer"
-              className={`w-full border-0 block ${
-                isCompactMode ? 'h-[calc(100dvh-76px)] min-h-[260px]' : 'h-[460px] sm:h-[540px]'
-              }`}
-            />
+          <div className="space-y-4">
+            {isCommunityOnlineCapable && (
+              <MultiplayerRoomBar
+                lang={lang}
+                mode={communityPlayMode}
+                onSelectMode={setCommunityPlayMode}
+                roomCode={communityMp.roomCode}
+                seat={communityMp.seat}
+                maxPlayers={game.maxPlayers || communityMp.maxPlayers}
+                players={communityMp.players}
+                connecting={communityMp.connecting}
+                error={communityMp.error}
+                onCreateRoom={(name) => communityMp.createRoom(name, { gameSlug: game.slug })}
+                onJoinRoom={(code, name) => communityMp.joinRoom(code, name)}
+                onRematch={() => communityMp.requestRematch({ gameSlug: game.slug })}
+                onLeaveRoom={communityMp.leaveRoom}
+              />
+            )}
+            <div className="rounded-2xl overflow-hidden border border-slate-200 dark:border-[#232732] bg-[#0B0D11]">
+              <iframe
+                ref={iframeRef}
+                title={`${game.title} sandbox`}
+                srcDoc={sandboxDoc}
+                sandbox="allow-scripts"
+                referrerPolicy="no-referrer"
+                onLoad={() => {
+                  const st = soundEngine.getState();
+                  iframeRef.current?.contentWindow?.postMessage(
+                    { type: 'vz_audio_mixer', mixer: { volumes: st.volumes, muted: st.muted } },
+                    '*'
+                  );
+                }}
+                className={`w-full border-0 block ${
+                  isCompactMode ? 'h-[calc(100dvh-76px)] min-h-[260px]' : 'h-[460px] sm:h-[540px]'
+                }`}
+              />
+            </div>
           </div>
         )}
 

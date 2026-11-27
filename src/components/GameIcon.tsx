@@ -7,32 +7,44 @@ import {
   Brain,
   Calculator,
   CircleDot,
+  Club,
   Code2,
+  Coffee,
   Compass,
   Cpu,
+  Crosshair,
   Crown,
+  Dices,
   Disc,
   FileText,
+  Flag,
+  Flame,
+  FlaskConical,
   Gamepad2,
   Gauge,
   Globe,
   Grid2x2,
   Grid3x3,
+  Hand,
   Hash,
   Landmark,
   Layers,
   LayoutGrid,
+  Lightbulb,
   Palette,
   PawPrint,
   Plane,
+  Rocket,
   Search,
   Shield,
+  Ship,
   Spade,
   Sparkles,
   SpellCheck,
   Star,
   Swords,
   Type,
+  Users,
   Zap,
 } from 'lucide-react';
 
@@ -111,6 +123,30 @@ export function GameIcon({ name, className = 'w-5 h-5' }: GameIconProps) {
       return <Sparkles className={className} />;
     case 'spell-check':
       return <SpellCheck className={className} />;
+    case 'rocket':
+      return <Rocket className={className} />;
+    case 'flag':
+      return <Flag className={className} />;
+    case 'flask':
+      return <FlaskConical className={className} />;
+    case 'lightbulb':
+      return <Lightbulb className={className} />;
+    case 'coffee':
+      return <Coffee className={className} />;
+    case 'ship':
+      return <Ship className={className} />;
+    case 'crosshair':
+      return <Crosshair className={className} />;
+    case 'hand':
+      return <Hand className={className} />;
+    case 'club':
+      return <Club className={className} />;
+    case 'dices':
+      return <Dices className={className} />;
+    case 'flame':
+      return <Flame className={className} />;
+    case 'users':
+      return <Users className={className} />;
     default:
       return <Gamepad2 className={className} />;
   }

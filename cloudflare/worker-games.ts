@@ -30,6 +30,15 @@ import {
   sanitizeSafeUrl,
   validateGameSlug,
 } from '../src/utils/routingEngine';
+import {
+  ALLOWED_MULTIPLAYER_GAMES,
+  MultiplayerRoomManager,
+  normalizeRoomCode,
+  validateHostCreationAuth,
+  type MultiplayerGameType,
+  type RoomRecord,
+  type RoomSeat,
+} from '../src/utils/multiplayerEngine';
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -62,11 +71,36 @@ interface AssetsBinding {
   fetch(request: Request): Promise<Response>;
 }
 
+interface DurableObjectId {
+  toString(): string;
+}
+
+interface DurableObjectStub {
+  fetch(request: Request): Promise<Response>;
+}
+
+interface DurableObjectNamespace {
+  idFromName(name: string): DurableObjectId;
+  get(id: DurableObjectId): DurableObjectStub;
+}
+
+interface DurableObjectStorage {
+  get<T = unknown>(key: string): Promise<T | undefined>;
+  put(key: string, value: unknown): Promise<void>;
+  delete(key: string): Promise<boolean>;
+}
+
+interface DurableObjectState {
+  storage: DurableObjectStorage;
+  blockConcurrencyWhile<T>(callback: () => Promise<T>): Promise<T>;
+}
+
 export interface WorkerEnv {
   ASSETS: AssetsBinding;
   GAMES_DB?: D1Database;
   GAMES_KV?: KVNamespace;
   GAMES_R2?: R2Bucket;
+  GAME_ROOMS?: DurableObjectNamespace;
   APP_DOMAIN?: string;
   GAME_WILDCARD_DOMAIN?: string;
   AUTH0_DOMAIN?: string;
@@ -148,10 +182,11 @@ function canManageRow(
   return false;
 }
 
-async function verifyAuth0Bearer(request: Request, auth0Domain: string): Promise<VerifiedAuthUser | null> {
-  const auth = request.headers.get('authorization') || '';
-  if (!auth.toLowerCase().startsWith('bearer ')) return null;
-  const token = auth.slice(7).trim();
+async function verifyAuth0TokenString(
+  rawToken: string,
+  auth0Domain: string
+): Promise<VerifiedAuthUser | null> {
+  const token = rawToken.trim();
   if (!token) return null;
 
   try {
@@ -177,6 +212,12 @@ async function verifyAuth0Bearer(request: Request, auth0Domain: string): Promise
   } catch {
     return null;
   }
+}
+
+async function verifyAuth0Bearer(request: Request, auth0Domain: string): Promise<VerifiedAuthUser | null> {
+  const auth = request.headers.get('authorization') || '';
+  if (!auth.toLowerCase().startsWith('bearer ')) return null;
+  return verifyAuth0TokenString(auth.slice(7), auth0Domain);
 }
 
 async function hydrateR2SourceIfNeeded(
@@ -452,6 +493,20 @@ export default {
       return env.ASSETS.fetch(request);
     }
 
+    // 2b. Cloudflare Durable Objects Multiplayer WebSocket Upgrade (/ws/multiplayer?room=CODE)
+    if (url.pathname === '/ws/multiplayer') {
+      if (!env.GAME_ROOMS) {
+        return json(
+          { error: 'Cloudflare Durable Object binding GAME_ROOMS belum tersedia.' },
+          503
+        );
+      }
+      const roomKey = normalizeRoomCode(url.searchParams.get('room') || '') || 'GLOBAL_ARENA';
+      const doId = env.GAME_ROOMS.idFromName(roomKey);
+      const stub = env.GAME_ROOMS.get(doId);
+      return stub.fetch(request);
+    }
+
     // 3. Health & Public Catalog API Routes
     if (url.pathname === '/api/health' && request.method === 'GET') {
       return json(
@@ -464,6 +519,7 @@ export default {
             d1: Boolean(env.GAMES_DB),
             kv: Boolean(env.GAMES_KV),
             r2: Boolean(env.GAMES_R2),
+            durableObjects: Boolean(env.GAME_ROOMS),
           },
         },
         200,
@@ -554,7 +610,7 @@ export default {
       const sourceCss = String(body.sourceCss || '');
       const sourceJs = String(body.sourceJs || '');
       if (utf8ByteLength(sourceHtml + sourceCss + sourceJs) > MAX_GAME_BUNDLE_BYTES) {
-        return json({ error: 'Ukuran bundel kode melebihi batas 512 KB.' }, 413);
+        return json({ error: 'Ukuran bundel kode + audio melebihi batas 1.5 MB.' }, 413);
       }
 
       let externalUrl: string | null = null;
@@ -755,7 +811,7 @@ export default {
           body.sourceJs !== undefined ? String(body.sourceJs) : String(existing.source_js || '');
 
         if (utf8ByteLength(sourceHtml + sourceCss + sourceJs) > MAX_GAME_BUNDLE_BYTES) {
-          return json({ error: 'Ukuran bundel kode melebihi batas 512 KB.' }, 413);
+          return json({ error: 'Ukuran bundel kode + audio melebihi batas 1.5 MB.' }, 413);
         }
 
         let externalUrl: string | null =
@@ -1032,3 +1088,270 @@ export default {
     return env.ASSETS.fetch(request);
   },
 };
+
+/**
+ * Cloudflare Durable Object for Real-Time Multiplayer PvP & Multi-User Rooms (2–8 Players).
+ * Bound as `GAME_ROOMS` (`class_name = "MultiplayerRoomDO"`) in `wrangler.toml`.
+ *
+ * Security & Access Rule:
+ * - Room Creator (Host, `room:create`): MUST provide a valid Auth0 SSO bearer token (`accounts.vz.gay`).
+ * - Room Joiner (`room:join`): Can join either via SSO token OR directly with the 6-character Room Access Code.
+ */
+interface CloudflareWebSocket extends WebSocket {
+  accept(): void;
+}
+
+declare const WebSocketPair: {
+  new (): { 0: WebSocket; 1: CloudflareWebSocket };
+};
+
+export class MultiplayerRoomDO {
+  private state: DurableObjectState;
+  private env: WorkerEnv;
+  private roomManager = new MultiplayerRoomManager();
+  private socketMeta = new Map<
+    CloudflareWebSocket,
+    { clientId: string; roomCode: string; seat: RoomSeat }
+  >();
+  private roomSockets = new Map<string, Set<CloudflareWebSocket>>();
+
+  constructor(state: DurableObjectState, env: WorkerEnv) {
+    this.state = state;
+    this.env = env;
+    void this.state.blockConcurrencyWhile(async () => {
+      const saved = await this.state.storage.get<RoomRecord>('active_room');
+      if (saved && saved.code) {
+        this.roomManager.hydrateRoom(saved);
+      }
+    });
+  }
+
+  private async persistRoom(code: string): Promise<void> {
+    const room = this.roomManager.getRoom(code);
+    if (room) {
+      await this.state.storage.put('active_room', room);
+    } else {
+      await this.state.storage.delete('active_room');
+    }
+  }
+
+  private broadcastRoomState(code: string): void {
+    const room = this.roomManager.getRoom(code);
+    const sockets = this.roomSockets.get(code);
+    if (!room || !sockets) return;
+    const snapshot = this.roomManager.toSnapshot(room);
+    for (const sock of sockets) {
+      try {
+        const meta = this.socketMeta.get(sock);
+        sock.send(
+          JSON.stringify({
+            type: 'room:state',
+            seat: meta?.seat,
+            snapshot,
+          })
+        );
+      } catch {
+        // Ignore closed socket
+      }
+    }
+  }
+
+  private detachSocket(ws: CloudflareWebSocket): void {
+    const meta = this.socketMeta.get(ws);
+    if (!meta) return;
+    this.socketMeta.delete(ws);
+    const set = this.roomSockets.get(meta.roomCode);
+    if (set) {
+      set.delete(ws);
+      if (set.size === 0) this.roomSockets.delete(meta.roomCode);
+    }
+    const updated = this.roomManager.markDisconnected(meta.roomCode, meta.clientId);
+    void this.persistRoom(meta.roomCode);
+    if (updated) this.broadcastRoomState(meta.roomCode);
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const upgradeHeader = request.headers.get('Upgrade') || '';
+    if (upgradeHeader.toLowerCase() !== 'websocket') {
+      return json({ ok: true, durableObject: 'MultiplayerRoomDO' });
+    }
+
+    const pair = new WebSocketPair();
+    const client = pair[0];
+    const server = pair[1];
+    server.accept();
+
+    const auth0Domain = this.env.AUTH0_DOMAIN || 'accounts.vz.gay';
+
+    server.addEventListener('message', (event: MessageEvent) => {
+      void (async () => {
+        try {
+          const msg = JSON.parse(String(event.data || '{}')) as {
+            type?: string;
+            gameType?: MultiplayerGameType;
+            code?: string;
+            clientId?: string;
+            playerName?: string;
+            authToken?: string;
+            options?: Record<string, unknown>;
+            action?: Record<string, unknown>;
+            payload?: Record<string, unknown>;
+          };
+          const clientId = String(msg.clientId || '').trim().slice(0, 64);
+          if (!clientId) return;
+
+          if (msg.type === 'room:create') {
+            if (!msg.gameType || !ALLOWED_MULTIPLAYER_GAMES.has(msg.gameType)) {
+              server.send(
+                JSON.stringify({
+                  type: 'room:error',
+                  error: 'Jenis game multiplayer tidak dikenal.',
+                })
+              );
+              return;
+            }
+            const verified = await verifyAuth0TokenString(
+              String(msg.authToken || ''),
+              auth0Domain
+            );
+            const authCheck = validateHostCreationAuth(
+              verified ? { isAuthenticated: true, sub: verified.sub, name: verified.name } : null
+            );
+            if (!authCheck.ok) {
+              server.send(
+                JSON.stringify({
+                  type: 'room:error',
+                  code: 'HOST_SSO_REQUIRED',
+                  error: authCheck.error,
+                })
+              );
+              return;
+            }
+
+            this.detachSocket(server);
+            const room = this.roomManager.createRoom(
+              msg.gameType,
+              clientId,
+              authCheck.hostName || String(msg.playerName || 'Host SSO'),
+              {
+                ...msg.options,
+                hostSub: authCheck.hostSub,
+                authMode: 'sso',
+              }
+            );
+            this.socketMeta.set(server, { clientId, roomCode: room.code, seat: 1 });
+            if (!this.roomSockets.has(room.code)) this.roomSockets.set(room.code, new Set());
+            this.roomSockets.get(room.code)!.add(server);
+            await this.persistRoom(room.code);
+            this.broadcastRoomState(room.code);
+            return;
+          }
+
+          if (msg.type === 'room:join') {
+            if (!msg.gameType || !ALLOWED_MULTIPLAYER_GAMES.has(msg.gameType)) {
+              server.send(JSON.stringify({ type: 'room:error', error: 'Jenis game tidak cocok.' }));
+              return;
+            }
+            this.detachSocket(server);
+            const joinActor = msg.authToken
+              ? await verifyAuth0TokenString(String(msg.authToken), auth0Domain)
+              : null;
+            const joined = this.roomManager.joinRoom(
+              String(msg.code || ''),
+              msg.gameType,
+              clientId,
+              joinActor?.name || String(msg.playerName || 'Pemain Tamu'),
+              {
+                authMode: joinActor ? 'sso' : 'access_code',
+                userSub: joinActor?.sub,
+              }
+            );
+            if (!joined.ok) {
+              server.send(JSON.stringify({ type: 'room:error', error: joined.error }));
+              return;
+            }
+            this.socketMeta.set(server, {
+              clientId,
+              roomCode: joined.room.code,
+              seat: joined.seat,
+            });
+            if (!this.roomSockets.has(joined.room.code)) {
+              this.roomSockets.set(joined.room.code, new Set());
+            }
+            this.roomSockets.get(joined.room.code)!.add(server);
+            await this.persistRoom(joined.room.code);
+            this.broadcastRoomState(joined.room.code);
+            return;
+          }
+
+          if (msg.type === 'room:move') {
+            const meta = this.socketMeta.get(server);
+            if (!meta) return;
+            const res = this.roomManager.applyMove(
+              meta.roomCode,
+              meta.clientId,
+              msg.action || {}
+            );
+            if (!res.ok) {
+              server.send(JSON.stringify({ type: 'room:error', error: res.error }));
+              return;
+            }
+            await this.persistRoom(meta.roomCode);
+            this.broadcastRoomState(meta.roomCode);
+            return;
+          }
+
+          if (msg.type === 'room:sync') {
+            const meta = this.socketMeta.get(server);
+            if (!meta || !msg.payload) return;
+            const peers = this.roomSockets.get(meta.roomCode);
+            if (!peers) return;
+            const frame = JSON.stringify({
+              type: 'room:sync',
+              fromSeat: meta.seat,
+              payload: msg.payload,
+            });
+            for (const peer of peers) {
+              if (peer !== server) {
+                try {
+                  peer.send(frame);
+                } catch {
+                  // ignore
+                }
+              }
+            }
+            return;
+          }
+
+          if (msg.type === 'room:rematch') {
+            const meta = this.socketMeta.get(server);
+            if (!meta) return;
+            const updated = this.roomManager.rematch(
+              meta.roomCode,
+              meta.clientId,
+              msg.options
+            );
+            if (updated) {
+              await this.persistRoom(meta.roomCode);
+              this.broadcastRoomState(meta.roomCode);
+            }
+            return;
+          }
+
+          if (msg.type === 'room:leave') {
+            this.detachSocket(server);
+          }
+        } catch {
+          // Ignore malformed frames
+        }
+      })();
+    });
+
+    server.addEventListener('close', () => {
+      this.detachSocket(server);
+    });
+
+    return new Response(null, { status: 101, webSocket: client } as ResponseInit);
+  }
+}
+

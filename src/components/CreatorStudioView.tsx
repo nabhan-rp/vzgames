@@ -1,13 +1,36 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronRight,
   Code2,
   Edit3,
-  ExternalLink,
+  FileCode2,
+  FileJson,
+  FilePlus2,
+  Folder,
+  FolderOpen,
+  Gamepad2,
+  Globe,
+  Layers,
+  Monitor,
+  Music,
+  PanelRightClose,
+  PanelRightOpen,
   Play,
   Plus,
+  Radio,
+  RefreshCw,
+  Repeat,
+  Save,
+  Settings,
   ShieldCheck,
+  Smartphone,
   Trash2,
   Upload,
+  Users,
+  Volume2,
+  Workflow,
 } from 'lucide-react';
 import { getCopy } from '../data/i18n';
 import { CREATOR_STARTER_TEMPLATES } from '../data/seedGames';
@@ -32,6 +55,28 @@ import {
   normalizeAudiences,
   toggleAudienceSelection,
 } from '../utils/gameRecordMapper';
+import { soundEngine } from '../utils/soundEngine';
+import {
+  MAX_AUDIO_ASSET_BYTES,
+  MAX_TOTAL_AUDIO_BYTES,
+  compileStudioProjectToBundle,
+  createDefaultStudioProject,
+  createEntityFromPrefab,
+  embedStudioProjectManifest,
+  extractStudioProjectManifest,
+  mapPlayModeToRecordMultiplayer,
+  sanitizeAudioKey,
+  stripStudioProjectManifest,
+  validateAudioUpload,
+  type StudioAudioAsset,
+  type StudioAudioCategory,
+  type StudioExtraFile,
+  type StudioPlayMode,
+  type StudioProjectState,
+} from '../utils/studioBuilderEngine';
+import { AudioMixerControl } from './AudioMixerControl';
+import { StudioVisualCanvas } from './studio/StudioVisualCanvas';
+import { StudioLogicBlocks } from './studio/StudioLogicBlocks';
 
 interface CreatorStudioViewProps {
   lang: Language;
@@ -57,13 +102,62 @@ interface CreatorStudioViewProps {
       sourceJs: string;
       coverTheme: GameRecord['coverTheme'];
       version: string;
+      multiplayer?: 'local' | 'online';
+      maxPlayers?: number;
     }
   ) => Promise<GameRecord>;
   onDeleteGame: (id: string) => Promise<void>;
   onLaunchGame: (game: GameRecord) => void;
 }
 
-const DEFAULT_TEMPLATE = CREATOR_STARTER_TEMPLATES[0];
+type StudioWorkspaceTab = 'visual' | 'logic' | 'code' | 'settings';
+
+const PLAY_MODE_META: {
+  id: StudioPlayMode;
+  labelId: string;
+  labelEn: string;
+  descId: string;
+  descEn: string;
+}[] = [
+  {
+    id: 'solo',
+    labelId: 'Solo',
+    labelEn: 'Solo',
+    descId: '1 Pemain di browser (keyboard / sentuh).',
+    descEn: '1 Player in browser (keyboard / touch).',
+  },
+  {
+    id: 'local',
+    labelId: 'Lokal 2P',
+    labelEn: 'Local 2P',
+    descId: 'Pass & Play atau 2 pemain di 1 perangkat (WASD + Panah).',
+    descEn: 'Pass & Play or 2 players on 1 device (WASD + Arrows).',
+  },
+  {
+    id: 'online',
+    labelId: 'Online',
+    labelEn: 'Online',
+    descId: 'Room Multiplayer Real-Time (Host SSO + Kode Akses 6 digit).',
+    descEn: 'Real-Time Online Room (Host SSO + 6-char Access Code).',
+  },
+  {
+    id: 'triple',
+    labelId: 'Triple Mode',
+    labelEn: 'Triple Mode',
+    descId: 'Mendukung Solo, Lokal 2P, sekaligus Room Multiplayer Online.',
+    descEn: 'Supports Solo, Local 2P, and Online Multiplayer Room.',
+  },
+];
+
+const AUDIO_CATEGORY_LABELS: Record<
+  StudioAudioCategory,
+  { id: string; en: string; short: string }
+> = {
+  sfx: { id: 'SFX Aksi & Animasi', en: 'Action & Animation SFX', short: 'SFX' },
+  bgm: { id: 'Backsound / BGM', en: 'Backsound / BGM', short: 'BGM' },
+  ui: { id: 'Klik Tombol (UI)', en: 'Button Click (UI)', short: 'UI' },
+  ambient: { id: 'Suasana / Ambient', en: 'Ambient Loop', short: 'AMB' },
+};
 
 export function CreatorStudioView({
   lang,
@@ -78,24 +172,61 @@ export function CreatorStudioView({
   const t = getCopy(lang);
   const [mode, setMode] = useState<'list' | 'editor'>('list');
   const [editingId, setEditingId] = useState<string | undefined>(undefined);
-  const [codeTab, setCodeTab] = useState<'html' | 'css' | 'js'>('html');
+  const [workspaceTab, setWorkspaceTab] = useState<StudioWorkspaceTab>('visual');
+  const [selectedFilePath, setSelectedFilePath] = useState<string>('src/game.js');
+  const [selectedEntityId, setSelectedEntityId] = useState<string | null>('ent-p1');
+  const [showPreviewPane, setShowPreviewPane] = useState(true);
+  const [previewDevice, setPreviewDevice] = useState<'desktop' | 'mobile'>('desktop');
+  const [previewNonce, setPreviewNonce] = useState(1);
 
-  // Form State
-  const [title, setTitle] = useState('');
+  // Collapsible Folder Tree State
+  const [openFolders, setOpenFolders] = useState({
+    src: true,
+    scenes: true,
+    logic: true,
+    audio: true,
+  });
+
+  // New extra file prompt state
+  const [showNewFileRow, setShowNewFileRow] = useState(false);
+  const [newFileName, setNewFileName] = useState('src/helpers.js');
+
+  // Audio upload state
+  const [uploadAudioCategory, setUploadAudioCategory] = useState<StudioAudioCategory>('sfx');
+  const [audioUploadNotice, setAudioUploadNotice] = useState('');
+
+  // Project Visual + Logic + Audio + Extra Files State
+  const [project, setProject] = useState<StudioProjectState>(() =>
+    createDefaultStudioProject('triple')
+  );
+
+  // Metadata Form State
+  const [title, setTitle] = useState('Arena Komunitas VZ');
   const [slug, setSlug] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [description, setDescription] = useState('');
   const [routingKind, setRoutingKind] = useState<GameRoutingKind>('standalone');
   const [category, setCategory] = useState<GameCategory>('arcade_reflex');
-  const [audiences, setAudiences] = useState<AudienceSegment[]>(['teens', 'adults']);
+  const [audiences, setAudiences] = useState<AudienceSegment[]>(['all_ages', 'kids', 'teens', 'adults', 'seniors']);
   const [seniorFriendly, setSeniorFriendly] = useState(false);
   const [status, setStatus] = useState<GamePublishStatus>('published');
   const [externalSubdomainUrl, setExternalSubdomainUrl] = useState('');
   const [coverTheme, setCoverTheme] = useState<GameRecord['coverTheme']>('cobalt');
   const [version, setVersion] = useState('1.0.0');
-  const [sourceHtml, setSourceHtml] = useState(DEFAULT_TEMPLATE.html);
-  const [sourceCss, setSourceCss] = useState(DEFAULT_TEMPLATE.css);
-  const [sourceJs, setSourceJs] = useState(DEFAULT_TEMPLATE.js);
+
+  // Source Code Buffers
+  const initialCompiled = useMemo(
+    () => compileStudioProjectToBundle(createDefaultStudioProject('triple'), 'Arena Komunitas VZ'),
+    []
+  );
+  const [sourceHtml, setSourceHtml] = useState(initialCompiled.html);
+  const [sourceCss, setSourceCss] = useState(initialCompiled.css);
+  const [sourceJs, setSourceJs] = useState(initialCompiled.js);
+
+  // Runtime Preview Bridge State
+  const previewIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const [runtimeLogs, setRuntimeLogs] = useState<string[]>([]);
+  const [simOnlineConnected, setSimOnlineConnected] = useState(false);
 
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -117,46 +248,186 @@ export function CreatorStudioView({
     [routingKind, slugValidation.normalized]
   );
 
-  const previewDoc = useMemo(
-    () =>
-      buildSandboxedGameDocument({
-        title: title || 'VZ Game Preview',
-        html: sourceHtml,
-        css: sourceCss,
-        js: sourceJs,
-      }),
-    [title, sourceHtml, sourceCss, sourceJs]
+  // Keep sourceHtml/sourceCss/sourceJs automatically synced whenever Visual Canvas or Logic Blocks change in visual_sync mode
+  const effectiveBundle = useMemo(() => {
+    if (project.codeMode === 'visual_sync') {
+      return compileStudioProjectToBundle(project, title.trim() || 'VZ Game Preview');
+    }
+    return { html: sourceHtml, css: sourceCss, js: sourceJs };
+  }, [project, title, sourceHtml, sourceCss, sourceJs]);
+
+  const previewDoc = useMemo(() => {
+    const mixer = soundEngine.getState();
+    return buildSandboxedGameDocument({
+      title: title || 'VZ Game Preview',
+      html: effectiveBundle.html,
+      css: effectiveBundle.css,
+      js: effectiveBundle.js,
+      audioAssets: project.audioAssets,
+      extraFiles: project.extraFiles,
+      initialMixer: {
+        volumes: mixer.volumes,
+        muted: mixer.muted,
+      },
+    });
+  }, [title, effectiveBundle, project.audioAssets, project.extraFiles]);
+
+  const totalAudioBytes = useMemo(
+    () => project.audioAssets.reduce((sum, a) => sum + a.sizeBytes, 0),
+    [project.audioAssets]
+  );
+
+  const finalPayloadJsForSizing = useMemo(
+    () => embedStudioProjectManifest(effectiveBundle.js, project),
+    [effectiveBundle.js, project]
   );
 
   const bundleBytes = useMemo(
-    () => new Blob([sourceHtml, sourceCss, sourceJs]).size,
-    [sourceHtml, sourceCss, sourceJs]
+    () => new Blob([effectiveBundle.html, effectiveBundle.css, finalPayloadJsForSizing]).size,
+    [effectiveBundle.html, effectiveBundle.css, finalPayloadJsForSizing]
   );
 
+  // Push live audio mixer updates to the preview iframe
+  const pushMixerToPreview = () => {
+    const win = previewIframeRef.current?.contentWindow;
+    if (!win) return;
+    const m = soundEngine.getState();
+    try {
+      win.postMessage(
+        {
+          type: 'vz_audio_mixer',
+          mixer: { volumes: m.volumes, muted: m.muted },
+        },
+        '*'
+      );
+    } catch {
+      // ignore cross-frame messaging errors
+    }
+  };
+
+  useEffect(() => {
+    if (mode !== 'editor') return;
+    const unsub = soundEngine.subscribe(() => {
+      pushMixerToPreview();
+    });
+    return unsub;
+  }, [mode]);
+
+  // Listen to preview iframe score & multiplayer events strictly from previewIframeRef
+  useEffect(() => {
+    if (mode !== 'editor') return;
+    const onMessage = (ev: MessageEvent) => {
+      if (!previewIframeRef.current || ev.source !== previewIframeRef.current.contentWindow) {
+        return;
+      }
+      const data = ev.data;
+      if (!data || typeof data !== 'object') return;
+      const stamp = new Date().toLocaleTimeString('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      });
+      if (data.type === 'vz_game_score') {
+        setRuntimeLogs((prev) =>
+          [`[${stamp}] Skor dilaporkan: ${Number(data.score) || 0} (${String(data.label || 'Skor')})`, ...prev].slice(0, 8)
+        );
+      } else if (data.type === 'vz_mp_send_move') {
+        setRuntimeLogs((prev) =>
+          [`[${stamp}] Online Move → ${JSON.stringify(data.action || {}).slice(0, 80)}`, ...prev].slice(0, 8)
+        );
+      } else if (data.type === 'vz_mp_send_sync') {
+        setRuntimeLogs((prev) =>
+          [`[${stamp}] Online Sync → ${JSON.stringify(data.payload || {}).slice(0, 80)}`, ...prev].slice(0, 8)
+        );
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [mode]);
+
+  const applyProjectChange = (next: StudioProjectState) => {
+    setProject(next);
+    if (next.codeMode === 'visual_sync') {
+      const compiled = compileStudioProjectToBundle(next, title.trim() || 'VZ Game Preview');
+      setSourceHtml(compiled.html);
+      setSourceCss(compiled.css);
+      setSourceJs(compiled.js);
+    }
+  };
+
+  const handlePlayModeSwitch = (nextMode: StudioPlayMode) => {
+    const hasP2 = project.entities.some((e) => e.kind === 'player2');
+    let nextEntities = project.entities;
+    if (nextMode !== 'solo' && !hasP2) {
+      nextEntities = [
+        ...project.entities,
+        createEntityFromPrefab('player2', 540, 280, project.entities.length),
+      ];
+    }
+    const nextMax =
+      nextMode === 'solo'
+        ? 1
+        : nextMode === 'local'
+        ? 2
+        : Math.max(2, Math.min(8, project.maxPlayers < 2 ? 4 : project.maxPlayers));
+    applyProjectChange({
+      ...project,
+      playMode: nextMode,
+      maxPlayers: nextMax,
+      entities: nextEntities,
+    });
+  };
+
   const openCreateForm = () => {
+    const fresh = createDefaultStudioProject('triple');
+    const compiled = compileStudioProjectToBundle(fresh, 'Arena Komunitas VZ');
     setEditingId(undefined);
-    setTitle('');
+    setProject(fresh);
+    setTitle('Arena Komunitas VZ');
     setSlug('');
     setSubtitle('');
     setDescription('');
     setRoutingKind('standalone');
     setCategory('arcade_reflex');
-    setAudiences(['teens', 'adults']);
+    setAudiences(['all_ages', 'kids', 'teens', 'adults', 'seniors']);
     setSeniorFriendly(false);
     setStatus('published');
     setExternalSubdomainUrl('');
     setCoverTheme('cobalt');
     setVersion('1.0.0');
-    setSourceHtml(DEFAULT_TEMPLATE.html);
-    setSourceCss(DEFAULT_TEMPLATE.css);
-    setSourceJs(DEFAULT_TEMPLATE.js);
+    setSourceHtml(compiled.html);
+    setSourceCss(compiled.css);
+    setSourceJs(compiled.js);
+    setSelectedEntityId(fresh.entities[0]?.id || null);
+    setSelectedFilePath('src/game.js');
+    setWorkspaceTab('visual');
+    setRuntimeLogs([]);
+    setSimOnlineConnected(false);
+    setAudioUploadNotice('');
     setErrorMsg('');
     setSuccessMsg('');
     setMode('editor');
   };
 
   const openEditForm = (g: GameRecord) => {
+    const extracted = extractStudioProjectManifest(g.sourceJs);
+    const cleanJs = stripStudioProjectManifest(g.sourceJs || '');
+    const hydratedProject: StudioProjectState = extracted
+      ? extracted
+      : {
+          ...createDefaultStudioProject(
+            g.multiplayer === 'online'
+              ? 'online'
+              : g.multiplayer === 'local'
+              ? 'local'
+              : 'solo'
+          ),
+          codeMode: 'manual',
+          maxPlayers: g.maxPlayers || (g.multiplayer ? 2 : 1),
+        };
+
     setEditingId(g.id);
+    setProject(hydratedProject);
     setTitle(g.title);
     setSlug(g.slug);
     setSubtitle(g.subtitle);
@@ -169,40 +440,334 @@ export function CreatorStudioView({
     setExternalSubdomainUrl(g.externalSubdomainUrl || '');
     setCoverTheme(g.coverTheme);
     setVersion(g.version);
-    setSourceHtml(g.sourceHtml || DEFAULT_TEMPLATE.html);
-    setSourceCss(g.sourceCss || DEFAULT_TEMPLATE.css);
-    setSourceJs(g.sourceJs || DEFAULT_TEMPLATE.js);
+    setSourceHtml(g.sourceHtml || CREATOR_STARTER_TEMPLATES[0].html);
+    setSourceCss(g.sourceCss || CREATOR_STARTER_TEMPLATES[0].css);
+    setSourceJs(cleanJs || CREATOR_STARTER_TEMPLATES[0].js);
+    setSelectedEntityId(hydratedProject.entities[0]?.id || null);
+    setSelectedFilePath('src/game.js');
+    setWorkspaceTab(hydratedProject.codeMode === 'manual' ? 'code' : 'visual');
+    setRuntimeLogs([]);
+    setSimOnlineConnected(false);
+    setAudioUploadNotice('');
     setErrorMsg('');
     setSuccessMsg('');
     setMode('editor');
   };
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleCodeFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > MAX_GAME_BUNDLE_BYTES) {
       setErrorMsg(
         lang === 'id'
-          ? 'Ukuran berkas melebihi batas 512 KB.'
-          : 'File exceeds the 512 KB upload limit.'
+          ? 'Ukuran berkas melebihi batas 1.5 MB.'
+          : 'File exceeds the 1.5 MB upload limit.'
       );
       return;
     }
     const text = await file.text();
     const ext = file.name.toLowerCase().split('.').pop();
+    setProject((prev) => ({ ...prev, codeMode: 'manual' }));
     if (ext === 'css') {
       setSourceCss(text);
-      setCodeTab('css');
+      setSelectedFilePath('src/styles.css');
     } else if (ext === 'js') {
       setSourceJs(text);
-      setCodeTab('js');
+      setSelectedFilePath('src/game.js');
     } else {
-      // Extract inline style/script if full HTML document uploaded, or load into HTML editor
       setSourceHtml(text);
-      setCodeTab('html');
+      setSelectedFilePath('src/index.html');
     }
+    setWorkspaceTab('code');
     setErrorMsg('');
     e.target.value = '';
+  };
+
+  const handleAudioAssetUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setAudioUploadNotice('');
+    setErrorMsg('');
+
+    if (file.size > MAX_AUDIO_ASSET_BYTES) {
+      setAudioUploadNotice(
+        lang === 'id'
+          ? 'Ukuran 1 file audio maksimal 300 KB.'
+          : 'Each audio file must be under 300 KB.'
+      );
+      e.target.value = '';
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      const check = validateAudioUpload({
+        fileName: file.name,
+        mimeType: file.type,
+        sizeBytes: file.size,
+        dataUrl,
+        existingTotalBytes: totalAudioBytes,
+      });
+      if (!check.ok) {
+        setAudioUploadNotice(lang === 'id' ? check.errorId : check.errorEn);
+        return;
+      }
+
+      const baseKey = sanitizeAudioKey(file.name);
+      const existingKeys = new Set(project.audioAssets.map((a) => a.key));
+      let uniqueKey = baseKey;
+      let suffix = 2;
+      while (existingKeys.has(uniqueKey)) {
+        uniqueKey = `${baseKey}_${suffix}`;
+        suffix += 1;
+      }
+
+      const newAsset: StudioAudioAsset = {
+        id: `aud-${Date.now().toString(36)}`,
+        key: uniqueKey,
+        fileName: file.name,
+        category: uploadAudioCategory,
+        mimeType: file.type || 'audio/mpeg',
+        dataUrl,
+        sizeBytes: file.size,
+        loop: uploadAudioCategory === 'bgm' || uploadAudioCategory === 'ambient',
+        volume: uploadAudioCategory === 'bgm' ? 0.55 : 0.85,
+      };
+
+      applyProjectChange({
+        ...project,
+        audioAssets: [...project.audioAssets, newAsset],
+      });
+      setAudioUploadNotice(
+        lang === 'id'
+          ? `Audio "${uniqueKey}" (${AUDIO_CATEGORY_LABELS[uploadAudioCategory].short}) berhasil diunggah!`
+          : `Audio "${uniqueKey}" uploaded!`
+      );
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const handleAddExtraFile = () => {
+    const cleaned = newFileName
+      .trim()
+      .replace(/^\/+/, '')
+      .replace(/[^a-zA-Z0-9/_.-]/g, '');
+    if (!cleaned || !/\.(js|css|json)$/i.test(cleaned)) {
+      setErrorMsg(
+        lang === 'id'
+          ? 'Nama berkas tambahan harus berakhiran .js, .css, atau .json (misal: src/levels.json).'
+          : 'Extra file name must end with .js, .css, or .json.'
+      );
+      return;
+    }
+    const normalizedPath = cleaned.startsWith('src/') ? cleaned : `src/${cleaned}`;
+    if (
+      normalizedPath === 'src/index.html' ||
+      normalizedPath === 'src/styles.css' ||
+      normalizedPath === 'src/game.js' ||
+      project.extraFiles.some((f) => f.path === normalizedPath)
+    ) {
+      setErrorMsg(lang === 'id' ? 'Nama berkas sudah ada.' : 'File already exists.');
+      return;
+    }
+    const ext = normalizedPath.split('.').pop()?.toLowerCase();
+    const language: StudioExtraFile['language'] =
+      ext === 'css' ? 'css' : ext === 'json' ? 'json' : 'js';
+    const starterContent =
+      language === 'json'
+        ? '{\n  "waveSpeed": 1.25,\n  "bonusPoints": 50\n}\n'
+        : language === 'css'
+        ? '/* Gaya tambahan untuk arena game */\n'
+        : '// Modul tambahan yang dimuat sebelum src/game.js\nwindow.VZ_HELPERS = { bonus: 25 };\n';
+
+    const nextProject: StudioProjectState = {
+      ...project,
+      extraFiles: [
+        ...project.extraFiles,
+        { path: normalizedPath, language, content: starterContent },
+      ],
+    };
+    applyProjectChange(nextProject);
+    setSelectedFilePath(normalizedPath);
+    setWorkspaceTab('code');
+    setShowNewFileRow(false);
+    setNewFileName('src/module.js');
+    setErrorMsg('');
+  };
+
+  const handleDeleteExtraFile = (path: string) => {
+    const nextProject: StudioProjectState = {
+      ...project,
+      extraFiles: project.extraFiles.filter((f) => f.path !== path),
+    };
+    applyProjectChange(nextProject);
+    if (selectedFilePath === path) {
+      setSelectedFilePath('src/game.js');
+    }
+  };
+
+  const activeFileInfo = useMemo(() => {
+    if (selectedFilePath === 'src/index.html') {
+      return { content: effectiveBundle.html, editable: true, langLabel: 'HTML' };
+    }
+    if (selectedFilePath === 'src/styles.css') {
+      return { content: effectiveBundle.css, editable: true, langLabel: 'CSS' };
+    }
+    if (selectedFilePath === 'src/game.js') {
+      return { content: effectiveBundle.js, editable: true, langLabel: 'JS' };
+    }
+    const extra = project.extraFiles.find((f) => f.path === selectedFilePath);
+    if (extra) {
+      return {
+        content: extra.content,
+        editable: true,
+        langLabel: extra.language.toUpperCase(),
+      };
+    }
+    if (selectedFilePath === 'scenes/main.scene.json') {
+      return {
+        content: JSON.stringify(
+          {
+            canvasWidth: project.canvasWidth,
+            canvasHeight: project.canvasHeight,
+            backgroundColor: project.backgroundColor,
+            entities: project.entities,
+          },
+          null,
+          2
+        ),
+        editable: false,
+        langLabel: 'JSON (Visual)',
+      };
+    }
+    if (selectedFilePath === 'logic/rules.blocks.json') {
+      return {
+        content: JSON.stringify(project.logicBlocks, null, 2),
+        editable: false,
+        langLabel: 'JSON (Logic)',
+      };
+    }
+    return {
+      content: JSON.stringify(
+        {
+          title,
+          slug: slugValidation.normalized || 'game-baru',
+          routingKind,
+          playMode: project.playMode,
+          maxPlayers: project.maxPlayers,
+          audioAssets: project.audioAssets.map((a) => ({
+            key: a.key,
+            category: a.category,
+            fileName: a.fileName,
+            loop: a.loop,
+          })),
+        },
+        null,
+        2
+      ),
+      editable: false,
+      langLabel: 'Manifest',
+    };
+  }, [
+    selectedFilePath,
+    effectiveBundle,
+    project,
+    title,
+    slugValidation.normalized,
+    routingKind,
+  ]);
+
+  const handleActiveCodeChange = (nextVal: string) => {
+    if (selectedFilePath === 'src/index.html') {
+      if (project.codeMode === 'visual_sync') {
+        setSourceCss(effectiveBundle.css);
+        setSourceJs(effectiveBundle.js);
+        setProject((prev) => ({ ...prev, codeMode: 'manual' }));
+      }
+      setSourceHtml(nextVal);
+      return;
+    }
+    if (selectedFilePath === 'src/styles.css') {
+      if (project.codeMode === 'visual_sync') {
+        setSourceHtml(effectiveBundle.html);
+        setSourceJs(effectiveBundle.js);
+        setProject((prev) => ({ ...prev, codeMode: 'manual' }));
+      }
+      setSourceCss(nextVal);
+      return;
+    }
+    if (selectedFilePath === 'src/game.js') {
+      if (project.codeMode === 'visual_sync') {
+        setSourceHtml(effectiveBundle.html);
+        setSourceCss(effectiveBundle.css);
+        setProject((prev) => ({ ...prev, codeMode: 'manual' }));
+      }
+      setSourceJs(nextVal);
+      return;
+    }
+    const extraIdx = project.extraFiles.findIndex((f) => f.path === selectedFilePath);
+    if (extraIdx !== -1) {
+      const updated = project.extraFiles.map((f, idx) =>
+        idx === extraIdx ? { ...f, content: nextVal } : f
+      );
+      setProject((prev) => ({ ...prev, extraFiles: updated }));
+    }
+  };
+
+  const insertJsSnippet = (snippet: string) => {
+    const baseJs = effectiveBundle.js;
+    if (project.codeMode === 'visual_sync') {
+      setSourceHtml(effectiveBundle.html);
+      setSourceCss(effectiveBundle.css);
+      setProject((prev) => ({ ...prev, codeMode: 'manual' }));
+    }
+    setSourceJs(`${baseJs.trimEnd()}\n\n${snippet}\n`);
+    setSelectedFilePath('src/game.js');
+    setWorkspaceTab('code');
+  };
+
+  const simulateOnlineRoomInPreview = () => {
+    const win = previewIframeRef.current?.contentWindow;
+    if (!win) return;
+    setSimOnlineConnected(true);
+    try {
+      win.postMessage(
+        {
+          type: 'vz_mp_state',
+          seat: 1,
+          snapshot: {
+            code: 'VZ9024',
+            gameType: 'community-custom',
+            players: [
+              { seat: 1, name: user.name || 'Host Anda', authMode: 'sso' },
+              { seat: 2, name: 'Rival Simulasi', authMode: 'access_code' },
+            ],
+            state: { scores: { 1: 25, 2: 20 } },
+          },
+        },
+        '*'
+      );
+      win.postMessage(
+        {
+          type: 'vz_mp_sync',
+          fromSeat: 2,
+          payload: { x: 420, y: 180, score: 20, kind: 'peer_pulse' },
+        },
+        '*'
+      );
+      const stamp = new Date().toLocaleTimeString('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      });
+      setRuntimeLogs((prev) =>
+        [`[${stamp}] Simulasi Room VZ9024 aktif (2 Pemain terhubung)`, ...prev].slice(0, 8)
+      );
+    } catch {
+      // ignore
+    }
   };
 
   const isAllAgesLocked = audiences.includes('all_ages');
@@ -211,8 +776,8 @@ export function CreatorStudioView({
     setAudiences((prev) => toggleAudienceSelection(prev, seg));
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     setErrorMsg('');
     setSuccessMsg('');
 
@@ -221,25 +786,44 @@ export function CreatorStudioView({
       return;
     }
     if (title.trim().length < 2) {
-      setErrorMsg(lang === 'id' ? 'Judul game minimal 2 karakter.' : 'Game title must be at least 2 characters.');
+      setErrorMsg(
+        lang === 'id'
+          ? 'Judul game minimal 2 karakter.'
+          : 'Game title must be at least 2 characters.'
+      );
+      setWorkspaceTab('settings');
       return;
     }
     if (!slugValidation.valid) {
-      setErrorMsg(lang === 'id' ? slugValidation.errorId || 'Slug tidak valid.' : slugValidation.errorEn || 'Invalid slug.');
+      setErrorMsg(
+        lang === 'id'
+          ? slugValidation.errorId || 'Slug tidak valid.'
+          : slugValidation.errorEn || 'Invalid slug.'
+      );
+      setWorkspaceTab('settings');
       return;
     }
     if (bundleBytes > MAX_GAME_BUNDLE_BYTES) {
-      setErrorMsg(lang === 'id' ? 'Total bundel kode melebihi 512 KB.' : 'Total code bundle exceeds 512 KB.');
+      setErrorMsg(
+        lang === 'id'
+          ? 'Total bundel kode & audio melebihi batas 1.5 MB.'
+          : 'Total code & audio bundle exceeds the 1.5 MB limit.'
+      );
       return;
     }
 
     setSaving(true);
     try {
+      const jsWithManifest = embedStudioProjectManifest(effectiveBundle.js, project);
       const saved = await onSaveGame({
         id: editingId,
         title: title.trim(),
         slug: slugValidation.normalized,
-        subtitle: subtitle.trim() || (lang === 'id' ? 'Karya game interaktif komunitas VZ Games' : 'Community interactive web game on VZ Games'),
+        subtitle:
+          subtitle.trim() ||
+          (lang === 'id'
+            ? `Game ${PLAY_MODE_META.find((m) => m.id === project.playMode)?.labelId || 'Interaktif'} komunitas VZ Games`
+            : 'Community interactive web game on VZ Games'),
         description: description.trim() || subtitle.trim(),
         routingKind,
         category,
@@ -247,12 +831,16 @@ export function CreatorStudioView({
         seniorFriendly,
         status,
         externalSubdomainUrl:
-          routingKind === 'standalone' ? externalSubdomainUrl.trim() || undefined : undefined,
-        sourceHtml,
-        sourceCss,
-        sourceJs,
+          routingKind === 'standalone'
+            ? externalSubdomainUrl.trim() || undefined
+            : undefined,
+        sourceHtml: effectiveBundle.html,
+        sourceCss: effectiveBundle.css,
+        sourceJs: jsWithManifest,
         coverTheme,
         version: version.trim() || '1.0.0',
+        multiplayer: mapPlayModeToRecordMultiplayer(project.playMode),
+        maxPlayers: project.playMode === 'solo' ? undefined : project.maxPlayers,
       });
       setSuccessMsg(
         lang === 'id'
@@ -267,536 +855,1347 @@ export function CreatorStudioView({
     }
   };
 
-  return (
-    <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-8 space-y-8">
-      {/* Studio Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4 pb-6 border-b border-slate-200 dark:border-[#232732]">
-        <div className="max-w-2xl">
-          <p className="font-mono text-xs text-blue-600 dark:text-blue-400">{t.studio.kicker}</p>
-          <h1 className="mt-1.5 font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
-            {t.studio.title}
-          </h1>
-          <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-            {t.studio.subtitle}
-          </p>
-        </div>
+  const activeLineCount = Math.max(12, activeFileInfo.content.split('\n').length);
 
-        <div className="flex items-center gap-2">
-          {mode === 'editor' ? (
+  return (
+    <div
+      className={`${
+        mode === 'editor' ? 'max-w-[1460px]' : 'max-w-[1200px]'
+      } mx-auto px-3 sm:px-5 py-6 space-y-6`}
+    >
+      {/* LIST MODE: Studio Catalog */}
+      {mode === 'list' ? (
+        <>
+          <div className="flex flex-wrap items-end justify-between gap-4 pb-6 border-b border-slate-200 dark:border-[#232732]">
+            <div className="max-w-2xl">
+              <p className="font-mono text-xs text-blue-600 dark:text-blue-400">
+                {t.studio.kicker}
+              </p>
+              <h1 className="mt-1.5 font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
+                {lang === 'id' ? 'VZ Game Maker Studio' : 'VZ Game Maker Studio'}
+              </h1>
+              <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                {lang === 'id'
+                  ? 'Bangun game Solo, Multiplayer Lokal, atau Multiplayer Online secara visual (Drag & Drop), Blok Logika, maupun Editor Kode dengan Folder Tree, Aset Audio kustom, dan Live Preview.'
+                  : 'Build Solo, Local Multiplayer, or Online Multiplayer games via Drag & Drop canvas, Visual Logic Blocks, or Multi-File Code Editor with custom audio assets and live preview.'}
+              </p>
+            </div>
+
             <button
               type="button"
-              onClick={() => setMode('list')}
-              className="px-4 py-2.5 rounded-xl border border-slate-300 dark:border-[#2E3648] text-sm font-semibold text-slate-700 dark:text-slate-200 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              {t.studio.cancelBtn}
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                if (!user.isAuthenticated) {
-                  onOpenSso();
-                } else {
-                  openCreateForm();
-                }
-              }}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold cursor-pointer whitespace-nowrap shrink-0"
+              data-testid="studio-new-game-btn"
+              onClick={openCreateForm}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
             >
               <Plus className="w-4 h-4" />
-              <span>{t.studio.newGameBtn}</span>
+              <span>
+                {lang === 'id' ? 'Buka Game Maker IDE' : 'Open Game Maker IDE'}
+              </span>
             </button>
+          </div>
+
+          {!user.isAuthenticated && (
+            <div className="p-4 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div>
+                <h2 className="font-display font-bold text-sm text-slate-900 dark:text-white">
+                  {lang === 'id'
+                    ? 'Coba Game Maker IDE langsung, lalu masuk SSO untuk publikasi'
+                    : 'Try the Game Maker IDE right away, sign in with SSO to publish'}
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+                  {t.studio.signInPromptBody}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenSso}
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 dark:hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>{t.studio.signInBtn}</span>
+              </button>
+            </div>
           )}
-        </div>
-      </div>
 
-      {/* Auth Gate Notice */}
-      {!user.isAuthenticated && (
-        <div className="p-5 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div>
-            <h2 className="font-display font-bold text-base text-slate-900 dark:text-white">
-              {t.studio.signInPromptTitle}
-            </h2>
-            <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-              {t.studio.signInPromptBody}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onOpenSso}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 dark:hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <ShieldCheck className="w-4 h-4" />
-            <span>{t.studio.signInBtn}</span>
-          </button>
-        </div>
-      )}
+          {successMsg && (
+            <div
+              role="status"
+              className="px-4 py-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-800/60 text-sm font-medium text-emerald-800 dark:text-emerald-300"
+            >
+              {successMsg}
+            </div>
+          )}
 
-      {successMsg && (
-        <div
-          role="status"
-          className="px-4 py-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-800/60 text-sm font-medium text-emerald-800 dark:text-emerald-300"
-        >
-          {successMsg}
-        </div>
-      )}
+          <section aria-label={t.studio.tableTitle} className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                {t.studio.tableTitle}
+              </h2>
+              <span className="font-mono text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                {games.length} {lang === 'id' ? 'judul terdaftar' : 'registered titles'}
+              </span>
+            </div>
 
-      {mode === 'list' ? (
-        <section aria-label={t.studio.tableTitle} className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-              {t.studio.tableTitle}
-            </h2>
-            <span className="font-mono text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-              {games.length} {lang === 'id' ? 'judul terdaftar' : 'registered titles'}
-            </span>
-          </div>
+            <div className="rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 dark:border-[#232732] text-xs text-slate-500 dark:text-slate-400">
+                    <th className="py-3 px-4 font-medium">Game</th>
+                    <th className="py-3 px-4 font-medium">Mode</th>
+                    <th className="py-3 px-4 font-medium">Routing &amp; Host</th>
+                    <th className="py-3 px-4 font-medium">
+                      {lang === 'id' ? 'Kreator' : 'Creator'}
+                    </th>
+                    <th className="py-3 px-4 font-medium">Status</th>
+                    <th className="py-3 px-4 font-medium text-right">
+                      {lang === 'id' ? 'Aksi' : 'Actions'}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-[#1D222E]">
+                  {games.map((g) => {
+                    const dest = resolveGameDestination(g);
+                    const canManage =
+                      user.isAuthenticated &&
+                      !g.builtinKey &&
+                      (isAdminOwner ||
+                        g.authorId === user.sub ||
+                        (Boolean(g.authorEmail) && g.authorEmail === user.email));
+                    const modeLabel =
+                      g.multiplayer === 'online'
+                        ? `Online (${g.maxPlayers || 2}P)`
+                        : g.multiplayer === 'local'
+                        ? `Lokal (${g.maxPlayers || 2}P)`
+                        : 'Solo';
 
-          <div className="rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 dark:border-[#232732] text-xs text-slate-500 dark:text-slate-400">
-                  <th className="py-3 px-4 font-medium">Game</th>
-                  <th className="py-3 px-4 font-medium">Routing &amp; Host</th>
-                  <th className="py-3 px-4 font-medium">{lang === 'id' ? 'Kreator' : 'Creator'}</th>
-                  <th className="py-3 px-4 font-medium">Status</th>
-                  <th className="py-3 px-4 font-medium text-right">{lang === 'id' ? 'Aksi' : 'Actions'}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-[#1D222E]">
-                {games.map((g) => {
-                  const dest = resolveGameDestination(g);
-                  const canManage =
-                    user.isAuthenticated &&
-                    !g.builtinKey &&
-                    (isAdminOwner ||
-                      g.authorId === user.sub ||
-                      (Boolean(g.authorEmail) && g.authorEmail === user.email));
-
-                  return (
-                    <tr
-                      key={g.id}
-                      className="hover:bg-slate-50/80 dark:hover:bg-[#171B24] transition-colors"
-                    >
-                      <td className="py-3 px-4">
-                        <div className="font-semibold text-slate-900 dark:text-white">{g.title}</div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 font-mono">
-                          v{g.version} · {g.routingKind === 'mini' ? 'Mini-Game' : 'Standalone'}
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 font-mono text-xs text-blue-600 dark:text-blue-400">
-                        {dest.displayHost}
-                      </td>
-                      <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-300">
-                        {g.authorName}
-                      </td>
-                      <td className="py-3 px-4 text-xs font-medium text-slate-700 dark:text-slate-200">
-                        {g.status === 'published'
-                          ? lang === 'id'
-                            ? 'Terbit'
-                            : 'Published'
-                          : g.status === 'unlisted'
-                          ? 'Unlisted'
-                          : 'Draft'}
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="flex items-center justify-end gap-2">
-                          <button
-                            type="button"
-                            onClick={() => onLaunchGame(g)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 dark:hover:bg-blue-700 text-white text-xs font-medium cursor-pointer whitespace-nowrap shrink-0"
-                          >
-                            <Play className="w-3 h-3" />
-                            <span>{lang === 'id' ? 'Jalankan' : 'Run'}</span>
-                          </button>
-                          {canManage && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => openEditForm(g)}
-                                aria-label={`Edit ${g.title}`}
-                                className="p-1.5 rounded-lg border border-slate-200 dark:border-[#2A3040] text-slate-600 dark:text-slate-300 hover:border-blue-500 cursor-pointer"
-                              >
-                                <Edit3 className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onDeleteGame(g.id)}
-                                aria-label={`Delete ${g.title}`}
-                                className="p-1.5 rounded-lg border border-slate-200 dark:border-[#2A3040] text-rose-600 dark:text-rose-400 hover:border-rose-500 cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
+                    return (
+                      <tr
+                        key={g.id}
+                        className="hover:bg-slate-50/80 dark:hover:bg-[#171B24] transition-colors"
+                      >
+                        <td className="py-3 px-4">
+                          <div className="font-semibold text-slate-900 dark:text-white">
+                            {g.title}
+                          </div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400 font-mono">
+                            v{g.version} · {g.routingKind === 'mini' ? 'Mini-Game' : 'Standalone'}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 font-mono text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                          {modeLabel}
+                        </td>
+                        <td className="py-3 px-4 font-mono text-xs text-blue-600 dark:text-blue-400">
+                          {dest.displayHost}
+                        </td>
+                        <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-300">
+                          {g.authorName}
+                        </td>
+                        <td className="py-3 px-4 text-xs font-medium text-slate-700 dark:text-slate-200">
+                          {g.status === 'published'
+                            ? lang === 'id'
+                              ? 'Terbit'
+                              : 'Published'
+                            : g.status === 'unlisted'
+                            ? 'Unlisted'
+                            : 'Draft'}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => onLaunchGame(g)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 dark:hover:bg-blue-700 text-white text-xs font-medium cursor-pointer whitespace-nowrap shrink-0"
+                            >
+                              <Play className="w-3 h-3" />
+                              <span>{lang === 'id' ? 'Jalankan' : 'Run'}</span>
+                            </button>
+                            {canManage && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => openEditForm(g)}
+                                  aria-label={`Edit ${g.title}`}
+                                  className="p-1.5 rounded-lg border border-slate-200 dark:border-[#2A3040] text-slate-600 dark:text-slate-300 hover:border-blue-500 cursor-pointer"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onDeleteGame(g.id)}
+                                  aria-label={`Delete ${g.title}`}
+                                  className="p-1.5 rounded-lg border border-slate-200 dark:border-[#2A3040] text-rose-600 dark:text-rose-400 hover:border-rose-500 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
       ) : (
-        <form onSubmit={handleSubmit} className="space-y-6">
-          {/* Starter Templates */}
-          <div className="space-y-2">
-            <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-              {t.studio.templatesLabel}
-            </p>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              {CREATOR_STARTER_TEMPLATES.map((tpl) => (
-                <button
-                  key={tpl.id}
-                  type="button"
-                  onClick={() => {
-                    setSourceHtml(tpl.html);
-                    setSourceCss(tpl.css);
-                    setSourceJs(tpl.js);
+        /* EDITOR MODE: Full AI Studio / Builder.vz.gay-style Game Maker IDE */
+        <div className="space-y-3" data-testid="studio-ide-workbench">
+          {/* Top IDE Command Bar */}
+          <div className="p-3 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMode('list')}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-[#2A3040] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>{lang === 'id' ? 'Katalog' : 'Catalog'}</span>
+              </button>
+
+              <div className="min-w-0">
+                <input
+                  type="text"
+                  aria-label="Game project title"
+                  value={title}
+                  onChange={(e) => {
+                    setTitle(e.target.value);
+                    if (!editingId && !slug) {
+                      setSlug(normalizeSlug(e.target.value));
+                    }
                   }}
-                  className="text-left p-4 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] hover:border-blue-500 transition-colors cursor-pointer"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-display font-semibold text-sm text-slate-900 dark:text-white">
-                      {lang === 'id' ? tpl.labelId : tpl.labelEn}
-                    </span>
-                    <span className="font-mono text-[11px] text-blue-600 dark:text-blue-400">
-                      {tpl.routingKind === 'mini' ? 'games.vz.gay' : '*.game.vz.gay'}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                    {lang === 'id' ? tpl.summaryId : tpl.summaryEn}
-                  </p>
-                </button>
-              ))}
+                  placeholder={lang === 'id' ? 'Nama Proyek Game...' : 'Game Project Name...'}
+                  className="bg-transparent font-display text-sm sm:text-base font-bold text-slate-900 dark:text-white focus:outline-none border-b border-transparent focus:border-blue-500 w-44 sm:w-56 truncate"
+                />
+                <div className="font-mono text-[11px] text-blue-600 dark:text-blue-400 truncate">
+                  {routePreview.host} · {(bundleBytes / 1024).toFixed(0)} KB / 1536 KB
+                </div>
+              </div>
+            </div>
+
+            {/* 4 Workspace Mode Tabs */}
+            <div
+              role="tablist"
+              aria-label="Game Maker Studio Modes"
+              className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#0B0D11] border border-slate-200/80 dark:border-[#232732] overflow-x-auto"
+            >
+              {(
+                [
+                  { id: 'visual', icon: Layers, labelId: 'Kanvas Visual', labelEn: 'Visual Canvas' },
+                  { id: 'logic', icon: Workflow, labelId: 'Blok Logika', labelEn: 'Logic Blocks' },
+                  { id: 'code', icon: Code2, labelId: 'Editor Kode', labelEn: 'Code Editor' },
+                  { id: 'settings', icon: Settings, labelId: 'Pengaturan', labelEn: 'Settings' },
+                ] as const
+              ).map((tab) => {
+                const Icon = tab.icon;
+                const active = workspaceTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    data-testid={`studio-tab-${tab.id}`}
+                    onClick={() => setWorkspaceTab(tab.id)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'bg-white dark:bg-[#1E2433] text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{lang === 'id' ? tab.labelId : tab.labelEn}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Right Controls: Play Mode Switcher + Preview Toggle + Save */}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-[#2A3040] bg-slate-50 dark:bg-[#0B0D11] p-0.5">
+                {PLAY_MODE_META.map((pm) => (
+                  <button
+                    key={pm.id}
+                    type="button"
+                    data-testid={`studio-playmode-${pm.id}`}
+                    onClick={() => handlePlayModeSwitch(pm.id)}
+                    className={`px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                      project.playMode === pm.id
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {lang === 'id' ? pm.labelId : pm.labelEn}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowPreviewPane((p) => !p)}
+                title={showPreviewPane ? 'Sembunyikan Preview' : 'Tampilkan Preview'}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-[#2A3040] bg-slate-50 dark:bg-[#171B24] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                {showPreviewPane ? (
+                  <PanelRightClose className="w-3.5 h-3.5" />
+                ) : (
+                  <PanelRightOpen className="w-3.5 h-3.5" />
+                )}
+                <span>Preview</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={saving}
+                data-testid="studio-publish-btn"
+                onClick={() => void handleSubmit()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>
+                  {saving
+                    ? t.studio.savingBtn
+                    : user.isAuthenticated
+                    ? lang === 'id'
+                      ? 'Simpan & Publikasikan'
+                      : 'Save & Publish'
+                    : lang === 'id'
+                    ? 'Masuk SSO untuk Publikasi'
+                    : 'Sign In to Publish'}
+                </span>
+              </button>
             </div>
           </div>
 
-          {/* Metadata & Dynamic Routing Configuration */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="p-5 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] space-y-4">
-              <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
-                {editingId ? t.studio.editorTitleEdit : t.studio.editorTitleNew}
-              </h2>
+          {errorMsg && (
+            <div
+              role="alert"
+              className="px-4 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300"
+            >
+              {errorMsg}
+            </div>
+          )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="studio-title" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    {t.studio.fieldTitle}
-                  </label>
-                  <input
-                    id="studio-title"
-                    type="text"
-                    required
-                    value={title}
-                    onChange={(e) => {
-                      setTitle(e.target.value);
-                      if (!editingId && !slug) {
-                        setSlug(normalizeSlug(e.target.value));
-                      }
-                    }}
-                    placeholder="Contoh: Arcade Bintang"
-                    className="w-full px-3 py-2 rounded-lg bg-[#FAFAFA] dark:bg-[#0B0D11] border border-slate-300 dark:border-[#2A3040] text-sm text-slate-900 dark:text-white"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="studio-slug" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    {t.studio.fieldSlug}
-                  </label>
-                  <input
-                    id="studio-slug"
-                    type="text"
-                    required
-                    value={slug}
-                    onChange={(e) => setSlug(normalizeSlug(e.target.value))}
-                    placeholder="arcade-bintang"
-                    className="w-full px-3 py-2 rounded-lg bg-[#FAFAFA] dark:bg-[#0B0D11] border border-slate-300 dark:border-[#2A3040] font-mono text-sm text-slate-900 dark:text-white"
-                  />
-                </div>
+          {/* 3-Column AI Studio / Game Maker Split Workbench */}
+          <div
+            className={`grid grid-cols-1 gap-3 items-start ${
+              showPreviewPane
+                ? 'lg:grid-cols-[248px_minmax(0,1fr)] xl:grid-cols-[248px_minmax(0,1fr)_440px]'
+                : 'lg:grid-cols-[248px_minmax(0,1fr)]'
+            }`}
+          >
+            {/* LEFT PANE: Explorer Folder Tree & Assets Tree */}
+            <aside
+              aria-label="Project Explorer and Assets Tree"
+              data-testid="studio-folder-tree"
+              className="rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] overflow-hidden flex flex-col"
+            >
+              <div className="px-3 py-2.5 border-b border-slate-200 dark:border-[#232732] flex items-center justify-between">
+                <span className="font-mono text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                  EXPLORER &amp; ASSETS
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowNewFileRow((v) => !v)}
+                  title={lang === 'id' ? 'Tambah berkas kode baru' : 'Add new code file'}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#1C212E] hover:bg-blue-600 hover:text-white text-[11px] font-medium text-slate-700 dark:text-slate-200 cursor-pointer"
+                >
+                  <FilePlus2 className="w-3 h-3" />
+                  <span>+ File</span>
+                </button>
               </div>
 
-              {/* Dynamic Routing Kind Selector */}
-              <div className="space-y-2">
-                <span className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                  {t.studio.fieldRouting}
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {showNewFileRow && (
+                <div className="p-2.5 bg-slate-50 dark:bg-[#0E1117] border-b border-slate-200 dark:border-[#232732] space-y-1.5">
+                  <input
+                    type="text"
+                    value={newFileName}
+                    onChange={(e) => setNewFileName(e.target.value)}
+                    placeholder="src/helpers.js"
+                    className="w-full px-2 py-1 rounded bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#2A3040] font-mono text-[11px] text-slate-900 dark:text-white"
+                  />
+                  <div className="flex items-center justify-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowNewFileRow(false)}
+                      className="px-2 py-0.5 text-[11px] text-slate-500 cursor-pointer"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleAddExtraFile}
+                      className="px-2 py-0.5 rounded bg-blue-600 text-white text-[11px] font-semibold cursor-pointer"
+                    >
+                      Buat
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="p-2 space-y-1 text-xs max-h-[640px] overflow-y-auto">
+                {/* Folder: src/ */}
+                <div>
                   <button
                     type="button"
-                    onClick={() => setRoutingKind('mini')}
-                    className={`text-left p-3 rounded-xl border transition-colors cursor-pointer ${
-                      routingKind === 'mini'
-                        ? 'bg-blue-50 dark:bg-blue-950/35 border-blue-600 text-slate-900 dark:text-white'
-                        : 'bg-[#FAFAFA] dark:bg-[#0B0D11] border-slate-200 dark:border-[#252B39] text-slate-700 dark:text-slate-300'
-                    }`}
+                    onClick={() => setOpenFolders((f) => ({ ...f, src: !f.src }))}
+                    className="w-full flex items-center gap-1.5 px-2 py-1 rounded-md hover:bg-slate-100 dark:hover:bg-[#1A1F2B] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
                   >
-                    <div className="font-semibold text-xs">Mini-Game (Portal)</div>
-                    <div className="mt-0.5 font-mono text-[11px] text-blue-600 dark:text-blue-400">
-                      games.vz.gay/play/{slugValidation.normalized || 'slug'}
-                    </div>
+                    {openFolders.src ? (
+                      <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                    )}
+                    {openFolders.src ? (
+                      <FolderOpen className="w-3.5 h-3.5 text-blue-500" />
+                    ) : (
+                      <Folder className="w-3.5 h-3.5 text-blue-500" />
+                    )}
+                    <span className="font-mono">src/</span>
                   </button>
+                  {openFolders.src && (
+                    <div className="pl-5 mt-0.5 space-y-0.5">
+                      {(['src/index.html', 'src/styles.css', 'src/game.js'] as const).map(
+                        (path) => (
+                          <button
+                            key={path}
+                            type="button"
+                            onClick={() => {
+                              setSelectedFilePath(path);
+                              setWorkspaceTab('code');
+                            }}
+                            className={`w-full flex items-center gap-1.5 px-2 py-1 rounded-md font-mono text-[11px] cursor-pointer text-left ${
+                              workspaceTab === 'code' && selectedFilePath === path
+                                ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold'
+                                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1A1F2B]'
+                            }`}
+                          >
+                            <FileCode2 className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+                            <span className="truncate">{path.replace('src/', '')}</span>
+                          </button>
+                        )
+                      )}
+                      {project.extraFiles.map((f) => (
+                        <div
+                          key={f.path}
+                          className={`group flex items-center justify-between gap-1 px-2 py-1 rounded-md font-mono text-[11px] ${
+                            workspaceTab === 'code' && selectedFilePath === f.path
+                              ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold'
+                              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1A1F2B]'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedFilePath(f.path);
+                              setWorkspaceTab('code');
+                            }}
+                            className="flex items-center gap-1.5 min-w-0 flex-1 text-left cursor-pointer"
+                          >
+                            {f.language === 'json' ? (
+                              <FileJson className="w-3.5 h-3.5 shrink-0 text-amber-500" />
+                            ) : (
+                              <FileCode2 className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
+                            )}
+                            <span className="truncate">{f.path.replace('src/', '')}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteExtraFile(f.path)}
+                            aria-label={`Delete ${f.path}`}
+                            className="opacity-60 hover:opacity-100 text-rose-500 cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Folder: scenes/ */}
+                <div>
                   <button
                     type="button"
-                    onClick={() => setRoutingKind('standalone')}
-                    className={`text-left p-3 rounded-xl border transition-colors cursor-pointer ${
-                      routingKind === 'standalone'
-                        ? 'bg-blue-50 dark:bg-blue-950/35 border-blue-600 text-slate-900 dark:text-white'
-                        : 'bg-[#FAFAFA] dark:bg-[#0B0D11] border-slate-200 dark:border-[#252B39] text-slate-700 dark:text-slate-300'
-                    }`}
+                    onClick={() => setOpenFolders((f) => ({ ...f, scenes: !f.scenes }))}
+                    className="w-full flex items-center gap-1.5 px-2 py-1 rounded-md hover:bg-slate-100 dark:hover:bg-[#1A1F2B] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
                   >
-                    <div className="font-semibold text-xs">Standalone (*.game.vz.gay)</div>
-                    <div className="mt-0.5 font-mono text-[11px] text-emerald-600 dark:text-emerald-400">
-                      {slugValidation.normalized || 'slug'}.game.vz.gay
-                    </div>
+                    {openFolders.scenes ? (
+                      <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                    )}
+                    <Folder className="w-3.5 h-3.5 text-indigo-500" />
+                    <span className="font-mono">scenes/</span>
                   </button>
-                </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {routingKind === 'mini' ? t.studio.routingMiniDesc : t.studio.routingStandaloneDesc}
-                </p>
-                {slug && !slugValidation.valid && (
-                  <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
-                    {lang === 'id' ? slugValidation.errorId : slugValidation.errorEn}
-                  </p>
-                )}
-              </div>
-
-              <div>
-                <label htmlFor="studio-subtitle" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  {t.studio.fieldSubtitle}
-                </label>
-                <input
-                  id="studio-subtitle"
-                  type="text"
-                  value={subtitle}
-                  onChange={(e) => setSubtitle(e.target.value)}
-                  placeholder="Deskripsi 1 baris untuk katalog games.vz.gay & play.vz.gay"
-                  className="w-full px-3 py-2 rounded-lg bg-[#FAFAFA] dark:bg-[#0B0D11] border border-slate-300 dark:border-[#2A3040] text-sm text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label htmlFor="studio-category" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    {t.studio.fieldCategory}
-                  </label>
-                  <select
-                    id="studio-category"
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value as GameCategory)}
-                    className="w-full px-2.5 py-2 rounded-lg bg-[#FAFAFA] dark:bg-[#0B0D11] border border-slate-300 dark:border-[#2A3040] text-xs text-slate-900 dark:text-white"
-                  >
-                    <option value="arcade_reflex">{t.hub.categories.arcade_reflex}</option>
-                    <option value="logic_puzzle">{t.hub.categories.logic_puzzle}</option>
-                    <option value="word_language">{t.hub.categories.word_language}</option>
-                    <option value="strategy_board">{t.hub.categories.strategy_board}</option>
-                    <option value="memory_focus">{t.hub.categories.memory_focus}</option>
-                    <option value="narrative_interactive">{t.hub.categories.narrative_interactive}</option>
-                  </select>
-                </div>
-                <div>
-                  <label htmlFor="studio-status" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    {t.studio.fieldStatus}
-                  </label>
-                  <select
-                    id="studio-status"
-                    value={status}
-                    onChange={(e) => setStatus(e.target.value as GamePublishStatus)}
-                    className="w-full px-2.5 py-2 rounded-lg bg-[#FAFAFA] dark:bg-[#0B0D11] border border-slate-300 dark:border-[#2A3040] text-xs text-slate-900 dark:text-white"
-                  >
-                    <option value="published">Published (Publik)</option>
-                    <option value="unlisted">Unlisted (Tautan Saja)</option>
-                    <option value="draft">Draft (Pribadi)</option>
-                  </select>
-                </div>
-                <div>
-                  <label htmlFor="studio-version" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Version
-                  </label>
-                  <input
-                    id="studio-version"
-                    type="text"
-                    value={version}
-                    onChange={(e) => setVersion(e.target.value)}
-                    className="w-full px-2.5 py-2 rounded-lg bg-[#FAFAFA] dark:bg-[#0B0D11] border border-slate-300 dark:border-[#2A3040] font-mono text-xs text-slate-900 dark:text-white"
-                  />
-                </div>
-              </div>
-
-              {/* Audience Checkboxes */}
-              <div className="space-y-2">
-                <span className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                  {t.studio.fieldAudience}
-                </span>
-                <div className="flex flex-wrap gap-2">
-                  {(['all_ages', 'kids', 'teens', 'adults', 'seniors'] as AudienceSegment[]).map((seg) => {
-                    const isSelected = audiences.includes(seg);
-                    const isLockedChild = isAllAgesLocked && seg !== 'all_ages';
-                    return (
+                  {openFolders.scenes && (
+                    <div className="pl-5 mt-0.5 space-y-0.5">
                       <button
-                        key={seg}
                         type="button"
-                        disabled={isLockedChild}
-                        aria-pressed={isSelected}
-                        aria-disabled={isLockedChild}
-                        onClick={() => toggleAudience(seg)}
-                        className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
-                          isLockedChild
-                            ? 'bg-slate-200 dark:bg-[#1E2430] border-slate-300 dark:border-[#2E3545] text-slate-500 dark:text-slate-400 cursor-not-allowed opacity-75'
-                            : isSelected
-                            ? 'bg-slate-900 dark:bg-blue-600 text-white border-transparent cursor-pointer'
-                            : 'bg-[#FAFAFA] dark:bg-[#0B0D11] border-slate-200 dark:border-[#2A3040] text-slate-600 dark:text-slate-300 cursor-pointer'
+                        onClick={() => {
+                          setSelectedFilePath('scenes/main.scene.json');
+                          setWorkspaceTab('visual');
+                        }}
+                        className={`w-full flex items-center justify-between gap-1.5 px-2 py-1 rounded-md font-mono text-[11px] cursor-pointer ${
+                          workspaceTab === 'visual'
+                            ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold'
+                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1A1F2B]'
                         }`}
                       >
-                        {t.hub.audiences[seg]}
+                        <span className="inline-flex items-center gap-1.5 truncate">
+                          <Layers className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                          <span className="truncate">main.scene.json</span>
+                        </span>
+                        <span className="text-[10px] text-slate-400 tabular-nums">
+                          {project.entities.length}
+                        </span>
                       </button>
-                    );
-                  })}
+                    </div>
+                  )}
                 </div>
-                {isAllAgesLocked && (
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {lang === 'id'
-                      ? 'Semua Usia aktif: Remaja, Dewasa, dan Lansia otomatis terpilih. Klik Semua Usia lagi untuk memilih satuan.'
-                      : 'All Ages active: Teens, Adults, and Seniors are auto-selected. Click All Ages again to toggle individually.'}
-                  </p>
-                )}
-                <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 pt-1 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={seniorFriendly}
-                    onChange={(e) => setSeniorFriendly(e.target.checked)}
-                    className="rounded border-slate-300"
-                  />
-                  <span>{t.studio.fieldSenior}</span>
-                </label>
-              </div>
 
-              {routingKind === 'standalone' && (
+                {/* Folder: logic/ */}
                 <div>
-                  <label htmlFor="studio-ext-url" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    {t.studio.fieldExternalUrl}
+                  <button
+                    type="button"
+                    onClick={() => setOpenFolders((f) => ({ ...f, logic: !f.logic }))}
+                    className="w-full flex items-center gap-1.5 px-2 py-1 rounded-md hover:bg-slate-100 dark:hover:bg-[#1A1F2B] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                  >
+                    {openFolders.logic ? (
+                      <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                    )}
+                    <Folder className="w-3.5 h-3.5 text-amber-500" />
+                    <span className="font-mono">logic/</span>
+                  </button>
+                  {openFolders.logic && (
+                    <div className="pl-5 mt-0.5 space-y-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedFilePath('logic/rules.blocks.json');
+                          setWorkspaceTab('logic');
+                        }}
+                        className={`w-full flex items-center justify-between gap-1.5 px-2 py-1 rounded-md font-mono text-[11px] cursor-pointer ${
+                          workspaceTab === 'logic'
+                            ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold'
+                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1A1F2B]'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1.5 truncate">
+                          <Workflow className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                          <span className="truncate">rules.blocks.json</span>
+                        </span>
+                        <span className="text-[10px] text-slate-400 tabular-nums">
+                          {project.logicBlocks.length}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Folder: assets/audio/ (Custom Audio Upload Tree) */}
+                <div className="pt-1 border-t border-slate-100 dark:border-[#1E232F]">
+                  <button
+                    type="button"
+                    onClick={() => setOpenFolders((f) => ({ ...f, audio: !f.audio }))}
+                    className="w-full flex items-center justify-between gap-1.5 px-2 py-1 rounded-md hover:bg-slate-100 dark:hover:bg-[#1A1F2B] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      {openFolders.audio ? (
+                        <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                      )}
+                      <Music className="w-3.5 h-3.5 text-emerald-500" />
+                      <span className="font-mono">assets/audio/</span>
+                    </span>
+                    <span className="font-mono text-[10px] text-slate-400 tabular-nums">
+                      {(totalAudioBytes / 1024).toFixed(0)}/900K
+                    </span>
+                  </button>
+
+                  {openFolders.audio && (
+                    <div className="mt-1.5 px-1.5 space-y-2" data-testid="studio-audio-assets">
+                      {/* Channel selector + Upload button */}
+                      <div className="p-2 rounded-lg bg-slate-50 dark:bg-[#0E1117] border border-slate-200 dark:border-[#232732] space-y-1.5">
+                        <select
+                          aria-label="Audio asset channel"
+                          value={uploadAudioCategory}
+                          onChange={(e) =>
+                            setUploadAudioCategory(e.target.value as StudioAudioCategory)
+                          }
+                          className="w-full px-2 py-1 rounded bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#2A3040] text-[11px] text-slate-800 dark:text-slate-200"
+                        >
+                          {(['sfx', 'bgm', 'ui', 'ambient'] as StudioAudioCategory[]).map((cat) => (
+                            <option key={cat} value={cat}>
+                              {lang === 'id'
+                                ? AUDIO_CATEGORY_LABELS[cat].id
+                                : AUDIO_CATEGORY_LABELS[cat].en}
+                            </option>
+                          ))}
+                        </select>
+
+                        <label className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-dashed border-blue-400/70 dark:border-blue-500/60 bg-blue-50/60 dark:bg-blue-950/25 text-[11px] font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100/70 dark:hover:bg-blue-950/45 cursor-pointer">
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>
+                            {lang === 'id' ? 'Unggah Audio (.mp3/.wav)' : 'Upload Audio'}
+                          </span>
+                          <input
+                            type="file"
+                            accept="audio/*,.mp3,.wav,.ogg,.webm,.m4a,.aac"
+                            onChange={handleAudioAssetUpload}
+                            className="sr-only"
+                          />
+                        </label>
+
+                        {audioUploadNotice && (
+                          <p className="text-[10px] text-slate-600 dark:text-slate-300 leading-snug">
+                            {audioUploadNotice}
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Uploaded Audio Clips */}
+                      {project.audioAssets.length === 0 ? (
+                        <p className="px-1 text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                          {lang === 'id'
+                            ? 'Belum ada audio unggahan. Backsound & SFX bawaan tetap aktif otomatis.'
+                            : 'No custom audio yet. Built-in synth BGM & SFX work automatically.'}
+                        </p>
+                      ) : (
+                        <div className="space-y-1">
+                          {project.audioAssets.map((asset) => (
+                            <div
+                              key={asset.id}
+                              className="p-1.5 rounded-lg bg-slate-50 dark:bg-[#0E1117] border border-slate-200 dark:border-[#232732] space-y-1"
+                            >
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="font-mono text-[11px] font-semibold text-slate-800 dark:text-slate-100 truncate">
+                                  {asset.key}
+                                </span>
+                                <span className="font-mono text-[10px] text-emerald-600 dark:text-emerald-400 shrink-0">
+                                  {AUDIO_CATEGORY_LABELS[asset.category].short}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                                  {(asset.sizeBytes / 1024).toFixed(0)} KB
+                                </span>
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    title="Putar pratinjau audio"
+                                    onClick={() =>
+                                      soundEngine.playDataUrl(
+                                        asset.dataUrl,
+                                        asset.category === 'ambient' ? 'bgm' : asset.category
+                                      )
+                                    }
+                                    className="p-1 rounded bg-white dark:bg-[#171B24] border border-slate-200 dark:border-[#2A3040] text-blue-600 dark:text-blue-400 cursor-pointer"
+                                  >
+                                    <Play className="w-2.5 h-2.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title={asset.loop ? 'Loop aktif' : 'Loop mati'}
+                                    onClick={() =>
+                                      applyProjectChange({
+                                        ...project,
+                                        audioAssets: project.audioAssets.map((a) =>
+                                          a.id === asset.id ? { ...a, loop: !a.loop } : a
+                                        ),
+                                      })
+                                    }
+                                    className={`p-1 rounded border cursor-pointer ${
+                                      asset.loop
+                                        ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-400 text-emerald-600 dark:text-emerald-300'
+                                        : 'bg-white dark:bg-[#171B24] border-slate-200 dark:border-[#2A3040] text-slate-400'
+                                    }`}
+                                  >
+                                    <Repeat className="w-2.5 h-2.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="Sisipkan vzAudio.play di kode"
+                                    onClick={() =>
+                                      insertJsSnippet(`window.vzAudio.play('${asset.key}');`)
+                                    }
+                                    className="p-1 rounded bg-white dark:bg-[#171B24] border border-slate-200 dark:border-[#2A3040] text-slate-600 dark:text-slate-300 cursor-pointer"
+                                  >
+                                    <Code2 className="w-2.5 h-2.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="Hapus audio"
+                                    onClick={() =>
+                                      applyProjectChange({
+                                        ...project,
+                                        audioAssets: project.audioAssets.filter(
+                                          (a) => a.id !== asset.id
+                                        ),
+                                      })
+                                    }
+                                    className="p-1 rounded bg-white dark:bg-[#171B24] border border-slate-200 dark:border-[#2A3040] text-rose-500 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-2.5 h-2.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Root Manifest: vz.game.json */}
+                <div className="pt-1 border-t border-slate-100 dark:border-[#1E232F]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedFilePath('vz.game.json');
+                      setWorkspaceTab('settings');
+                    }}
+                    className={`w-full flex items-center gap-1.5 px-2 py-1 rounded-md font-mono text-[11px] cursor-pointer ${
+                      workspaceTab === 'settings'
+                        ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1A1F2B]'
+                    }`}
+                  >
+                    <FileJson className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                    <span>vz.game.json</span>
+                  </button>
+                </div>
+
+                {/* Import external HTML/CSS/JS file */}
+                <div className="pt-2 px-1">
+                  <label className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-[#2A3040] bg-slate-50 dark:bg-[#171B24] hover:border-blue-500 text-[11px] font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{lang === 'id' ? 'Impor HTML/CSS/JS' : 'Import Code'}</span>
+                    <input
+                      type="file"
+                      accept=".html,.htm,.css,.js"
+                      onChange={handleCodeFileUpload}
+                      className="sr-only"
+                    />
                   </label>
-                  <input
-                    id="studio-ext-url"
-                    type="url"
-                    value={externalSubdomainUrl}
-                    onChange={(e) => setExternalSubdomainUrl(e.target.value)}
-                    placeholder={`https://${slugValidation.normalized || 'game-anda'}.game.vz.gay`}
-                    className="w-full px-3 py-2 rounded-lg bg-[#FAFAFA] dark:bg-[#0B0D11] border border-slate-300 dark:border-[#2A3040] font-mono text-xs text-slate-900 dark:text-white"
+                </div>
+              </div>
+            </aside>
+
+            {/* CENTER PANE: Active Editor Workspace */}
+            <section className="rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] p-4 min-w-0">
+              {workspaceTab === 'visual' && (
+                <div className="space-y-3">
+                  {project.codeMode === 'manual' && (
+                    <div className="px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="text-amber-800 dark:text-amber-300">
+                        {lang === 'id'
+                          ? 'Mode Kode Manual aktif. Aktifkan Sinkron Visual agar perubahan Drag & Drop langsung memperbarui Preview.'
+                          : 'Manual Code mode is active. Re-enable Visual Sync to compile canvas changes into Preview.'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          applyProjectChange({ ...project, codeMode: 'visual_sync' })
+                        }
+                        className="px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold cursor-pointer"
+                      >
+                        {lang === 'id' ? 'Sinkronkan dari Visual' : 'Sync from Visual'}
+                      </button>
+                    </div>
+                  )}
+                  <StudioVisualCanvas
+                    lang={lang}
+                    project={project}
+                    selectedEntityId={selectedEntityId}
+                    onSelectEntity={setSelectedEntityId}
+                    onChangeProject={applyProjectChange}
                   />
                 </div>
               )}
 
-              {/* File Upload */}
-              <div className="pt-2 border-t border-slate-100 dark:border-[#1E232F]">
-                <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-dashed border-slate-300 dark:border-[#343C4F] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 cursor-pointer">
-                  <Upload className="w-4 h-4" />
-                  <span>{t.studio.uploadLabel}</span>
-                  <input
-                    type="file"
-                    accept=".html,.htm,.css,.js"
-                    onChange={handleFileUpload}
-                    className="sr-only"
-                  />
-                </label>
-                <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                  {t.studio.uploadHint} · {(bundleBytes / 1024).toFixed(1)} KB / 512 KB
-                </p>
-              </div>
-            </div>
+              {workspaceTab === 'logic' && (
+                <StudioLogicBlocks
+                  lang={lang}
+                  project={project}
+                  onChangeProject={applyProjectChange}
+                />
+              )}
 
-            {/* Live Sandboxed Preview */}
-            <div className="p-5 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] flex flex-col">
-              <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-[#1E232F]">
-                <div>
-                  <h2 className="font-display text-sm font-bold text-slate-900 dark:text-white">
-                    {t.studio.previewTitle}
-                  </h2>
-                  <p className="font-mono text-[11px] text-blue-600 dark:text-blue-400">
-                    {routePreview.host}
+              {workspaceTab === 'code' && (
+                <div className="space-y-3" data-testid="studio-code-editor">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200 dark:border-[#232732]">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileCode2 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                      <span className="font-mono text-xs font-bold text-slate-900 dark:text-white truncate">
+                        {selectedFilePath}
+                      </span>
+                      <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                        ({activeFileInfo.langLabel})
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          applyProjectChange({
+                            ...project,
+                            codeMode:
+                              project.codeMode === 'visual_sync' ? 'manual' : 'visual_sync',
+                          })
+                        }
+                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                          project.codeMode === 'visual_sync'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/35 border-emerald-400 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-slate-50 dark:bg-[#171B24] border-slate-200 dark:border-[#2A3040] text-slate-700 dark:text-slate-200'
+                        }`}
+                      >
+                        {project.codeMode === 'visual_sync'
+                          ? lang === 'id'
+                            ? 'Auto-Sync Visual: ON'
+                            : 'Visual Auto-Sync: ON'
+                          : lang === 'id'
+                          ? 'Mode Kode Manual'
+                          : 'Manual Code Mode'}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          insertJsSnippet(
+                            `window.vzAudio.play('${project.audioAssets[0]?.key || 'pickup_sfx'}');`
+                          )
+                        }
+                        className="px-2 py-1 rounded-lg bg-slate-50 dark:bg-[#171B24] border border-slate-200 dark:border-[#2A3040] hover:border-blue-500 font-mono text-[10px] text-slate-700 dark:text-slate-200 cursor-pointer"
+                      >
+                        + vzAudio
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          insertJsSnippet(
+                            `window.vzGamesBridge.multiplayer.sendMove({ action: 'custom_move', score: 10 });`
+                          )
+                        }
+                        className="px-2 py-1 rounded-lg bg-slate-50 dark:bg-[#171B24] border border-slate-200 dark:border-[#2A3040] hover:border-blue-500 font-mono text-[10px] text-slate-700 dark:text-slate-200 cursor-pointer"
+                      >
+                        + Multiplayer API
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Line-Numbered Code Surface */}
+                  <div className="rounded-xl border border-slate-200 dark:border-[#232732] bg-[#FAFAFA] dark:bg-[#0B0D11] max-h-[520px] overflow-y-auto flex items-stretch">
+                    <div
+                      aria-hidden="true"
+                      className="select-none py-3 px-2.5 bg-slate-100/80 dark:bg-[#0E1117] border-r border-slate-200 dark:border-[#1E232F] font-mono text-[11px] leading-[1.6] text-right text-slate-400 dark:text-slate-600 tabular-nums shrink-0"
+                    >
+                      {Array.from({ length: activeLineCount }, (_, i) => (
+                        <div key={i}>{i + 1}</div>
+                      ))}
+                    </div>
+                    <textarea
+                      aria-label={`Code editor for ${selectedFilePath}`}
+                      readOnly={!activeFileInfo.editable}
+                      rows={Math.max(22, activeLineCount)}
+                      wrap="off"
+                      spellCheck={false}
+                      value={activeFileInfo.content}
+                      onChange={(e) => handleActiveCodeChange(e.target.value)}
+                      className="flex-1 min-w-0 p-3 bg-transparent text-slate-900 dark:text-slate-100 font-mono text-xs leading-[1.6] whitespace-pre overflow-x-auto overflow-y-hidden focus:outline-none resize-none"
+                    />
+                  </div>
+
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                    API Bridge: <span className="text-blue-600 dark:text-blue-400">window.vzAudio.play(key)</span> ·{' '}
+                    <span className="text-blue-600 dark:text-blue-400">window.vzGamesBridge.reportScore(score, label)</span> ·{' '}
+                    <span className="text-blue-600 dark:text-blue-400">window.vzGamesBridge.multiplayer.sendMove(obj)</span>
                   </p>
                 </div>
-                <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
-                  <ExternalLink className="w-3 h-3" />
-                  <span>{routePreview.external ? 'Standalone' : 'In-Portal'}</span>
-                </span>
-              </div>
+              )}
 
-              <div className="mt-3 flex-1 min-h-[360px] rounded-xl overflow-hidden border border-slate-200 dark:border-[#232732] bg-[#0B0D11]">
-                <iframe
-                  title="Creator Studio live game preview"
-                  srcDoc={previewDoc}
-                  sandbox="allow-scripts"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full min-h-[360px] border-0 block"
-                />
-              </div>
-              <p className="mt-2.5 text-[11px] text-slate-500 dark:text-slate-400">
-                {t.studio.previewSafetyNote}
-              </p>
-            </div>
-          </div>
+              {workspaceTab === 'settings' && (
+                <form onSubmit={handleSubmit} className="space-y-5" data-testid="studio-settings-panel">
+                  {/* Play Mode & Community Multiplayer Config */}
+                  <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#0E1117] border border-slate-200 dark:border-[#232732] space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Users className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                        <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white">
+                          {lang === 'id'
+                            ? 'Mode Permainan & Multiplayer Komunitas'
+                            : 'Play Mode & Community Multiplayer'}
+                        </h3>
+                      </div>
+                      {project.playMode !== 'solo' && (
+                        <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                          <span>{lang === 'id' ? 'Maks Pemain:' : 'Max Players:'}</span>
+                          <select
+                            value={project.maxPlayers}
+                            onChange={(e) =>
+                              applyProjectChange({
+                                ...project,
+                                maxPlayers: Number(e.target.value) || 2,
+                              })
+                            }
+                            className="px-2 py-1 rounded bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#2A3040] font-mono text-xs text-slate-900 dark:text-white"
+                          >
+                            {[2, 3, 4, 6, 8].map((n) => (
+                              <option key={n} value={n}>
+                                {n} {lang === 'id' ? 'Pemain' : 'Players'}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                    </div>
 
-          {/* Code Workbench (HTML / CSS / JS) */}
-          <div className="rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] overflow-hidden">
-            <div className="px-4 py-2.5 border-b border-slate-200 dark:border-[#232732] flex items-center justify-between gap-3">
-              <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#171B24]">
-                {(['html', 'css', 'js'] as const).map((tab) => (
-                  <button
-                    key={tab}
-                    type="button"
-                    onClick={() => setCodeTab(tab)}
-                    className={`px-3 py-1 text-xs font-mono font-semibold rounded-md cursor-pointer ${
-                      codeTab === tab
-                        ? 'bg-white dark:bg-[#232938] text-slate-900 dark:text-white shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400'
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {PLAY_MODE_META.map((pm) => (
+                        <button
+                          key={pm.id}
+                          type="button"
+                          onClick={() => handlePlayModeSwitch(pm.id)}
+                          className={`text-left p-3 rounded-xl border transition-colors cursor-pointer ${
+                            project.playMode === pm.id
+                              ? 'bg-blue-50 dark:bg-blue-950/35 border-blue-600 text-slate-900 dark:text-white'
+                              : 'bg-white dark:bg-[#13161C] border-slate-200 dark:border-[#252B39] text-slate-700 dark:text-slate-300'
+                          }`}
+                        >
+                          <div className="font-semibold text-xs flex items-center gap-1.5">
+                            {pm.id === 'online' || pm.id === 'triple' ? (
+                              <Globe className="w-3.5 h-3.5 text-emerald-500" />
+                            ) : (
+                              <Gamepad2 className="w-3.5 h-3.5 text-blue-500" />
+                            )}
+                            <span>{lang === 'id' ? pm.labelId : pm.labelEn}</span>
+                          </div>
+                          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                            {lang === 'id' ? pm.descId : pm.descEn}
+                          </p>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Metadata & Routing */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        htmlFor="studio-title"
+                        className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                      >
+                        {t.studio.fieldTitle}
+                      </label>
+                      <input
+                        id="studio-title"
+                        type="text"
+                        required
+                        value={title}
+                        onChange={(e) => {
+                          setTitle(e.target.value);
+                          if (!editingId && !slug) setSlug(normalizeSlug(e.target.value));
+                        }}
+                        className="w-full px-3 py-2 rounded-lg bg-[#FAFAFA] dark:bg-[#0B0D11] border border-slate-300 dark:border-[#2A3040] text-sm text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="studio-slug"
+                        className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                      >
+                        {t.studio.fieldSlug}
+                      </label>
+                      <input
+                        id="studio-slug"
+                        type="text"
+                        required
+                        value={slug}
+                        onChange={(e) => setSlug(normalizeSlug(e.target.value))}
+                        placeholder="arena-komunitas-vz"
+                        className="w-full px-3 py-2 rounded-lg bg-[#FAFAFA] dark:bg-[#0B0D11] border border-slate-300 dark:border-[#2A3040] font-mono text-sm text-slate-900 dark:text-white"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Routing Kind */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setRoutingKind('mini')}
+                      className={`text-left p-3 rounded-xl border transition-colors cursor-pointer ${
+                        routingKind === 'mini'
+                          ? 'bg-blue-50 dark:bg-blue-950/35 border-blue-600 text-slate-900 dark:text-white'
+                          : 'bg-[#FAFAFA] dark:bg-[#0B0D11] border-slate-200 dark:border-[#252B39] text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      <div className="font-semibold text-xs">Mini-Game (Portal)</div>
+                      <div className="mt-0.5 font-mono text-[11px] text-blue-600 dark:text-blue-400">
+                        games.vz.gay/play/{slugValidation.normalized || 'slug'}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRoutingKind('standalone')}
+                      className={`text-left p-3 rounded-xl border transition-colors cursor-pointer ${
+                        routingKind === 'standalone'
+                          ? 'bg-blue-50 dark:bg-blue-950/35 border-blue-600 text-slate-900 dark:text-white'
+                          : 'bg-[#FAFAFA] dark:bg-[#0B0D11] border-slate-200 dark:border-[#252B39] text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      <div className="font-semibold text-xs">Standalone (*.game.vz.gay)</div>
+                      <div className="mt-0.5 font-mono text-[11px] text-emerald-600 dark:text-emerald-400">
+                        {slugValidation.normalized || 'slug'}.game.vz.gay
+                      </div>
+                    </button>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="studio-subtitle"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                    >
+                      {t.studio.fieldSubtitle}
+                    </label>
+                    <input
+                      id="studio-subtitle"
+                      type="text"
+                      value={subtitle}
+                      onChange={(e) => setSubtitle(e.target.value)}
+                      placeholder="Deskripsi singkat 1 baris untuk katalog games.vz.gay"
+                      className="w-full px-3 py-2 rounded-lg bg-[#FAFAFA] dark:bg-[#0B0D11] border border-slate-300 dark:border-[#2A3040] text-sm text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label
+                        htmlFor="studio-category"
+                        className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                      >
+                        {t.studio.fieldCategory}
+                      </label>
+                      <select
+                        id="studio-category"
+                        value={category}
+                        onChange={(e) => setCategory(e.target.value as GameCategory)}
+                        className="w-full px-2.5 py-2 rounded-lg bg-[#FAFAFA] dark:bg-[#0B0D11] border border-slate-300 dark:border-[#2A3040] text-xs text-slate-900 dark:text-white"
+                      >
+                        <option value="arcade_reflex">{t.hub.categories.arcade_reflex}</option>
+                        <option value="action_shooter">{t.hub.categories.action_shooter}</option>
+                        <option value="strategy_board">{t.hub.categories.strategy_board}</option>
+                        <option value="card_casino">{t.hub.categories.card_casino}</option>
+                        <option value="education_quiz">{t.hub.categories.education_quiz}</option>
+                        <option value="casual_relax">{t.hub.categories.casual_relax}</option>
+                        <option value="logic_puzzle">{t.hub.categories.logic_puzzle}</option>
+                        <option value="word_language">{t.hub.categories.word_language}</option>
+                        <option value="memory_focus">{t.hub.categories.memory_focus}</option>
+                        <option value="simulation_tycoon">{t.hub.categories.simulation_tycoon}</option>
+                        <option value="narrative_interactive">{t.hub.categories.narrative_interactive}</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="studio-status"
+                        className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                      >
+                        {t.studio.fieldStatus}
+                      </label>
+                      <select
+                        id="studio-status"
+                        value={status}
+                        onChange={(e) => setStatus(e.target.value as GamePublishStatus)}
+                        className="w-full px-2.5 py-2 rounded-lg bg-[#FAFAFA] dark:bg-[#0B0D11] border border-slate-300 dark:border-[#2A3040] text-xs text-slate-900 dark:text-white"
+                      >
+                        <option value="published">Published (Publik)</option>
+                        <option value="unlisted">Unlisted (Tautan Saja)</option>
+                        <option value="draft">Draft (Pribadi)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="studio-version"
+                        className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                      >
+                        Version
+                      </label>
+                      <input
+                        id="studio-version"
+                        type="text"
+                        value={version}
+                        onChange={(e) => setVersion(e.target.value)}
+                        className="w-full px-2.5 py-2 rounded-lg bg-[#FAFAFA] dark:bg-[#0B0D11] border border-slate-300 dark:border-[#2A3040] font-mono text-xs text-slate-900 dark:text-white"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Audiences */}
+                  <div className="space-y-2">
+                    <span className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                      {t.studio.fieldAudience}
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {(['all_ages', 'kids', 'teens', 'adults', 'seniors'] as AudienceSegment[]).map(
+                        (seg) => {
+                          const isSelected = audiences.includes(seg);
+                          const isLockedChild = isAllAgesLocked && seg !== 'all_ages';
+                          return (
+                            <button
+                              key={seg}
+                              type="button"
+                              disabled={isLockedChild}
+                              aria-pressed={isSelected}
+                              onClick={() => toggleAudience(seg)}
+                              className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+                                isLockedChild
+                                  ? 'bg-slate-200 dark:bg-[#1E2430] border-slate-300 dark:border-[#2E3545] text-slate-500 dark:text-slate-400 cursor-not-allowed opacity-75'
+                                  : isSelected
+                                  ? 'bg-slate-900 dark:bg-blue-600 text-white border-transparent cursor-pointer'
+                                  : 'bg-[#FAFAFA] dark:bg-[#0B0D11] border-slate-200 dark:border-[#2A3040] text-slate-600 dark:text-slate-300 cursor-pointer'
+                              }`}
+                            >
+                              {t.hub.audiences[seg]}
+                            </button>
+                          );
+                        }
+                      )}
+                    </div>
+                    <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 pt-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={seniorFriendly}
+                        onChange={(e) => setSeniorFriendly(e.target.checked)}
+                        className="rounded border-slate-300"
+                      />
+                      <span>{t.studio.fieldSenior}</span>
+                    </label>
+                  </div>
+
+                  {routingKind === 'standalone' && (
+                    <div>
+                      <label
+                        htmlFor="studio-ext-url"
+                        className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                      >
+                        {t.studio.fieldExternalUrl}
+                      </label>
+                      <input
+                        id="studio-ext-url"
+                        type="url"
+                        value={externalSubdomainUrl}
+                        onChange={(e) => setExternalSubdomainUrl(e.target.value)}
+                        placeholder={`https://${slugValidation.normalized || 'game-anda'}.game.vz.gay`}
+                        className="w-full px-3 py-2 rounded-lg bg-[#FAFAFA] dark:bg-[#0B0D11] border border-slate-300 dark:border-[#2A3040] font-mono text-xs text-slate-900 dark:text-white"
+                      />
+                    </div>
+                  )}
+
+                  {/* Starter Code Templates */}
+                  <div className="pt-3 border-t border-slate-200 dark:border-[#232732] space-y-2">
+                    <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      {t.studio.templatesLabel}
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const fresh = createDefaultStudioProject(project.playMode);
+                          applyProjectChange(fresh);
+                          setWorkspaceTab('visual');
+                        }}
+                        className="text-left p-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/25 border border-blue-200 dark:border-blue-800/60 hover:border-blue-500 cursor-pointer"
+                      >
+                        <div className="font-semibold text-xs text-slate-900 dark:text-white">
+                          {lang === 'id' ? 'Kanvas Visual + Blok Logika' : 'Visual Canvas + Logic Blocks'}
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400">
+                          {lang === 'id'
+                            ? 'Template bawaan Drag & Drop siap Solo, Lokal 2P, dan Online.'
+                            : 'Default Drag & Drop starter ready for Solo, Local 2P, and Online.'}
+                        </p>
+                      </button>
+
+                      {CREATOR_STARTER_TEMPLATES.map((tpl) => (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          onClick={() => {
+                            setProject((prev) => ({ ...prev, codeMode: 'manual' }));
+                            setSourceHtml(tpl.html);
+                            setSourceCss(tpl.css);
+                            setSourceJs(tpl.js);
+                            setWorkspaceTab('code');
+                          }}
+                          className="text-left p-3 rounded-xl bg-slate-50 dark:bg-[#0E1117] border border-slate-200 dark:border-[#232732] hover:border-blue-500 cursor-pointer"
+                        >
+                          <div className="font-semibold text-xs text-slate-900 dark:text-white">
+                            {lang === 'id' ? tpl.labelId : tpl.labelEn}
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                            {lang === 'id' ? tpl.summaryId : tpl.summaryEn}
+                          </p>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </form>
+              )}
+            </section>
+
+            {/* RIGHT PANE: Side-by-Side Live Preview (AI Studio / Builder Style) */}
+            {showPreviewPane && (
+              <aside
+                aria-label="Live Game Preview"
+                data-testid="studio-live-preview"
+                className="rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] overflow-hidden flex flex-col lg:col-span-2 xl:col-span-1"
+              >
+                {/* Preview Header */}
+                <div className="px-3 py-2.5 border-b border-slate-200 dark:border-[#232732] flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Play className="w-3.5 h-3.5 text-emerald-500" />
+                    <span className="font-display text-xs font-bold text-slate-900 dark:text-white">
+                      Live Preview
+                    </span>
+                    <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                      {project.playMode.toUpperCase()}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-[#2A3040] bg-slate-50 dark:bg-[#0B0D11] p-0.5">
+                      <button
+                        type="button"
+                        aria-label="Desktop preview"
+                        onClick={() => setPreviewDevice('desktop')}
+                        className={`p-1 rounded cursor-pointer ${
+                          previewDevice === 'desktop'
+                            ? 'bg-white dark:bg-[#1E2433] text-blue-600 dark:text-blue-400'
+                            : 'text-slate-500'
+                        }`}
+                      >
+                        <Monitor className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Mobile preview"
+                        onClick={() => setPreviewDevice('mobile')}
+                        className={`p-1 rounded cursor-pointer ${
+                          previewDevice === 'mobile'
+                            ? 'bg-white dark:bg-[#1E2433] text-blue-600 dark:text-blue-400'
+                            : 'text-slate-500'
+                        }`}
+                      >
+                        <Smartphone className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <AudioMixerControl lang={lang} compact />
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSimOnlineConnected(false);
+                        setPreviewNonce((n) => n + 1);
+                      }}
+                      title={lang === 'id' ? 'Muat ulang preview' : 'Reload preview'}
+                      className="p-1.5 rounded-lg border border-slate-200 dark:border-[#2A3040] bg-slate-50 dark:bg-[#171B24] text-slate-600 dark:text-slate-300 hover:border-blue-500 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Preview Iframe Stage */}
+                <div className="p-3 bg-slate-100/70 dark:bg-[#0A0C10]">
+                  <div
+                    className={`rounded-xl overflow-hidden border border-slate-300 dark:border-[#272E3E] bg-[#090d16] transition-all ${
+                      previewDevice === 'mobile' ? 'max-w-[330px] mx-auto' : 'w-full'
                     }`}
                   >
-                    {tab.toUpperCase()}
-                  </button>
-                ))}
-              </div>
-              <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 font-mono">
-                <Code2 className="w-3.5 h-3.5" />
-                <span>window.vzGamesBridge.reportScore(score, label)</span>
-              </div>
-            </div>
-            <textarea
-              aria-label={`Game ${codeTab.toUpperCase()} source code`}
-              rows={11}
-              spellCheck={false}
-              value={codeTab === 'html' ? sourceHtml : codeTab === 'css' ? sourceCss : sourceJs}
-              onChange={(e) => {
-                if (codeTab === 'html') setSourceHtml(e.target.value);
-                else if (codeTab === 'css') setSourceCss(e.target.value);
-                else setSourceJs(e.target.value);
-              }}
-              className="w-full p-4 bg-[#FAFAFA] dark:bg-[#0B0D11] text-slate-900 dark:text-slate-100 font-mono text-xs leading-relaxed focus:outline-none resize-y"
-            />
-          </div>
+                    <iframe
+                      key={previewNonce}
+                      ref={previewIframeRef}
+                      onLoad={pushMixerToPreview}
+                      title="VZ Game Maker live preview"
+                      srcDoc={previewDoc}
+                      sandbox="allow-scripts"
+                      referrerPolicy="no-referrer"
+                      className={`w-full border-0 block ${
+                        previewDevice === 'mobile' ? 'h-[430px]' : 'h-[340px]'
+                      }`}
+                    />
+                  </div>
+                </div>
 
-          {errorMsg && (
-            <p className="text-sm font-medium text-rose-600 dark:text-rose-400" role="alert">
-              {errorMsg}
-            </p>
-          )}
+                {/* Online Room Simulator + Runtime Output Console */}
+                <div className="p-3 border-t border-slate-200 dark:border-[#232732] space-y-2.5 bg-white dark:bg-[#13161C]">
+                  {(project.playMode === 'online' || project.playMode === 'triple') && (
+                    <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-slate-50 dark:bg-[#0E1117] border border-slate-200 dark:border-[#232732]">
+                      <div className="flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300">
+                        <Radio
+                          className={`w-3.5 h-3.5 ${
+                            simOnlineConnected ? 'text-emerald-500' : 'text-blue-500'
+                          }`}
+                        />
+                        <span>
+                          {simOnlineConnected
+                            ? lang === 'id'
+                              ? 'Room Simulasi VZ9024 Aktif'
+                              : 'Sim Room VZ9024 Active'
+                            : lang === 'id'
+                            ? 'Uji Sinkron Multiplayer Online'
+                            : 'Test Online Multiplayer Sync'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={simulateOnlineRoomInPreview}
+                        className="px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        {lang === 'id' ? 'Simulasi Room' : 'Simulate Room'}
+                      </button>
+                    </div>
+                  )}
 
-          <div className="flex items-center justify-end gap-3">
-            <button
-              type="button"
-              onClick={() => setMode('list')}
-              className="px-4 py-2.5 rounded-xl border border-slate-300 dark:border-[#2E3648] text-sm font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
-            >
-              {t.studio.cancelBtn}
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-semibold cursor-pointer"
-            >
-              {saving ? t.studio.savingBtn : t.studio.saveBtn}
-            </button>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                      <span className="inline-flex items-center gap-1 font-mono font-semibold">
+                        <Volume2 className="w-3 h-3" />
+                        <span>RUNTIME LOG &amp; BRIDGE</span>
+                      </span>
+                      {runtimeLogs.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setRuntimeLogs([])}
+                          className="text-[10px] hover:text-slate-800 dark:hover:text-white cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    <div className="p-2 rounded-lg bg-[#FAFAFA] dark:bg-[#0B0D11] border border-slate-200 dark:border-[#232732] font-mono text-[10px] text-slate-600 dark:text-slate-300 min-h-[58px] max-h-[92px] overflow-y-auto space-y-0.5">
+                      {runtimeLogs.length === 0 ? (
+                        <div className="text-slate-400 dark:text-slate-500">
+                          {lang === 'id'
+                            ? 'Mainkan preview di atas (WASD / Panah / Klik kanvas). Event skor, audio & multiplayer tampil di sini.'
+                            : 'Play the preview above (WASD / Arrows / Click canvas). Score, audio & multiplayer events appear here.'}
+                        </div>
+                      ) : (
+                        runtimeLogs.map((line, idx) => <div key={idx}>{line}</div>)
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </aside>
+            )}
           </div>
-        </form>
+        </div>
       )}
     </div>
   );

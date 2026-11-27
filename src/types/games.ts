@@ -9,12 +9,19 @@ export type ThemeMode = 'light' | 'dark' | 'system';
 export type GameRoutingKind = 'mini' | 'standalone';
 
 export type GameCategory =
-  | 'word_language'
-  | 'logic_puzzle'
   | 'arcade_reflex'
+  | 'action_shooter'
   | 'strategy_board'
+  | 'card_casino'
+  | 'education_quiz'
+  | 'casual_relax'
+  | 'logic_puzzle'
+  | 'word_language'
   | 'memory_focus'
+  | 'simulation_tycoon'
   | 'narrative_interactive';
+
+export type GameComplexity = 'simple' | 'medium' | 'complex';
 
 export type AudienceSegment = 'all_ages' | 'kids' | 'teens' | 'adults' | 'seniors';
 
@@ -51,7 +58,41 @@ export type BuiltinGameKey =
   | 'tangkap-bintang'
   | 'cocok-kartu-satwa'
   | 'kanvas-piksel'
-  | 'tangga-kata-ceria';
+  | 'tangga-kata-ceria'
+  | 'batu-gunting-strategi'
+  | 'tebak-bendera-dunia'
+  | 'bubble-pop-ceria'
+  | 'blackjack-21'
+  | 'penjaga-galaksi'
+  | 'uno-warna-nusantara'
+  | 'lab-kimia-unsur'
+  | 'lampu-logika'
+  | 'arena-bertahan-aksi'
+  | 'warung-kopi-tycoon'
+  | 'gomoku-lima-baris'
+  | 'perang-armada-laut'
+  | 'tic-tac-toe-duel'
+  | 'dots-and-boxes'
+  | 'duel-pong-neon'
+  | 'math-duel-arena'
+  | 'ular-tangga-nusantara'
+  | 'ludo-mini-nusantara'
+  | 'bom-taktis-arena'
+  | 'undercover-kata-rahasia'
+  | 'kuis-pesta-pertempuran'
+  | 'balap-ketik-cepat'
+  | 'tank-taktis-pvp'
+  | 'rebutan-kubah-neon'
+  | 'duel-meriam-artileri'
+  | 'heksagon-penakluk'
+  | 'perang-kartu-tinggi'
+  | 'duel-geografi-nusantara'
+  | 'pancing-laguna-santai'
+  | 'kode-rahasia-master'
+  | 'rantai-kata-duel'
+  | 'duel-memori-pasangan'
+  | 'bursa-rempah-niaga'
+  | 'sidang-dewan-kerajaan';
 
 export interface GameRecord {
   id: string;
@@ -61,6 +102,9 @@ export interface GameRecord {
   description: string;
   routingKind: GameRoutingKind;
   category: GameCategory;
+  complexity?: GameComplexity;
+  multiplayer?: 'local' | 'online';
+  maxPlayers?: number;
   audiences: AudienceSegment[];
   seniorFriendly: boolean;
   status: GamePublishStatus;

@@ -27,11 +27,91 @@ import {
 import {
   ALL_AGE_SEGMENTS,
   ALLOWED_BUILTIN_KEYS,
+  GAME_CATEGORY_LIST,
   mergeCatalogWithSeeds,
   normalizeGameRecord,
   normalizeScoreEntry,
   toggleAudienceSelection,
 } from './gameRecordMapper';
+import {
+  FLAG_QUESTIONS,
+  LIGHTS_OUT_SOLUTIONS,
+  SCIENCE_QUESTIONS,
+  SHIP_SPECS,
+  canPlayUnoCard,
+  checkGomokuWinner,
+  chooseAdaptiveSuitBotMove,
+  chooseBattleshipBotTarget,
+  chooseGomokuBotMove,
+  chooseUnoBotCard,
+  createBubbleGrid,
+  createCoffeeTycoonState,
+  createGomokuBoard,
+  createLightsOutLevel,
+  createRandomFleetBoard,
+  createShuffledBlackjackDeck,
+  createUnoDeck,
+  evaluateBlackjackHand,
+  fireFleetShot,
+  isLightsOutSolved,
+  popBubbleCluster,
+  resolveSuitRound,
+  simulateCoffeeDay,
+  toggleLightsCross,
+} from './genreGamesEngines';
+import {
+  ALLOWED_MULTIPLAYER_GAMES,
+  GEO_NUSANTARA_BANK,
+  MultiplayerRoomManager,
+  PARTY_QUIZ_BANK,
+  applyArtilleryAction,
+  applyDotsBoxesEdge,
+  applyElementalCardPlay,
+  applyGeoNusantaraAnswer,
+  applyLagoonCast,
+  applyLudoTokenMove,
+  applyMastermindGuess,
+  applyMathDuelAnswer,
+  applyMemoryPairPick,
+  applyNeonDomeClaim,
+  applyPartyQuizAnswer,
+  applyRoyalCouncilVote,
+  applySpiceTradeAction,
+  applyTankTacticalAction,
+  applyTerritoryMove,
+  applyTttMove,
+  applyTypingRaceProgress,
+  applyWordChainSubmit,
+  castUndercoverVote,
+  chooseTttBotMove,
+  computeBomberBlastCells,
+  createArtilleryDuelState,
+  createBomberStage,
+  createDotsBoxesState,
+  createElementalCardWarState,
+  createGeoNusantaraState,
+  createLagoonFishingState,
+  createLudoMiniState,
+  createMastermindDuelState,
+  createMathDuelState,
+  createMemoryDuelState,
+  createNeonDomeState,
+  createPartyQuizState,
+  createRoyalCouncilState,
+  createSnakesLaddersState,
+  createSpiceExchangeState,
+  createTankTacticalState,
+  createTerritoryConquestState,
+  createTttState,
+  createTypingRaceState,
+  createUndercoverState,
+  createWordChainState,
+  generateMathDuelQuestion,
+  rollLudoDice,
+  rollSnakesLaddersTurn,
+  submitUndercoverClue,
+  validateHostCreationAuth,
+} from './multiplayerEngine';
 import {
   CROSSWORD_PUZZLES,
   NONOGRAM_PUZZLES,
@@ -115,6 +195,28 @@ import {
   spawnTdWaveEnemies,
   stepTowerDefenseTick,
 } from './complexGameEngines';
+import {
+  clampVolume,
+  computeEffectiveGain,
+  moodForGameCategory,
+  soundEngine,
+} from './soundEngine';
+import {
+  MAX_AUDIO_ASSET_BYTES,
+  MAX_TOTAL_AUDIO_BYTES,
+  addLogicBlock,
+  compileStudioProjectToBundle,
+  createDefaultStudioProject,
+  embedStudioProjectManifest,
+  extractStudioProjectManifest,
+  mapPlayModeToRecordMultiplayer,
+  moveSceneEntity,
+  removeLogicBlock,
+  sanitizeAudioKey,
+  stripStudioProjectManifest,
+  toggleLogicBlock,
+  validateAudioUpload,
+} from './studioBuilderEngine';
 
 test('routingEngine keeps mini-games on games.vz.gay and routes standalone games to *.game.vz.gay', () => {
   const mini = resolveGameDestination({ slug: 'kata-nusantara', routingKind: 'mini' });
@@ -544,21 +646,48 @@ test('classicGameEngines: All 3 Crossword editions match grid intersections 100%
   }
 });
 
-test('catalog integrity: all 31 built-in mini-games are client-only mini routes retained below D1 community games', () => {
+test('catalog integrity: all 65 built-in mini-games across 11 genres are client-only mini routes retained below D1 community games', () => {
   const builtins = SEED_GAMES.filter((g) => Boolean(g.builtinKey));
-  assert.equal(builtins.length, 31);
-  assert.equal(ALLOWED_BUILTIN_KEYS.size, 31);
+  assert.equal(builtins.length, 65);
+  assert.equal(ALLOWED_BUILTIN_KEYS.size, 65);
+  assert.equal(GAME_CATEGORY_LIST.length, 11);
+
   for (const game of builtins) {
     assert.equal(game.routingKind, 'mini');
     assert.ok(ALLOWED_BUILTIN_KEYS.has(game.builtinKey!));
   }
+
+  // Every single one of the 11 genres must have at least 1 published game AND at least 1 online Triple-Mode game
+  for (const cat of GAME_CATEGORY_LIST) {
+    assert.ok(
+      SEED_GAMES.some((g) => g.category === cat && g.status === 'published'),
+      `Category ${cat} should have at least 1 published game`
+    );
+    assert.ok(
+      builtins.some((g) => g.category === cat && g.multiplayer === 'online'),
+      `Category ${cat} should have at least 1 online Triple-Mode game`
+    );
+  }
+
+  // All 3 complexity tiers must be represented across built-in games
+  for (const level of ['simple', 'medium', 'complex'] as const) {
+    assert.ok(
+      builtins.some((g) => g.complexity === level),
+      `Complexity ${level} should be represented in built-in games`
+    );
+  }
+
+  // All 21 built-in online multiplayer games + 1 community-custom engine = 22 registered room types
+  assert.equal(builtins.filter((g) => g.multiplayer === 'online').length, 21);
+  assert.equal(ALLOWED_MULTIPLAYER_GAMES.size, 22);
+  assert.equal(builtins.filter((g) => (g.maxPlayers || 2) > 2).length, 15);
 
   const merged = mergeCatalogWithSeeds(
     [{ id: 'd1-new', slug: 'karya-komunitas', title: 'Karya Komunitas', routing_kind: 'mini' }],
     SEED_GAMES,
   );
   assert.equal(merged[0].slug, 'karya-komunitas');
-  assert.equal(merged.filter((g) => Boolean(g.builtinKey)).length, 31);
+  assert.equal(merged.filter((g) => Boolean(g.builtinKey)).length, 65);
 });
 
 test('seoManager builds dynamic VideoGame JSON-LD and canonical URLs per route', () => {
@@ -944,4 +1073,546 @@ test('newArcadeEngines: Kid-to-teen engines (Animal Memory, Pixel Art, Word Scra
   assert.equal(scrambled.length, 7);
   assert.notEqual(scrambled.join(''), 'PELANGI');
 });
+
+test('genreGamesEngines: Simple tier (Suit, Flag Quiz, Bubble Pop, Blackjack 21) works deterministically', () => {
+  assert.equal(resolveSuitRound('rock', 'scissors'), 'win');
+  assert.equal(resolveSuitRound('shield', 'paper'), 'draw');
+  assert.equal(chooseAdaptiveSuitBotMove(['rock', 'rock', 'rock'], 1), 'paper');
+
+  assert.ok(FLAG_QUESTIONS.length >= 16);
+  assert.ok(SCIENCE_QUESTIONS.length >= 12);
+
+  const grid = createBubbleGrid(2026);
+  grid[7][0] = 1;
+  grid[7][1] = 1;
+  const popped = popBubbleCluster(grid, 7, 0);
+  assert.ok(popped && popped.poppedCount >= 2 && popped.points > 0);
+
+  const deck = createShuffledBlackjackDeck(777);
+  assert.equal(deck.length, 52);
+  const bj = evaluateBlackjackHand([
+    { id: 'A♠', suit: '♠', rank: 'A', value: 11, red: false },
+    { id: 'K♥', suit: '♥', rank: 'K', value: 10, red: true },
+  ]);
+  assert.equal(bj.total, 21);
+  assert.equal(bj.isBlackjack, true);
+
+  const softAceDemoted = evaluateBlackjackHand([
+    { id: 'A♠', suit: '♠', rank: 'A', value: 11, red: false },
+    { id: '9♥', suit: '♥', rank: '9', value: 9, red: true },
+    { id: '5♣', suit: '♣', rank: '5', value: 5, red: false },
+  ]);
+  assert.equal(softAceDemoted.total, 15);
+  assert.equal(softAceDemoted.isBust, false);
+});
+
+test('genreGamesEngines: Medium tier (Uno Warna & Lights Out 5x5) enforces rules and guaranteed solvability', () => {
+  const unoDeck = createUnoDeck(123);
+  assert.equal(unoDeck.length, 108);
+  const top = { id: 't', color: 'red' as const, value: '7' as const };
+  assert.equal(canPlayUnoCard({ id: 'a', color: 'blue', value: '7' }, top, 'red'), true);
+  assert.equal(canPlayUnoCard({ id: 'b', color: 'blue', value: '3' }, top, 'red'), false);
+  assert.equal(canPlayUnoCard({ id: 'w', color: 'wild', value: '+4' }, top, 'red'), true);
+
+  const botPick = chooseUnoBotCard(
+    [
+      { id: '1', color: 'green', value: '2' },
+      { id: '2', color: 'red', value: '+2' },
+      { id: '3', color: 'wild', value: 'wild' },
+    ],
+    top,
+    'red'
+  );
+  assert.equal(botPick?.card.id, '2');
+
+  for (let lvl = 0; lvl < LIGHTS_OUT_SOLUTIONS.length; lvl += 1) {
+    let { grid, solutionClicks } = createLightsOutLevel(lvl);
+    assert.equal(isLightsOutSolved(grid), false);
+    for (const [r, c] of solutionClicks) {
+      grid = toggleLightsCross(grid, r, c);
+    }
+    assert.equal(isLightsOutSolved(grid), true);
+  }
+});
+
+test('genreGamesEngines: Complex tier (Coffee Tycoon, Gomoku 11x11, Battleship 8x8) resolves economy and AI', () => {
+  const startCoffee = createCoffeeTycoonState();
+  const afterDay1 = simulateCoffeeDay(startCoffee);
+  assert.equal(afterDay1.day, 2);
+  assert.ok(afterDay1.totalCupsSold > 0);
+  assert.equal(afterDay1.history.length, 1);
+
+  const gomoku = createGomokuBoard();
+  for (let c = 2; c < 6; c += 1) gomoku[5][c] = 1;
+  // Threat of 4-in-a-row -> Bot must block at (5, 1) or (5, 6)
+  const block = chooseGomokuBotMove(gomoku);
+  assert.ok(block && block[0] === 5 && (block[1] === 1 || block[1] === 6));
+  gomoku[5][6] = 1;
+  assert.equal(checkGomokuWinner(gomoku).winner, 1);
+
+  const fleet = createRandomFleetBoard(42);
+  const totalShipCells = fleet.ships.flat().filter(Boolean).length;
+  const expectedShipCells = SHIP_SPECS.reduce((sum, s) => sum + s.length, 0);
+  assert.equal(totalShipCells, expectedShipCells);
+  const target = chooseBattleshipBotTarget(fleet, 9);
+  assert.ok(target);
+  const shot = fireFleetShot(fleet, target[0], target[1]);
+  assert.notEqual(shot.result, 'invalid');
+});
+
+test('multiplayerEngine: RoomManager enforces seats, turns, idempotent rejoin, rematch, and disconnect cleanup', () => {
+  const mgr = new MultiplayerRoomManager();
+  const room = mgr.createRoom('tic-tac-toe-duel', 'client-a', 'Raka', { size: 3 });
+  assert.equal(room.code.length, 6);
+
+  // Move before P2 joins must be rejected
+  assert.equal(mgr.applyMove(room.code, 'client-a', { index: 4 }).ok, false);
+
+  // P2 joins cleanly
+  const joined = mgr.joinRoom(room.code, 'tic-tac-toe-duel', 'client-b', 'Sari');
+  assert.equal(joined.ok, true);
+  if (joined.ok) assert.equal(joined.seat, 2);
+
+  // Third player cannot join a full room
+  const third = mgr.joinRoom(room.code, 'tic-tac-toe-duel', 'client-c', 'Extra');
+  assert.equal(third.ok, false);
+
+  // P2 cannot play out of turn on turn 1
+  assert.equal(mgr.applyMove(room.code, 'client-b', { index: 0 }).ok, false);
+
+  // P1 plays center (4), then P2 plays corner (0)
+  assert.equal(mgr.applyMove(room.code, 'client-a', { index: 4 }).ok, true);
+  assert.equal(mgr.applyMove(room.code, 'client-b', { index: 0 }).ok, true);
+
+  // Rematch resets board
+  const reset = mgr.rematch(room.code, 'client-a', { size: 3 });
+  assert.ok(reset);
+  assert.equal((reset.state as { moves: number }).moves, 0);
+
+  // Disconnecting both removes room
+  mgr.markDisconnected(room.code, 'client-a');
+  const afterBoth = mgr.markDisconnected(room.code, 'client-b');
+  assert.equal(afterBoth, null);
+  assert.equal(mgr.getRoom(room.code), undefined);
+});
+
+test('multiplayerEngine: All 7 new game engines (TTT, DotsBoxes, MathDuel, Snakes, Ludo, Bomber) behave deterministically', () => {
+  // Tic-Tac-Toe 3x3 Minimax blocks immediate threat
+  let ttt = createTttState(3);
+  ttt = applyTttMove(ttt, 0, 1)!;
+  ttt = applyTttMove(ttt, 4, 2)!;
+  ttt = applyTttMove(ttt, 1, 1)!;
+  assert.equal(chooseTttBotMove(ttt), 2);
+
+  // Dots & Boxes completing a box grants +1 point & extra turn
+  let db = createDotsBoxesState();
+  db = applyDotsBoxesEdge(db, 'h', 0, 0, 1)!;
+  db = applyDotsBoxesEdge(db, 'h', 1, 0, 2)!;
+  db = applyDotsBoxesEdge(db, 'v', 0, 0, 1)!;
+  db = applyDotsBoxesEdge(db, 'v', 0, 1, 2)!;
+  assert.equal(db.scores[2], 1);
+  assert.equal(db.turn, 2);
+
+  // Math Duel shared seed yields identical question and increments score
+  const md = createMathDuelState(999, 10);
+  const q = generateMathDuelQuestion(md.seed, 0);
+  const answered = applyMathDuelAnswer(md, 1, q.answer);
+  assert.equal(answered.correct, true);
+  assert.equal(answered.state.scores[1], 1);
+
+  // Snakes & Ladders climbs ladder from 1 + 3 = 4 -> 25
+  const sl0 = createSnakesLaddersState();
+  const sl1 = rollSnakesLaddersTurn(sl0, 1, 3)!;
+  assert.equal(sl1.positions[1], 25);
+  assert.equal(sl1.lastEvent, 'ladder');
+
+  // Ludo Mini exits base on 6 and grants bonus turn
+  const ludo0 = createLudoMiniState();
+  const ludoRolled = rollLudoDice(ludo0, 1, 6)!;
+  assert.equal(ludoRolled.phase, 'choose');
+  const ludoMoved = applyLudoTokenMove(ludoRolled, 1, 0)!;
+  assert.equal(ludoMoved.tokens[1][0], 0);
+  assert.equal(ludoMoved.turn, 1);
+
+  // Bomber stage and 4-way blast calculation
+  const stage1 = createBomberStage(1);
+  assert.equal(stage1.grid[0][0], 1);
+  assert.equal(stage1.grid[1][1], 0);
+  const blast = computeBomberBlastCells(stage1.grid, 1, 1, 2);
+  assert.ok(blast.flames.length >= 3);
+});
+
+test('multiplayerEngine: Host SSO creation requirement + Guest Access Code multi-user (>2P up to 8P) room joins', () => {
+  // Unauthenticated host cannot create a room
+  assert.equal(validateHostCreationAuth(null).ok, false);
+  assert.equal(validateHostCreationAuth({ isAuthenticated: false, sub: '', name: 'Tamu' }).ok, false);
+
+  // Authenticated SSO user can create a room
+  assert.equal(
+    validateHostCreationAuth({ isAuthenticated: true, sub: 'auth0|host-1', name: 'Host SSO' }).ok,
+    true
+  );
+
+  // Multi-user room (Undercover 3-8P) created by SSO Host, joined by 4 Guest Access Code players
+  const mgr = new MultiplayerRoomManager();
+  const room = mgr.createRoom('undercover-kata-rahasia', 'host-c1', 'Host Raka', {
+    preferredCode: 'VZ9988',
+    authMode: 'sso',
+    hostSub: 'auth0|host-1',
+  });
+  assert.equal(room.code, 'VZ9988');
+  assert.equal(room.maxPlayers, 8);
+  assert.equal(room.players[1]?.authMode, 'sso');
+
+  for (let i = 2; i <= 5; i += 1) {
+    const joined = mgr.joinRoom('VZ9988', 'undercover-kata-rahasia', `guest-c${i}`, `Tamu ${i}`, {
+      authMode: 'access_code',
+    });
+    assert.equal(joined.ok, true);
+    if (joined.ok) {
+      assert.equal(joined.seat, i);
+      assert.equal(mgr.toSnapshot(joined.room).players.length, i);
+    }
+  }
+
+  const snap = mgr.toSnapshot(mgr.getRoom('VZ9988')!);
+  assert.equal(snap.players.length, 5);
+  assert.equal(snap.players[0].authMode, 'sso');
+  assert.equal(snap.players[1].authMode, 'access_code');
+  assert.equal(snap.players[4].authMode, 'access_code');
+});
+
+test('multiplayerEngine: 4 new multi-user/PvP engines (Undercover, PartyQuiz, TypingRace, TankTactical) work deterministically', () => {
+  // 1. Undercover Kata Rahasia (3-8P social deduction)
+  let uc = createUndercoverState(
+    [
+      { seat: 1, name: 'Agen 1' },
+      { seat: 2, name: 'Agen 2' },
+      { seat: 3, name: 'Agen 3' },
+    ],
+    42,
+    5
+  );
+  assert.ok(uc.agents.length >= 5); // Auto-fills with AI bots if <5
+  assert.equal(uc.phase, 'clue');
+  const firstSeat = uc.turnSeat;
+  uc = submitUndercoverClue(uc, firstSeat, 'Harum')!;
+  assert.equal(uc.agents.find((a) => a.seat === firstSeat)?.clue, 'Harum');
+
+  // Submit clues for remaining human agents until phase transitions to 'vote'
+  for (let guard = 0; guard < 10 && uc.phase === 'clue'; guard += 1) {
+    uc = submitUndercoverClue(uc, uc.turnSeat, `Petunjuk${guard}`)!;
+  }
+  assert.equal(uc.phase, 'vote');
+  const voted = castUndercoverVote(uc, 1, 2);
+  assert.ok(voted);
+
+  // 2. Arena Kuis Pesta (2-8P trivia battle royale)
+  let pq = createPartyQuizState(
+    [
+      { seat: 1, name: 'P1' },
+      { seat: 2, name: 'P2' },
+      { seat: 3, name: 'P3' },
+    ],
+    101,
+    6
+  );
+  const q0 = PARTY_QUIZ_BANK[pq.questionIndices[0]];
+  pq = applyPartyQuizAnswer(pq, 1, q0.answerIdx)!;
+  assert.ok(pq.contestants[1].score > 100);
+  pq = applyPartyQuizAnswer(pq, 2, (q0.answerIdx + 1) % 4)!;
+  assert.equal(pq.contestants[2].score, 0);
+  assert.equal(pq.contestants[1].qIdx, 1);
+
+  // 3. Balap Ketik Kilat (2-6P typing sprint)
+  let tr = createTypingRaceState(
+    [
+      { seat: 1, name: 'Racer 1' },
+      { seat: 2, name: 'Racer 2' },
+    ],
+    77
+  );
+  tr = applyTypingRaceProgress(tr, 2, 55, 68);
+  assert.equal(tr.racers[2].progressPct, 55);
+  assert.equal(tr.winnerSeat, null);
+  tr = applyTypingRaceProgress(tr, 2, 100, 74);
+  assert.equal(tr.winnerSeat, 2);
+  assert.equal(tr.racers[2].rank, 1);
+
+  // 4. Duel Tank Taktis PvP (2-4P)
+  let tk = createTankTacticalState([
+    { seat: 1, name: 'Komandan 1' },
+    { seat: 2, name: 'Komandan 2' },
+    { seat: 3, name: 'Komandan 3' },
+  ]);
+  assert.equal(Object.keys(tk.tanks).length, 3);
+  assert.equal(tk.turnSeat, 1);
+  tk = applyTankTacticalAction(tk, 1, { kind: 'shield' })!;
+  assert.equal(tk.tanks[1].shield, true);
+  assert.equal(tk.turnSeat, 2);
+});
+
+test('tripleModeEngines: All 11 new Triple-Mode games (1 per category) execute moves deterministically in solo, local, and room manager', () => {
+  // 1. Arcade: Rebutan Kubah Neon
+  let nd = createNeonDomeState([{ seat: 1, name: 'P1' }, { seat: 2, name: 'P2' }], 101);
+  nd = applyNeonDomeClaim(nd, 1, 0)!;
+  assert.equal(nd.cells[0].claimedBy, 1);
+  assert.equal(nd.turnSeat, 2);
+
+  // 2. Action: Duel Meriam Artileri
+  let art = createArtilleryDuelState([{ seat: 1, name: 'F1' }, { seat: 2, name: 'F2' }], 202);
+  art = applyArtilleryAction(art, 1, 'precision_laser')!;
+  assert.equal(art.forts[2].hp, 75);
+  assert.equal(art.turnSeat, 2);
+
+  // 3. Strategy: Penakluk Teritori 6x6
+  let ter = createTerritoryConquestState([{ seat: 1, name: 'C1' }, { seat: 2, name: 'C2' }]);
+  ter = applyTerritoryMove(ter, 1, 1)!;
+  assert.equal(ter.grid[1], 1);
+  assert.equal(ter.turnSeat, 2);
+
+  // 4. Card: Perang Dek Elemen
+  let card = createElementalCardWarState([{ seat: 1, name: 'C1' }, { seat: 2, name: 'C2' }], 303);
+  card = applyElementalCardPlay(card, 1, 0)!;
+  assert.equal(card.turnSeat, 2);
+  card = applyElementalCardPlay(card, 2, 0)!;
+  assert.equal(card.round, 2);
+
+  // 5. Education: Ekspedisi Peta Nusantara
+  let geo = createGeoNusantaraState([{ seat: 1, name: 'E1' }, { seat: 2, name: 'E2' }], 404);
+  const g0 = GEO_NUSANTARA_BANK[geo.questionIndices[0]];
+  geo = applyGeoNusantaraAnswer(geo, 1, g0.answerIdx)!;
+  assert.ok(geo.explorers[1].score > 100);
+
+  // 6. Casual: Pancing Laguna Tropis
+  let lag = createLagoonFishingState([{ seat: 1, name: 'A1' }, { seat: 2, name: 'A2' }]);
+  lag = applyLagoonCast(lag, 1, 'mutiara')!;
+  assert.ok(lag.scores[1] >= 60);
+
+  // 7. Logic: Pemecah Sandi Logika
+  let mm = createMastermindDuelState([{ seat: 1, name: 'D1' }, { seat: 2, name: 'D2' }], 505);
+  mm = applyMastermindGuess(mm, 1, mm.secret)!;
+  assert.equal(mm.winnerSeat, 1);
+
+  // 8. Word: Sambung Kata Kilat
+  let wc = createWordChainState([{ seat: 1, name: 'W1' }, { seat: 2, name: 'W2' }], 606);
+  const validNext = `${wc.requiredLetter}NGKASA`;
+  wc = applyWordChainSubmit(wc, 1, validNext)!;
+  assert.equal(wc.currentWord, validNext);
+
+  // 9. Memory: Duel Memori Pasangan
+  let mem = createMemoryDuelState([{ seat: 1, name: 'M1' }, { seat: 2, name: 'M2' }], 707);
+  mem = applyMemoryPairPick(mem, 1, 0, 1)!;
+  assert.ok(mem.lastPeek);
+
+  // 10. Simulation: Bursa Niaga Rempah
+  let sp = createSpiceExchangeState([{ seat: 1, name: 'S1' }, { seat: 2, name: 'S2' }]);
+  sp = applySpiceTradeAction(sp, 1, 'dividend')!;
+  assert.equal(sp.merchants[1].gold, 370);
+
+  // 11. Narrative: Sidang Dewan Kerajaan
+  let rc = createRoyalCouncilState([{ seat: 1, name: 'R1' }, { seat: 2, name: 'R2' }]);
+  rc = applyRoyalCouncilVote(rc, 1, 0)!;
+  assert.ok(rc.prestige[1] > 100);
+});
+
+test('soundEngine: supports per-channel volume clamping, independent channel mute/unmute, and genre BGM moods', () => {
+  assert.equal(clampVolume(1.5), 1);
+  assert.equal(clampVolume(-0.2), 0);
+  assert.equal(clampVolume(Number.NaN), 0.5);
+
+  // Muting only BGM leaves SFX & UI audible
+  const bgmMutedState = {
+    volumes: { master: 0.8, ui: 0.75, sfx: 0.9, bgm: 0.5 },
+    muted: { master: false, ui: false, sfx: false, bgm: true },
+  };
+  assert.equal(computeEffectiveGain(bgmMutedState, 'bgm'), 0);
+  assert.ok(computeEffectiveGain(bgmMutedState, 'sfx') > 0.7);
+  assert.ok(computeEffectiveGain(bgmMutedState, 'ui') > 0.5);
+
+  // Muting master silences all channels
+  const masterMutedState = {
+    volumes: { master: 0.8, ui: 0.75, sfx: 0.9, bgm: 0.5 },
+    muted: { master: true, ui: false, sfx: false, bgm: false },
+  };
+  assert.equal(computeEffectiveGain(masterMutedState, 'sfx'), 0);
+  assert.equal(computeEffectiveGain(masterMutedState, 'ui'), 0);
+  assert.equal(computeEffectiveGain(masterMutedState, 'bgm'), 0);
+
+  // Live soundEngine selective toggle verification
+  soundEngine.resetMixer();
+  soundEngine.setMuted(true, 'bgm');
+  assert.equal(soundEngine.isMuted('bgm'), true);
+  assert.equal(soundEngine.isMuted('sfx'), false);
+  assert.equal(soundEngine.getEffectiveVolume('bgm'), 0);
+  assert.ok(soundEngine.getEffectiveVolume('sfx') > 0);
+  soundEngine.resetMixer();
+
+  assert.equal(moodForGameCategory('action_shooter'), 'action');
+  assert.equal(moodForGameCategory('strategy_board'), 'strategy');
+  assert.equal(moodForGameCategory('casual_relax'), 'calm');
+  assert.equal(moodForGameCategory('card_casino'), 'party');
+  assert.equal(moodForGameCategory('arcade_reflex'), 'arcade');
+});
+
+test('studioBuilderEngine: validates audio uploads, moves entities with grid snap, manages logic blocks, and round-trips manifest', () => {
+  assert.equal(sanitizeAudioKey('Boss Battle Theme!!.mp3'), 'boss_battle_theme');
+
+  // Audio upload validation: accepts valid audio, rejects non-audio & oversized files
+  const validAudio = validateAudioUpload({
+    fileName: 'coin.mp3',
+    mimeType: 'audio/mpeg',
+    sizeBytes: 24_000,
+    dataUrl: 'data:audio/mpeg;base64,SUQzAw==',
+    existingTotalBytes: 0,
+  });
+  assert.equal(validAudio.ok, true);
+
+  const invalidMime = validateAudioUpload({
+    fileName: 'evil.exe',
+    mimeType: 'application/octet-stream',
+    sizeBytes: 1000,
+    dataUrl: 'data:audio/mpeg;base64,AAAA',
+    existingTotalBytes: 0,
+  });
+  assert.equal(invalidMime.ok, false);
+
+  const invalidDataUrl = validateAudioUpload({
+    fileName: 'fake.mp3',
+    mimeType: 'audio/mpeg',
+    sizeBytes: 1000,
+    dataUrl: 'data:text/html,<script>alert(1)</script>',
+    existingTotalBytes: 0,
+  });
+  assert.equal(invalidDataUrl.ok, false);
+
+  const oversizedClip = validateAudioUpload({
+    fileName: 'huge.wav',
+    mimeType: 'audio/wav',
+    sizeBytes: MAX_AUDIO_ASSET_BYTES + 1,
+    dataUrl: 'data:audio/wav;base64,UklGRg==',
+    existingTotalBytes: 0,
+  });
+  assert.equal(oversizedClip.ok, false);
+
+  const oversizedBudget = validateAudioUpload({
+    fileName: 'extra.mp3',
+    mimeType: 'audio/mpeg',
+    sizeBytes: 100_000,
+    dataUrl: 'data:audio/mpeg;base64,SUQzAw==',
+    existingTotalBytes: MAX_TOTAL_AUDIO_BYTES - 50_000,
+  });
+  assert.equal(oversizedBudget.ok, false);
+
+  // Drag & drop entity move with 8px grid snap & bounds clamping
+  let proj = createDefaultStudioProject('triple');
+  assert.equal(mapPlayModeToRecordMultiplayer('triple'), 'online');
+  assert.equal(mapPlayModeToRecordMultiplayer('local'), 'local');
+  assert.equal(mapPlayModeToRecordMultiplayer('solo'), undefined);
+
+  proj = moveSceneEntity(proj, 'ent-p1', 103, 999, 8);
+  const movedP1 = proj.entities.find((e) => e.id === 'ent-p1')!;
+  assert.equal(movedP1.x, 104); // snapped to nearest 8
+  assert.equal(movedP1.y, proj.canvasHeight - movedP1.h); // clamped inside stage
+
+  // Logic blocks add, toggle, remove
+  const beforeCount = proj.logicBlocks.length;
+  proj = addLogicBlock(proj, {
+    enabled: true,
+    label: 'Custom Test Block',
+    event: 'on_click_canvas',
+    condition: 'always',
+    conditionValue: 0,
+    action: 'add_score',
+    actionValue: '15',
+  });
+  assert.equal(proj.logicBlocks.length, beforeCount + 1);
+  const newBlk = proj.logicBlocks[proj.logicBlocks.length - 1];
+  proj = toggleLogicBlock(proj, newBlk.id);
+  assert.equal(proj.logicBlocks.find((b) => b.id === newBlk.id)?.enabled, false);
+  proj = removeLogicBlock(proj, newBlk.id);
+  assert.equal(proj.logicBlocks.length, beforeCount);
+
+  // Compile + manifest round-trip + sandboxed document hydration
+  proj.audioAssets.push({
+    id: 'aud-1',
+    key: 'coin_fx',
+    fileName: 'coin.mp3',
+    category: 'sfx',
+    mimeType: 'audio/mpeg',
+    dataUrl: 'data:audio/mpeg;base64,SUQzAw==',
+    sizeBytes: 1024,
+    loop: false,
+    volume: 0.9,
+  });
+  const compiled = compileStudioProjectToBundle(proj, 'Test Arena');
+  assert.ok(compiled.html.includes('vz-canvas'));
+  assert.ok(compiled.js.includes('window.vzAudio'));
+  assert.ok(compiled.js.includes('window.vzGamesBridge.multiplayer'));
+
+  const embeddedJs = embedStudioProjectManifest(compiled.js, proj);
+  const extracted = extractStudioProjectManifest(embeddedJs);
+  assert.ok(extracted);
+  assert.equal(extracted.playMode, 'triple');
+  assert.equal(extracted.audioAssets.length, 1);
+  assert.equal(extracted.audioAssets[0].key, 'coin_fx');
+  assert.equal(stripStudioProjectManifest(embeddedJs).includes('__VZ_STUDIO_MANIFEST_START__'), false);
+
+  const doc = buildSandboxedGameDocument({
+    title: 'Test Arena',
+    html: compiled.html,
+    css: compiled.css,
+    js: embeddedJs,
+  });
+  assert.ok(doc.includes('window.vzAudio'));
+  assert.ok(doc.includes('coin_fx'));
+  assert.ok(doc.includes('vz_mp_send_move'));
+});
+
+test('multiplayerEngine: community-custom room allows Host SSO + Guest Access Code and relays custom moves/scores', () => {
+  // Host must be authenticated via SSO
+  assert.equal(validateHostCreationAuth({ isAuthenticated: false }).ok, false);
+  assert.equal(
+    validateHostCreationAuth({ isAuthenticated: true, sub: 'auth0|creator-1', name: 'Kreator VZ' }).ok,
+    true
+  );
+
+  const mgr = new MultiplayerRoomManager();
+  const room = mgr.createRoom(
+    'community-custom',
+    'host-client',
+    'Kreator VZ',
+    { gameSlug: 'arena-komunitas', hostSub: 'auth0|creator-1', authMode: 'sso' }
+  );
+  assert.equal(room.maxPlayers, 8);
+
+  const guestJoin = mgr.joinRoom(
+    room.code,
+    'community-custom',
+    'guest-client',
+    'Tamu Kode',
+    { authMode: 'access_code' }
+  );
+  assert.equal(guestJoin.ok, true);
+
+  const moveRes = mgr.applyMove(room.code, 'guest-client', {
+    kind: 'coin_collected',
+    score: 75,
+  });
+  assert.equal(moveRes.ok, true);
+  if (moveRes.ok) {
+    const st = moveRes.room.state as {
+      scores: Record<number, number>;
+      events: { seat: number; kind: string; score?: number }[];
+    };
+    assert.equal(st.scores[2], 75);
+    assert.equal(st.events.length, 1);
+    assert.equal(st.events[0].kind, 'coin_collected');
+  }
+});
+
+
+
+
+
 
