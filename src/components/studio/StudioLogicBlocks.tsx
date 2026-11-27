@@ -266,18 +266,19 @@ export function StudioLogicBlocks({
                 </div>
 
                 {/* Event -> Condition -> Action Grid */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 min-w-0">
                   {/* WHEN / SAAT */}
-                  <div className="p-2 rounded-lg bg-white dark:bg-[#13161C] border-l-2 border-l-blue-500 border border-slate-200 dark:border-[#232732] space-y-1">
-                    <span className="block font-mono text-[10px] font-bold text-blue-600 dark:text-blue-400">
-                      {lang === 'id' ? 'SAAT (EVENT)' : 'WHEN (EVENT)'}
+                  <div className="p-2.5 rounded-lg bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] space-y-1 min-w-0">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold text-blue-600 dark:text-blue-400">
+                      <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />
+                      <span>{lang === 'id' ? 'SAAT (EVENT)' : 'WHEN (EVENT)'}</span>
                     </span>
                     <select
                       value={blk.event}
                       onChange={(e) =>
                         updateBlock(blk.id, { event: e.target.value as LogicEventKind })
                       }
-                      className="w-full bg-transparent text-xs font-medium text-slate-900 dark:text-white focus:outline-none"
+                      className="w-full min-w-0 bg-transparent text-xs font-medium text-slate-900 dark:text-white focus:outline-none"
                     >
                       {EVENT_OPTIONS.map((opt) => (
                         <option
@@ -292,11 +293,12 @@ export function StudioLogicBlocks({
                   </div>
 
                   {/* IF / JIKA */}
-                  <div className="p-2 rounded-lg bg-white dark:bg-[#13161C] border-l-2 border-l-amber-500 border border-slate-200 dark:border-[#232732] space-y-1">
-                    <span className="block font-mono text-[10px] font-bold text-amber-600 dark:text-amber-400">
-                      {lang === 'id' ? 'JIKA (KONDISI)' : 'IF (CONDITION)'}
+                  <div className="p-2.5 rounded-lg bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] space-y-1 min-w-0">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
+                      <span>{lang === 'id' ? 'JIKA (KONDISI)' : 'IF (CONDITION)'}</span>
                     </span>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 min-w-0">
                       <select
                         value={blk.condition}
                         onChange={(e) =>
@@ -325,23 +327,24 @@ export function StudioLogicBlocks({
                               conditionValue: Number(e.target.value) || 0,
                             })
                           }
-                          className="w-16 px-1.5 py-0.5 rounded bg-slate-50 dark:bg-[#0B0D11] border border-slate-200 dark:border-[#2A3040] font-mono text-xs text-slate-900 dark:text-white"
+                          className="w-16 px-1.5 py-0.5 rounded bg-slate-50 dark:bg-[#0B0D11] border border-slate-200 dark:border-[#2A3040] font-mono text-xs text-slate-900 dark:text-white shrink-0"
                         />
                       )}
                     </div>
                   </div>
 
                   {/* THEN / MAKA */}
-                  <div className="p-2 rounded-lg bg-white dark:bg-[#13161C] border-l-2 border-l-emerald-500 border border-slate-200 dark:border-[#232732] space-y-1">
-                    <span className="block font-mono text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                      {lang === 'id' ? 'MAKA (AKSI)' : 'THEN (ACTION)'}
+                  <div className="p-2.5 rounded-lg bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] space-y-1 min-w-0">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                      <span>{lang === 'id' ? 'MAKA (AKSI)' : 'THEN (ACTION)'}</span>
                     </span>
                     <select
                       value={blk.action}
                       onChange={(e) =>
                         updateBlock(blk.id, { action: e.target.value as LogicActionKind })
                       }
-                      className="w-full bg-transparent text-xs font-medium text-slate-900 dark:text-white focus:outline-none"
+                      className="w-full min-w-0 bg-transparent text-xs font-medium text-slate-900 dark:text-white focus:outline-none"
                     >
                       {ACTION_OPTIONS.map((opt) => (
                         <option

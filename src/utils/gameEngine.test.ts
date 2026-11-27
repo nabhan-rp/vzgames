@@ -217,6 +217,7 @@ import {
   toggleLogicBlock,
   validateAudioUpload,
 } from './studioBuilderEngine';
+import { computeAudioPopoverPosition } from './audioPopoverPosition';
 
 test('routingEngine keeps mini-games on games.vz.gay and routes standalone games to *.game.vz.gay', () => {
   const mini = resolveGameDestination({ slug: 'kata-nusantara', routingKind: 'mini' });
@@ -1609,6 +1610,54 @@ test('multiplayerEngine: community-custom room allows Host SSO + Guest Access Co
     assert.equal(st.events.length, 1);
     assert.equal(st.events[0].kind, 'coin_collected');
   }
+});
+
+test('audioPopoverPosition: clamps left/right edges, flips upward near bottom, and respects narrow screens', () => {
+  const farLeft = computeAudioPopoverPosition({
+    trigger: { top: 80, bottom: 120, left: 16, right: 92, width: 76, height: 40 },
+    viewportWidth: 1024,
+    viewportHeight: 768,
+    panelWidth: 320,
+    panelHeight: 340,
+    align: 'right',
+  });
+  assert.equal(farLeft.left, 12);
+  assert.equal(farLeft.placement, 'bottom');
+  assert.ok(farLeft.left + farLeft.width <= 1024 - 12);
+
+  const farRight = computeAudioPopoverPosition({
+    trigger: { top: 80, bottom: 120, left: 1360, right: 1424, width: 64, height: 40 },
+    viewportWidth: 1440,
+    viewportHeight: 900,
+    panelWidth: 320,
+    panelHeight: 340,
+    align: 'left',
+  });
+  assert.ok(farRight.left >= 12);
+  assert.ok(farRight.left + farRight.width <= 1440 - 12);
+
+  const nearBottom = computeAudioPopoverPosition({
+    trigger: { top: 760, bottom: 800, left: 900, right: 980, width: 80, height: 40 },
+    viewportWidth: 1280,
+    viewportHeight: 840,
+    panelWidth: 320,
+    panelHeight: 340,
+    align: 'right',
+  });
+  assert.equal(nearBottom.placement, 'top');
+  assert.ok(nearBottom.top >= 12);
+  assert.ok(nearBottom.top + nearBottom.maxHeight <= 760);
+
+  const narrow = computeAudioPopoverPosition({
+    trigger: { top: 100, bottom: 140, left: 12, right: 80, width: 68, height: 40 },
+    viewportWidth: 360,
+    viewportHeight: 720,
+    panelWidth: 320,
+    panelHeight: 340,
+    align: 'right',
+  });
+  assert.ok(narrow.left >= 12);
+  assert.ok(narrow.left + narrow.width <= 360 - 12);
 });
 
 

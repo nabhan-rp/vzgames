@@ -183,20 +183,21 @@ export function PortalHubView({
   const dailyGame = publishedGames.find((g) => g.slug === dailyChallenge.gameSlug) || publishedGames[0];
 
   return (
-    <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-10">
+    <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-10 min-w-0">
       {/* Utility Workspace Toolbar (Host Simulator, Comfort Mode, Lang, Theme) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-[#232732] text-xs">
-        <div className="flex flex-wrap items-center gap-3">
-          <label className="inline-flex items-center gap-2 text-slate-600 dark:text-slate-400">
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-3 pb-4 border-b border-slate-200 dark:border-[#232732] text-xs min-w-0">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 sm:gap-3 w-full sm:w-auto min-w-0">
+          <label className="flex items-center gap-2 text-slate-600 dark:text-slate-400 w-full sm:w-auto min-w-0">
             <Globe className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-            <span className="font-medium whitespace-nowrap">
+            <span className="font-medium whitespace-nowrap shrink-0">
               {lang === 'id' ? 'Host Aktif:' : 'Active Host:'}
             </span>
             <select
               aria-label={lang === 'id' ? 'Pilih host pratinjau' : 'Switch preview host'}
+              data-testid="host-simulator-select"
               value={simulatedHost}
               onChange={(e) => onSelectSimulatedHost(e.target.value)}
-              className="font-mono text-xs bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#2A3040] rounded-lg px-2.5 py-1.5 text-slate-900 dark:text-slate-100 cursor-pointer"
+              className="min-w-0 flex-1 w-full max-w-full sm:flex-none sm:w-auto sm:max-w-[280px] truncate font-mono text-xs bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#2A3040] rounded-lg px-2.5 py-2 sm:py-1.5 text-slate-900 dark:text-slate-100 cursor-pointer"
             >
               <option value="games.vz.gay">games.vz.gay (Portal Dashboard)</option>
               {standaloneHosts.map((g) => (
@@ -210,20 +211,20 @@ export function PortalHubView({
             href="https://play.vz.gay"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors whitespace-nowrap"
+            className="text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors whitespace-nowrap truncate"
           >
             {lang === 'id' ? 'Tampil juga di play.vz.gay ↗' : 'Also surfaced on play.vz.gay ↗'}
           </a>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <AudioMixerControl lang={lang} />
           <PWAInstallButton lang={lang} variant="toolbar" />
           <button
             type="button"
             onClick={onToggleSeniorMode}
             aria-pressed={seniorMode}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               seniorMode
                 ? 'bg-blue-600 text-white border-blue-600'
                 : 'bg-white dark:bg-[#13161C] border-slate-200 dark:border-[#2A3040] text-slate-700 dark:text-slate-200 hover:border-blue-500'
@@ -236,7 +237,7 @@ export function PortalHubView({
             type="button"
             onClick={onToggleLang}
             aria-label="Toggle language"
-            className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-[#2A3040] bg-white dark:bg-[#13161C] font-mono text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 cursor-pointer whitespace-nowrap shrink-0"
+            className="min-h-[40px] sm:min-h-0 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-[#2A3040] bg-white dark:bg-[#13161C] font-mono text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 cursor-pointer whitespace-nowrap shrink-0"
           >
             {lang.toUpperCase()}
           </button>
@@ -244,7 +245,7 @@ export function PortalHubView({
             type="button"
             onClick={onToggleTheme}
             aria-label="Toggle color theme"
-            className="p-1.5 rounded-lg border border-slate-200 dark:border-[#2A3040] bg-white dark:bg-[#13161C] text-slate-700 dark:text-slate-200 hover:border-blue-500 cursor-pointer shrink-0"
+            className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center p-1.5 rounded-lg border border-slate-200 dark:border-[#2A3040] bg-white dark:bg-[#13161C] text-slate-700 dark:text-slate-200 hover:border-blue-500 cursor-pointer shrink-0"
           >
             <Sun className="w-4 h-4 hidden dark:block" />
             <Moon className="w-4 h-4 block dark:hidden" />
@@ -407,13 +408,13 @@ export function PortalHubView({
             ))}
           </div>
 
-          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full lg:w-auto min-w-0 shrink-0">
             <select
               aria-label={lang === 'id' ? 'Filter tingkat kompleksitas' : 'Filter by complexity'}
               data-testid="complexity-filter-select"
               value={complexityFilter}
               onChange={(e) => setComplexityFilter(e.target.value as 'all' | GameComplexity)}
-              className="px-3 py-2 rounded-lg bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#2A3040] text-xs font-medium text-slate-800 dark:text-slate-100 cursor-pointer shrink-0"
+              className="min-w-0 max-w-full px-3 py-2 rounded-lg bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#2A3040] text-xs font-medium text-slate-800 dark:text-slate-100 cursor-pointer shrink-0"
             >
               <option value="all">{t.hub.complexities.all}</option>
               <option value="simple">{t.hub.complexities.simple}</option>
@@ -421,7 +422,7 @@ export function PortalHubView({
               <option value="complex">{t.hub.complexities.complex}</option>
             </select>
 
-            <div className="relative flex-1 sm:w-52">
+            <div className="relative flex-1 min-w-[150px] sm:w-52">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
@@ -705,7 +706,7 @@ export function PortalHubView({
 
       {/* Compact Recent Scores Table */}
       <section aria-label={t.hub.leaderboardTitle} className="space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <Trophy className="w-4 h-4 text-blue-600 dark:text-blue-400" />
             <span>{t.hub.leaderboardTitle}</span>

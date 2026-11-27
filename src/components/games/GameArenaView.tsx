@@ -379,20 +379,21 @@ export function GameArenaView({
       data-compact-mode={isCompactMode ? 'true' : 'false'}
       className={
         isCompactMode
-          ? 'w-full min-h-[100dvh] mx-auto px-2 sm:px-4 py-2 px-safe pt-safe pb-safe bg-[#FAFAFA] dark:bg-[#0B0D11]'
-          : 'max-w-[1200px] mx-auto px-3 sm:px-6 py-4 sm:py-8'
+          ? 'w-full max-w-full min-h-[100dvh] mx-auto px-safe pt-safe pb-safe bg-[#FAFAFA] dark:bg-[#0B0D11]'
+          : 'max-w-[1200px] w-full mx-auto px-3 sm:px-6 py-4 sm:py-8 min-w-0'
       }
     >
+      <div className={isCompactMode ? 'px-2 sm:px-4 py-2 min-w-0' : 'min-w-0'}>
       {/* Arena Context Strip (Automatically slimmed to 1 row in mobile landscape or Focus Play) */}
       <div
         data-testid="arena-context-strip"
         className={
           isCompactMode
-            ? 'flex items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-[#232732]'
-            : 'flex flex-wrap items-center justify-between gap-3 pb-4 sm:pb-5 border-b border-slate-200 dark:border-[#232732]'
+            ? 'flex items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-[#232732] min-w-0'
+            : 'flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 pb-4 sm:pb-5 border-b border-slate-200 dark:border-[#232732] min-w-0'
         }
       >
-        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
           <button
             type="button"
             onClick={() => {
@@ -462,7 +463,7 @@ export function GameArenaView({
             ) : (
               <Maximize2 className="w-3.5 h-3.5" />
             )}
-            <span className="hidden xs:inline sm:inline">
+            <span className="hidden sm:inline">
               {isFocusActive
                 ? lang === 'id'
                   ? 'Keluar Fokus'
@@ -795,6 +796,7 @@ export function GameArenaView({
             </div>
           </div>
         )}
+      </div>
       </div>
     </section>
   );

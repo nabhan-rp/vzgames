@@ -49,8 +49,8 @@ export function RoutingMatrixView({
 
       {/* 2-Column Routing Rule Breakdown */}
       <section className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        <div className="p-6 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] space-y-3">
-          <div className="flex items-center justify-between gap-2">
+        <div className="p-5 sm:p-6 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] space-y-3 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-display font-bold text-base text-slate-900 dark:text-white">
               {lang === 'id' ? '1. Mini-Games (Tetap di Portal)' : '1. Mini-Games (In-Portal)'}
             </span>
@@ -58,7 +58,7 @@ export function RoutingMatrixView({
               routingKind: &quot;mini&quot;
             </span>
           </div>
-          <p className="font-mono text-sm text-slate-900 dark:text-slate-100 bg-[#FAFAFA] dark:bg-[#0B0D11] border border-slate-200 dark:border-[#232732] rounded-lg px-3 py-2">
+          <p className="font-mono text-xs sm:text-sm text-slate-900 dark:text-slate-100 bg-[#FAFAFA] dark:bg-[#0B0D11] border border-slate-200 dark:border-[#232732] rounded-lg px-3 py-2 break-all">
             https://games.vz.gay/play/&lt;slug&gt;
           </p>
           <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
@@ -68,8 +68,8 @@ export function RoutingMatrixView({
           </p>
         </div>
 
-        <div className="p-6 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] space-y-3">
-          <div className="flex items-center justify-between gap-2">
+        <div className="p-5 sm:p-6 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] space-y-3 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-display font-bold text-base text-slate-900 dark:text-white">
               {lang === 'id'
                 ? '2. Game Mandiri (Sub-Subdomain Terisolasi)'
@@ -79,7 +79,7 @@ export function RoutingMatrixView({
               routingKind: &quot;standalone&quot;
             </span>
           </div>
-          <p className="font-mono text-sm text-slate-900 dark:text-slate-100 bg-[#FAFAFA] dark:bg-[#0B0D11] border border-slate-200 dark:border-[#232732] rounded-lg px-3 py-2">
+          <p className="font-mono text-xs sm:text-sm text-slate-900 dark:text-slate-100 bg-[#FAFAFA] dark:bg-[#0B0D11] border border-slate-200 dark:border-[#232732] rounded-lg px-3 py-2 break-all">
             https://&lt;slug&gt;.game.vz.gay
           </p>
           <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
@@ -169,7 +169,7 @@ export function RoutingMatrixView({
           <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
             {lang === 'id' ? 'Tabel Routing Katalog Aktif' : 'Active Catalog Routing Table'}
           </h2>
-          <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
+          <span className="font-mono text-xs text-slate-500 dark:text-slate-400 break-words">
             game.vz.gay → 301 games.vz.gay · play.vz.gay → catalog feed
           </span>
         </div>

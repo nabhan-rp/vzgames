@@ -23,8 +23,8 @@ export function OfflineIndicator({ lang, hasBottomNav }: OfflineIndicatorProps) 
       <WifiOff className="w-4 h-4 text-amber-300 shrink-0" />
       <span>
         {lang === 'id'
-          ? 'Mode Offline Aktif — 21 mini-game bawaan tetap bisa dimainkan tanpa internet.'
-          : 'Offline Mode — All 21 built-in mini-games remain playable offline.'}
+          ? 'Mode Offline Aktif — 65 mini-game bawaan tetap bisa dimainkan tanpa internet.'
+          : 'Offline Mode — All 65 built-in mini-games remain playable offline.'}
       </span>
     </div>
   );

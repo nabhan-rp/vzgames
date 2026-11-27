@@ -244,16 +244,16 @@ export function StudioVisualCanvas({
 
       {/* Interactive Drag & Drop 2D Stage */}
       <div className="space-y-1.5">
-        <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-          <span className="inline-flex items-center gap-1.5">
-            <Move className="w-3.5 h-3.5 text-blue-500" />
+        <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+          <span className="inline-flex items-center gap-1.5 min-w-0">
+            <Move className="w-3.5 h-3.5 text-blue-500 shrink-0" />
             <span>
               {lang === 'id'
                 ? 'Seret objek langsung di kanvas atau seret tombol prefab di atas ke dalam arena.'
                 : 'Drag entities directly on the stage or drag any prefab button above onto the canvas.'}
             </span>
           </span>
-          <span className="font-mono tabular-nums">
+          <span className="font-mono tabular-nums shrink-0">
             {project.canvasWidth}×{project.canvasHeight} · {project.entities.length}{' '}
             {lang === 'id' ? 'objek' : 'entities'}
           </span>
@@ -398,8 +398,8 @@ export function StudioVisualCanvas({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-            <label className="col-span-2 space-y-1">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs min-w-0">
+            <label className="col-span-2 space-y-1 min-w-0">
               <span className="text-[11px] text-slate-500 dark:text-slate-400">
                 {lang === 'id' ? 'Nama Objek' : 'Entity Name'}
               </span>

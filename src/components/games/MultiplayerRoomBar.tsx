@@ -77,24 +77,24 @@ export function MultiplayerRoomBar({
   return (
     <div
       data-testid="multiplayer-mode-bar"
-      className="p-3.5 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] space-y-3"
+      className="p-3 sm:p-3.5 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] space-y-3 min-w-0 max-w-full"
     >
       {/* Mode Selector Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#181C26]">
+      <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+        <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#181C26] max-w-full overflow-x-auto">
           <button
             type="button"
             onClick={() => {
               if (roomCode) onLeaveRoom();
               onSelectMode('bot');
             }}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+            className={`min-h-[38px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
               mode === 'bot'
                 ? 'bg-white dark:bg-[#252B3B] text-slate-900 dark:text-white shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            <Bot className="w-3.5 h-3.5" />
+            <Bot className="w-3.5 h-3.5 shrink-0" />
             <span>vs Bot AI</span>
           </button>
           <button
@@ -103,31 +103,31 @@ export function MultiplayerRoomBar({
               if (roomCode) onLeaveRoom();
               onSelectMode('local2p');
             }}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+            className={`min-h-[38px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
               mode === 'local2p'
                 ? 'bg-white dark:bg-[#252B3B] text-slate-900 dark:text-white shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            <Users className="w-3.5 h-3.5" />
+            <Users className="w-3.5 h-3.5 shrink-0" />
             <span>{localTabLabel}</span>
           </button>
           <button
             type="button"
             onClick={() => onSelectMode('online2p')}
             data-testid="mode-online2p-btn"
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+            className={`min-h-[38px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
               mode === 'online2p'
                 ? 'bg-blue-600 text-white shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            <Wifi className="w-3.5 h-3.5" />
+            <Wifi className="w-3.5 h-3.5 shrink-0" />
             <span>{onlineTabLabel}</span>
           </button>
         </div>
 
-        <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+        <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 min-w-0">
           {mode === 'bot'
             ? lang === 'id'
               ? 'Offline · Lawan Bot AI'
@@ -145,25 +145,25 @@ export function MultiplayerRoomBar({
       {/* Online PvP / Multi-User Lobby: Host (Requires SSO) vs Joiner (Access Code or SSO) */}
       {mode === 'online2p' && !roomCode && (
         <div className="pt-2.5 border-t border-slate-100 dark:border-[#1E232F] space-y-2.5 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-col lg:flex-row lg:flex-wrap lg:items-center lg:justify-between gap-2.5">
             {/* Left: Create Room (Requires SSO Login) */}
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
               {auth.user.isAuthenticated ? (
                 <span
                   data-testid="host-sso-badge"
-                  className="inline-flex items-center gap-1 text-[11px] font-mono text-emerald-700 dark:text-emerald-400"
+                  className="inline-flex items-center gap-1 text-[11px] font-mono text-emerald-700 dark:text-emerald-400 min-w-0 truncate"
                 >
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  <span>SSO: {auth.user.name}</span>
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">SSO: {auth.user.name}</span>
                 </span>
               ) : (
                 <button
                   type="button"
                   onClick={auth.onOpenSso}
                   data-testid="sso-login-create-room-btn"
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer text-left"
                 >
-                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                   <span>
                     {lang === 'id' ? 'Wajib Login SSO untuk Buat Room' : 'SSO Login Required to Host'}
                   </span>
@@ -175,9 +175,9 @@ export function MultiplayerRoomBar({
                 disabled={connecting}
                 onClick={() => onCreateRoom(auth.user.isAuthenticated ? auth.user.name : playerName)}
                 data-testid="create-room-btn"
-                className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                className="min-h-[40px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
               >
-                <ShieldCheck className="w-3.5 h-3.5" />
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                 <span>
                   {connecting
                     ? lang === 'id'
@@ -195,7 +195,7 @@ export function MultiplayerRoomBar({
             </div>
 
             {/* Right: Join Room (Works via 6-char Access Code without Login, or with SSO) */}
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto min-w-0">
               <input
                 type="text"
                 value={playerName}
@@ -203,7 +203,7 @@ export function MultiplayerRoomBar({
                 maxLength={24}
                 placeholder={lang === 'id' ? 'Nama Panggilan' : 'Nickname'}
                 aria-label={lang === 'id' ? 'Nama pemain' : 'Player name'}
-                className="w-28 sm:w-32 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-[#181C26] border border-slate-200 dark:border-[#2A3040] text-slate-900 dark:text-white"
+                className="min-h-[40px] sm:min-h-0 flex-1 min-w-[115px] sm:flex-none sm:w-32 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-[#181C26] border border-slate-200 dark:border-[#2A3040] text-slate-900 dark:text-white"
               />
 
               <input
@@ -215,7 +215,7 @@ export function MultiplayerRoomBar({
                 placeholder={lang === 'id' ? 'KODE AKSES' : 'ACCESS CODE'}
                 aria-label={lang === 'id' ? 'Kode akses room' : 'Room access code'}
                 data-testid="join-room-input"
-                className="w-28 sm:w-32 px-2.5 py-1.5 rounded-lg font-mono uppercase tracking-wider bg-slate-50 dark:bg-[#181C26] border border-slate-200 dark:border-[#2A3040] text-slate-900 dark:text-white"
+                className="min-h-[40px] sm:min-h-0 flex-1 min-w-[115px] sm:flex-none sm:w-32 px-2.5 py-1.5 rounded-lg font-mono uppercase tracking-wider bg-slate-50 dark:bg-[#181C26] border border-slate-200 dark:border-[#2A3040] text-slate-900 dark:text-white"
               />
 
               <button
@@ -223,9 +223,9 @@ export function MultiplayerRoomBar({
                 disabled={connecting || joinCode.length < 4}
                 onClick={() => onJoinRoom(joinCode, playerName)}
                 data-testid="join-room-btn"
-                className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 text-white font-semibold cursor-pointer disabled:opacity-45 whitespace-nowrap"
+                className="min-h-[40px] sm:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 text-white font-semibold cursor-pointer disabled:opacity-45 whitespace-nowrap"
               >
-                <KeyRound className="w-3.5 h-3.5" />
+                <KeyRound className="w-3.5 h-3.5 shrink-0" />
                 <span>{lang === 'id' ? 'Gabung Kode Akses' : 'Join via Code'}</span>
               </button>
             </div>

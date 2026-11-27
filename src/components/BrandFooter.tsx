@@ -27,7 +27,7 @@ export function BrandFooter({
   return (
     <footer className="mt-16 border-t border-slate-200 dark:border-[#232732] bg-white dark:bg-[#0E1117]">
       <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-10 grid grid-cols-1 md:grid-cols-3 gap-8">
-        <div className="space-y-2">
+        <div className="space-y-2 min-w-0">
           <div className="inline-flex items-center gap-2 font-display font-bold text-base text-slate-900 dark:text-white">
             <img
               src="/favicon.svg?v=050"
@@ -44,7 +44,7 @@ export function BrandFooter({
           <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
             {t.footer.sponsor}
           </p>
-          <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400 pt-1">
+          <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400 pt-1 break-words">
             {t.footer.routingNote}
           </p>
         </div>

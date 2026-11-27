@@ -497,7 +497,7 @@ export default function App() {
       }}
     >
     <div
-      className={`min-h-screen flex flex-col bg-[#FAFAFA] dark:bg-[#0B0D11] text-slate-900 dark:text-slate-100 ${
+      className={`min-h-[100dvh] w-full max-w-full overflow-x-clip flex flex-col bg-[#FAFAFA] dark:bg-[#0B0D11] text-slate-900 dark:text-slate-100 ${
         showBottomNav ? 'pb-16 md:pb-0' : ''
       }`}
     >
@@ -512,7 +512,7 @@ export default function App() {
         />
       )}
 
-      <main className="flex-1">
+      <main className="flex-1 w-full min-w-0">
         {activeView === 'hub' && (
           <PortalHubView
             lang={lang}

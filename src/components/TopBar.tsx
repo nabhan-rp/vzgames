@@ -45,20 +45,20 @@ export function TopBar({
 
   return (
     <>
-      <header className="sticky top-0 z-30 bg-[#FAFAFA]/95 dark:bg-[#0B0D11]/95 backdrop-blur-md border-b border-slate-200 dark:border-[#232732] pt-safe">
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-4 md:gap-8 px-safe">
+      <header className="sticky top-0 z-30 w-full max-w-full bg-[#FAFAFA]/95 dark:bg-[#0B0D11]/95 backdrop-blur-md border-b border-slate-200 dark:border-[#232732] pt-safe px-safe">
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-2 sm:gap-4 md:gap-8 min-w-0">
           {/* Zone 1: Single-line Brand Wordmark + Isometric Crystal Cube Emblem */}
           <button
             type="button"
             onClick={() => onNavigate('hub')}
-            className="inline-flex items-center gap-2.5 font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-md"
+            className="inline-flex items-center gap-2 sm:gap-2.5 font-display text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-md"
           >
             <img
               src="/favicon.svg?v=050"
               alt=""
               width={30}
               height={30}
-              className="w-7.5 h-7.5 rounded-lg shrink-0 shadow-xs"
+              className="w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-lg shrink-0 shadow-xs"
             />
             <span>VZ Games</span>
           </button>
@@ -88,11 +88,12 @@ export function TopBar({
           </nav>
 
           {/* Zone 3: Single Primary Action (+ Mobile Menu Button on small screens) */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 min-w-0">
             <button
               type="button"
+              data-testid="topbar-sso-btn"
               onClick={onOpenSso}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 dark:hover:bg-blue-700 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer max-w-[180px]"
+              className="min-h-[40px] inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 rounded-lg bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 dark:hover:bg-blue-700 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer max-w-[138px] sm:max-w-[180px]"
             >
               <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">
@@ -104,7 +105,7 @@ export function TopBar({
               type="button"
               onClick={() => setDrawerOpen(true)}
               aria-label="Open navigation menu"
-              className="md:hidden p-2 rounded-lg border border-slate-200 dark:border-[#232732] text-slate-700 dark:text-slate-200 cursor-pointer"
+              className="md:hidden min-w-[40px] min-h-[40px] inline-flex items-center justify-center p-2 rounded-lg border border-slate-200 dark:border-[#232732] text-slate-700 dark:text-slate-200 cursor-pointer shrink-0"
             >
               <Menu className="w-5 h-5" />
             </button>
