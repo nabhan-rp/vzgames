@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Coins, Heart, Play, RotateCcw, Shield, Sparkles, Trophy } from 'lucide-react';
+import { Coins, FastForward, Heart, Play, RotateCcw, Shield, Sparkles, Trophy } from 'lucide-react';
 import type { Language } from '../../types/games';
 import {
   TD_PATH_COORDS,
@@ -30,6 +30,8 @@ export function BentengNusantaraGame({ lang, onScoreSubmit }: BentengNusantaraGa
   const [baseHp, setBaseHp] = useState(15);
   const [wave, setWave] = useState(1);
   const [waveActive, setWaveActive] = useState(false);
+  const [gameSpeed, setGameSpeed] = useState<1 | 2>(1);
+  const [tileFeedback, setTileFeedback] = useState<string | null>(null);
   const [score, setScore] = useState(0);
   const [campaignWon, setCampaignWon] = useState(false);
   const submittedRef = useRef(false);
@@ -100,10 +102,10 @@ export function BentengNusantaraGame({ lang, onScoreSubmit }: BentengNusantaraGa
         }
         return res.enemies;
       });
-    }, 360);
+    }, gameSpeed === 2 ? 180 : 360);
 
     return () => window.clearInterval(timer);
-  }, [baseHp, gold, isFinished, score, towers, wave, waveActive]);
+  }, [baseHp, gameSpeed, gold, isFinished, score, towers, wave, waveActive]);
 
   const handleStartWave = () => {
     if (waveActive || isFinished) return;
@@ -117,21 +119,43 @@ export function BentengNusantaraGame({ lang, onScoreSubmit }: BentengNusantaraGa
 
     const existingIdx = towers.findIndex((t) => t.r === r && t.c === c);
     if (existingIdx >= 0) {
-      // Upgrade existing tower if player has 45 gold and level < 3
       const existing = towers[existingIdx];
       const upgradeCost = 45 * existing.level;
-      if (existing.level < 3 && gold >= upgradeCost) {
+      if (existing.level >= 3) {
+        setTileFeedback(
+          lang === 'id' ? 'Menara sudah mencapai level maksimum (Lv.3).' : 'Tower is already at max level (Lv.3).'
+        );
+        return;
+      }
+      if (gold >= upgradeCost) {
         setGold((g) => g - upgradeCost);
         setTowers((prev) =>
           prev.map((t, i) => (i === existingIdx ? { ...t, level: t.level + 1 } : t))
         );
+        setTileFeedback(
+          lang === 'id'
+            ? `Menara ditingkatkan ke Lv.${existing.level + 1} (-${upgradeCost} Emas).`
+            : `Tower upgraded to Lv.${existing.level + 1} (-${upgradeCost} Gold).`
+        );
         soundEngine.playPickup();
+      } else {
+        setTileFeedback(
+          lang === 'id'
+            ? `Butuh ${upgradeCost} Emas untuk naik ke Lv.${existing.level + 1}.`
+            : `Need ${upgradeCost} Gold to upgrade to Lv.${existing.level + 1}.`
+        );
+        soundEngine.playHit();
       }
       return;
     }
 
     const spec = TOWER_ARCHETYPES[selectedTowerKind];
     if (gold < spec.cost) {
+      setTileFeedback(
+        lang === 'id'
+          ? `Emas kurang! ${spec.nameId} memerlukan ${spec.cost} Emas.`
+          : `Not enough gold! ${spec.nameEn} costs ${spec.cost} Gold.`
+      );
       soundEngine.playHit();
       return;
     }
@@ -141,6 +165,11 @@ export function BentengNusantaraGame({ lang, onScoreSubmit }: BentengNusantaraGa
       ...prev,
       { r, c, kind: selectedTowerKind, level: 1, cooldown: 0 },
     ]);
+    setTileFeedback(
+      lang === 'id'
+        ? `${spec.nameId} dibangun (-${spec.cost} Emas). Ketuk lagi untuk upgrade.`
+        : `${spec.nameEn} built (-${spec.cost} Gold). Tap again to upgrade.`
+    );
     soundEngine.playClick();
   };
 
@@ -151,6 +180,7 @@ export function BentengNusantaraGame({ lang, onScoreSubmit }: BentengNusantaraGa
     setBaseHp(15);
     setWave(1);
     setWaveActive(false);
+    setTileFeedback(null);
     setScore(0);
     setCampaignWon(false);
     submittedRef.current = false;
@@ -185,59 +215,76 @@ export function BentengNusantaraGame({ lang, onScoreSubmit }: BentengNusantaraGa
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             disabled={waveActive || isFinished}
             onClick={handleStartWave}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-45 text-white text-xs font-semibold cursor-pointer"
+            className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-45 text-white text-xs font-semibold cursor-pointer active:scale-[0.98]"
           >
             <Play className="w-3.5 h-3.5" />
             <span>
               {waveActive
                 ? lang === 'id'
-                  ? `Pertempuran (${enemies.length} musuh)...`
-                  : `Wave Active (${enemies.length} left)...`
+                  ? `Aktif (${enemies.length})...`
+                  : `Active (${enemies.length})...`
                 : lang === 'id'
-                ? `Luncurkan Gelombang ${wave}`
-                : `Launch Wave ${wave}`}
+                ? `Gelombang ${wave}`
+                : `Wave ${wave}`}
             </span>
           </button>
 
           <button
             type="button"
+            onClick={() => setGameSpeed((prev) => (prev === 1 ? 2 : 1))}
+            aria-pressed={gameSpeed === 2}
+            className={`min-h-[42px] inline-flex items-center gap-1 px-3 py-2 rounded-xl border text-xs font-mono font-bold cursor-pointer transition-colors ${
+              gameSpeed === 2
+                ? 'bg-amber-500/15 border-amber-500 text-amber-700 dark:text-amber-300'
+                : 'border-slate-200 dark:border-[#2A3040] text-slate-700 dark:text-slate-200 hover:border-blue-500'
+            }`}
+          >
+            <FastForward className="w-3.5 h-3.5" />
+            <span>{gameSpeed}x</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleReset}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-[#2A3040] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 cursor-pointer"
+            className="min-h-[42px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-[#2A3040] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span>{lang === 'id' ? 'Ulangi' : 'Reset'}</span>
+            <span className="hidden sm:inline">{lang === 'id' ? 'Ulangi' : 'Reset'}</span>
           </button>
         </div>
       </div>
 
-      {/* Buildable Tower Dock */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+      {/* Buildable Tower Dock (Compact 3-col mobile layout to keep 8x5 arena visible) */}
+      <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5">
         {(Object.keys(TOWER_ARCHETYPES) as TowerArchetypeKey[]).map((key) => {
           const spec = TOWER_ARCHETYPES[key];
           const active = selectedTowerKind === key;
+          const emoji = key === 'archer' ? '🏹' : key === 'cannon' ? '💣' : '❄️';
           return (
             <button
               key={key}
               type="button"
               onClick={() => setSelectedTowerKind(key)}
-              className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${
+              className={`min-h-[54px] p-2 sm:p-3 rounded-xl border text-left transition-colors cursor-pointer active:scale-[0.98] ${
                 active
                   ? 'bg-blue-50 dark:bg-blue-950/35 border-blue-500 text-slate-900 dark:text-white'
                   : 'bg-slate-50 dark:bg-[#0B0D11] border-slate-200 dark:border-[#1E232F] text-slate-700 dark:text-slate-300'
               }`}
             >
-              <div className="flex items-center justify-between text-xs font-bold">
-                <span>{lang === 'id' ? spec.nameId : spec.nameEn}</span>
-                <span className="font-mono text-amber-600 dark:text-amber-400">
-                  {spec.cost} Emas
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 text-[11px] sm:text-xs font-bold">
+                <span className="truncate">
+                  {emoji} {lang === 'id' ? spec.nameId : spec.nameEn}
+                </span>
+                <span className="font-mono text-amber-600 dark:text-amber-400 shrink-0">
+                  {spec.cost}g
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+              <p className="hidden sm:block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                 {lang === 'id' ? spec.roleId : spec.roleEn}
               </p>
             </button>
@@ -271,7 +318,7 @@ export function BentengNusantaraGame({ lang, onScoreSubmit }: BentengNusantaraGa
       )}
 
       {/* 8x5 Tactical Grid Arena */}
-      <div className="grid grid-cols-8 gap-1.5 p-3 rounded-2xl bg-[#0D131A] border border-slate-800 select-none">
+      <div className="grid grid-cols-8 gap-1 sm:gap-1.5 p-1.5 sm:p-3 rounded-2xl bg-[#0D131A] border border-slate-800 select-none touch-none">
         {Array.from({ length: 5 }).map((_, r) =>
           Array.from({ length: 8 }).map((__, c) => {
             const pathIndex = TD_PATH_COORDS.findIndex(([pr, pc]) => pr === r && pc === c);
@@ -350,9 +397,10 @@ export function BentengNusantaraGame({ lang, onScoreSubmit }: BentengNusantaraGa
       <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
         <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
         <span>
-          {lang === 'id'
-            ? 'Tips Taktis: Klik petak hijau di sekitar jalur untuk membangun menara, atau klik menara yang sudah ada untuk meningkatkan levelnya (Lv.2 / Lv.3).'
-            : 'Tactical Tip: Click green tiles beside the road to build a tower, or click an existing tower to upgrade it (Lv.2 / Lv.3).'}
+          {tileFeedback ||
+            (lang === 'id'
+              ? 'Tips Taktis: Ketuk petak hijau di sekitar jalur untuk membangun menara, atau ketuk menara untuk upgrade (Lv.2 / Lv.3).'
+              : 'Tactical Tip: Tap green tiles beside the road to build a tower, or tap an existing tower to upgrade it (Lv.2 / Lv.3).')}
         </span>
       </p>
     </div>

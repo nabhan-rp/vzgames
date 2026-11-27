@@ -211,7 +211,7 @@ export function DamTaktisGame({ lang, onScoreSubmit }: DamTaktisGameProps) {
         <button
           type="button"
           onClick={resetGame}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-[#2A3040] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 cursor-pointer"
+          className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-[#2A3040] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 cursor-pointer active:scale-[0.98]"
         >
           <RotateCcw className="w-3.5 h-3.5" />
           <span>{lang === 'id' ? 'Ulangi' : 'Reset'}</span>
@@ -276,7 +276,7 @@ export function DamTaktisGame({ lang, onScoreSubmit }: DamTaktisGameProps) {
       )}
 
       {/* 8x8 Checkers Board */}
-      <div className="grid grid-cols-8 border-2 border-slate-700 dark:border-slate-500 rounded-xl overflow-hidden max-w-[440px] mx-auto shadow-md select-none">
+      <div className="grid grid-cols-8 border-2 border-slate-700 dark:border-slate-500 rounded-xl overflow-hidden w-full max-w-[440px] mx-auto shadow-md select-none touch-none">
         {board.map((row, r) =>
           row.map((piece, c) => {
             const isDark = (r + c) % 2 === 1;
@@ -307,10 +307,10 @@ export function DamTaktisGame({ lang, onScoreSubmit }: DamTaktisGameProps) {
               >
                 {targetMove && (
                   <span
-                    className={`w-4 h-4 sm:w-5 sm:h-5 rounded-full ${
+                    className={`w-5 h-5 sm:w-5 sm:h-5 rounded-full ${
                       targetMove.captured.length > 0
-                        ? 'bg-amber-400 ring-4 ring-rose-500/70'
-                        : 'bg-emerald-400/90 ring-2 ring-white'
+                        ? 'bg-amber-400 ring-4 ring-rose-500/80'
+                        : 'bg-emerald-400/95 ring-2 ring-white'
                     }`}
                   />
                 )}

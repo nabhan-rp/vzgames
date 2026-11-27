@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { evaluateMobileViewport } from '../hooks/useMobileViewport';
 import {
   buildSandboxedGameDocument,
   resolveGameDestination,
@@ -782,4 +783,19 @@ test('complexGameEngines: Benteng Nusantara TD spawns waves, fires towers, and a
   assert.ok(tickRes.score > 0);
 });
 
+test('useMobileViewport: evaluateMobileViewport accurately classifies portrait, compact landscape, and desktop viewports', () => {
+  const iphonePortrait = evaluateMobileViewport(390, 844);
+  assert.equal(iphonePortrait.isMobilePortrait, true);
+  assert.equal(iphonePortrait.isMobileLandscape, false);
 
+  const iphoneLandscape = evaluateMobileViewport(844, 390);
+  assert.equal(iphoneLandscape.isMobilePortrait, false);
+  assert.equal(iphoneLandscape.isMobileLandscape, true);
+
+  const largePhoneLandscape = evaluateMobileViewport(932, 430);
+  assert.equal(largePhoneLandscape.isMobileLandscape, true);
+
+  const desktop = evaluateMobileViewport(1440, 900);
+  assert.equal(desktop.isMobilePortrait, false);
+  assert.equal(desktop.isMobileLandscape, false);
+});

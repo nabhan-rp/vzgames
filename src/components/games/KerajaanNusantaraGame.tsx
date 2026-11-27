@@ -193,21 +193,33 @@ export function KerajaanNusantaraGame({ lang, onScoreSubmit }: KerajaanNusantara
       </div>
 
       {/* 4 Resource Pillar Meters */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
         {pillars.map((p) => {
           const Icon = p.icon;
+          const isCritical = p.val <= 20;
           return (
             <div
               key={p.key}
-              className="p-3 rounded-xl bg-slate-50 dark:bg-[#0B0D11] border border-slate-200 dark:border-[#1E232F] space-y-2"
+              className={`p-3 rounded-xl border space-y-2 transition-colors ${
+                isCritical
+                  ? 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-400 dark:border-rose-700'
+                  : 'bg-slate-50 dark:bg-[#0B0D11] border-slate-200 dark:border-[#1E232F]'
+              }`}
             >
               <div className="flex items-center justify-between text-xs font-semibold">
                 <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-300">
                   <Icon className="w-3.5 h-3.5" />
                   <span>{p.label}</span>
                 </span>
-                <span className="font-mono font-bold tabular-nums text-slate-900 dark:text-white">
+                <span
+                  className={`font-mono font-bold tabular-nums ${
+                    isCritical
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : 'text-slate-900 dark:text-white'
+                  }`}
+                >
                   {p.val}
+                  {isCritical ? '!' : ''}
                 </span>
               </div>
               <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
@@ -228,12 +240,12 @@ export function KerajaanNusantaraGame({ lang, onScoreSubmit }: KerajaanNusantara
             ? 'Infrastruktur Kerajaan (Biaya 18 Kas Emas):'
             : 'Royal Infrastructure (Cost 18 Treasury):'}
         </span>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
           <button
             type="button"
             disabled={builtGranary || meters.treasury < 25 || isFinished}
             onClick={() => handleBuildProject('granary')}
-            className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/35 text-emerald-900 dark:text-emerald-200 disabled:opacity-45 cursor-pointer"
+            className="min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/35 text-emerald-900 dark:text-emerald-200 disabled:opacity-45 cursor-pointer active:scale-[0.98]"
           >
             {builtGranary
               ? lang === 'id'
@@ -247,7 +259,7 @@ export function KerajaanNusantaraGame({ lang, onScoreSubmit }: KerajaanNusantara
             type="button"
             disabled={builtFortress || meters.treasury < 25 || isFinished}
             onClick={() => handleBuildProject('fortress')}
-            className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-blue-300 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/35 text-blue-900 dark:text-blue-200 disabled:opacity-45 cursor-pointer"
+            className="min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold border border-blue-300 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/35 text-blue-900 dark:text-blue-200 disabled:opacity-45 cursor-pointer active:scale-[0.98]"
           >
             {builtFortress
               ? lang === 'id'
@@ -281,7 +293,7 @@ export function KerajaanNusantaraGame({ lang, onScoreSubmit }: KerajaanNusantara
                 key={idx}
                 type="button"
                 onClick={() => handleDecision(choice)}
-                className="p-3.5 rounded-xl bg-white dark:bg-[#161B26] border border-slate-300 dark:border-[#2A3244] hover:border-blue-500 text-left space-y-1.5 cursor-pointer transition-colors"
+                className="min-h-[64px] p-4 rounded-xl bg-white dark:bg-[#161B26] border border-slate-300 dark:border-[#2A3244] hover:border-blue-500 text-left space-y-1.5 cursor-pointer transition-transform active:scale-[0.98]"
               >
                 <div className="font-display text-sm font-bold text-slate-900 dark:text-white">
                   {lang === 'id' ? choice.labelId : choice.labelEn}

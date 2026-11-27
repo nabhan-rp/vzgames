@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ExternalLink, Globe, ShieldCheck, Trophy } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Globe, Maximize2, Minimize2, ShieldCheck, Trophy } from 'lucide-react';
 import type { GameRecord, Language } from '../../types/games';
 import {
   buildSandboxedGameDocument,
@@ -63,6 +63,10 @@ interface GameArenaViewProps {
   game: GameRecord;
   lang: Language;
   isStandaloneHostMode: boolean;
+  isCompactMode: boolean;
+  isAutoLandscapeCompact: boolean;
+  isManualFocus: boolean;
+  onToggleFocusMode: () => void;
   onBackToPortal: () => void;
   onRecordScore: (gameSlug: string, score: number, metricLabel: string) => void;
 }
@@ -71,12 +75,41 @@ export function GameArenaView({
   game,
   lang,
   isStandaloneHostMode,
+  isCompactMode,
+  isAutoLandscapeCompact,
+  isManualFocus,
+  onToggleFocusMode,
   onBackToPortal,
   onRecordScore,
 }: GameArenaViewProps) {
   const [lastScoreBanner, setLastScoreBanner] = useState<string | null>(null);
+  const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
+  const arenaContainerRef = useRef<HTMLElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const destination = resolveGameDestination(game);
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      setIsNativeFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
+  }, []);
+
+  const handleToggleFocusPlay = useCallback(async () => {
+    const nextManual = !isManualFocus;
+    onToggleFocusMode();
+
+    try {
+      if (nextManual && !document.fullscreenElement && arenaContainerRef.current?.requestFullscreen) {
+        await arenaContainerRef.current.requestFullscreen();
+      } else if (!nextManual && document.fullscreenElement && document.exitFullscreen) {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // iOS Safari or sandboxed iframes cleanly fall back to CSS Viewport Focus Mode
+    }
+  }, [isManualFocus, onToggleFocusMode]);
 
   const handleScoreSubmit = useCallback(
     (score: number, metricLabel: string) => {
@@ -115,54 +148,127 @@ export function GameArenaView({
     });
   }, [game.builtinKey, game.sourceCss, game.sourceHtml, game.sourceJs, game.title]);
 
+  const isFocusActive = isManualFocus || isNativeFullscreen;
+
   return (
-    <section className="max-w-[1200px] mx-auto px-3 sm:px-6 py-4 sm:py-8">
-      {/* Arena Context Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-slate-200 dark:border-[#232732]">
-        <div className="flex items-center gap-3 min-w-0">
+    <section
+      ref={arenaContainerRef}
+      data-compact-mode={isCompactMode ? 'true' : 'false'}
+      className={
+        isCompactMode
+          ? 'w-full min-h-[100dvh] mx-auto px-2 sm:px-4 py-2 px-safe pt-safe pb-safe bg-[#FAFAFA] dark:bg-[#0B0D11]'
+          : 'max-w-[1200px] mx-auto px-3 sm:px-6 py-4 sm:py-8'
+      }
+    >
+      {/* Arena Context Strip (Automatically slimmed to 1 row in mobile landscape or Focus Play) */}
+      <div
+        data-testid="arena-context-strip"
+        className={
+          isCompactMode
+            ? 'flex items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-[#232732]'
+            : 'flex flex-wrap items-center justify-between gap-3 pb-4 sm:pb-5 border-b border-slate-200 dark:border-[#232732]'
+        }
+      >
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
           <button
             type="button"
-            onClick={onBackToPortal}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-[#2A3040] bg-white dark:bg-[#13161C] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 cursor-pointer whitespace-nowrap shrink-0"
+            onClick={() => {
+              if (document.fullscreenElement && document.exitFullscreen) {
+                document.exitFullscreen().catch(() => {});
+              }
+              onBackToPortal();
+            }}
+            className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-[#2A3040] bg-white dark:bg-[#13161C] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 cursor-pointer whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>{lang === 'id' ? 'Kembali ke games.vz.gay' : 'Back to games.vz.gay'}</span>
+            <span className={isCompactMode ? 'hidden sm:inline' : ''}>
+              {lang === 'id' ? 'Kembali' : 'Back'}
+            </span>
           </button>
 
           <div className="min-w-0">
-            <h1 className="font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-white truncate">
+            <h1
+              className={`font-display font-bold text-slate-900 dark:text-white truncate ${
+                isCompactMode ? 'text-sm sm:text-base' : 'text-lg sm:text-xl'
+              }`}
+            >
               {game.title}
             </h1>
-            <p className="font-mono text-xs text-slate-500 dark:text-slate-400 truncate">
-              {destination.displayHost} · v{game.version} · {game.authorName}
-            </p>
+            {!isCompactMode && (
+              <p className="font-mono text-xs text-slate-500 dark:text-slate-400 truncate">
+                {destination.displayHost} · v{game.version} · {game.authorName}
+              </p>
+            )}
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 shrink-0">
           {lastScoreBanner && (
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+            <span className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
               <Trophy className="w-3.5 h-3.5" />
               <span>{lastScoreBanner}</span>
             </span>
           )}
-          {game.routingKind === 'standalone' && (
+
+          <button
+            type="button"
+            onClick={() => {
+              void handleToggleFocusPlay();
+            }}
+            data-testid="focus-play-toggle"
+            aria-pressed={isFocusActive}
+            title={
+              isFocusActive
+                ? lang === 'id'
+                  ? 'Keluar dari Mode Fokus'
+                  : 'Exit Focus Play'
+                : lang === 'id'
+                ? 'Aktifkan Mode Fokus / Layar Penuh'
+                : 'Enable Focus Play / Fullscreen'
+            }
+            className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              isFocusActive
+                ? 'bg-blue-600 border-blue-600 text-white'
+                : 'border-slate-200 dark:border-[#2A3040] bg-white dark:bg-[#13161C] text-slate-700 dark:text-slate-200 hover:border-blue-500'
+            }`}
+          >
+            {isFocusActive ? (
+              <Minimize2 className="w-3.5 h-3.5" />
+            ) : (
+              <Maximize2 className="w-3.5 h-3.5" />
+            )}
+            <span className="hidden xs:inline sm:inline">
+              {isFocusActive
+                ? lang === 'id'
+                  ? 'Keluar Fokus'
+                  : 'Exit Focus'
+                : isAutoLandscapeCompact
+                ? lang === 'id'
+                  ? 'Layar Penuh'
+                  : 'Fullscreen'
+                : lang === 'id'
+                ? 'Mode Fokus'
+                : 'Focus Play'}
+            </span>
+          </button>
+
+          {!isCompactMode && game.routingKind === 'standalone' && (
             <a
               href={destination.productionUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 dark:hover:bg-blue-700 text-white text-xs font-semibold whitespace-nowrap shrink-0"
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 dark:hover:bg-blue-700 text-white text-xs font-semibold whitespace-nowrap shrink-0"
             >
               <Globe className="w-3.5 h-3.5" />
-              <span>{destination.displayHost}</span>
+              <span className="hidden sm:inline">{destination.displayHost}</span>
               <ExternalLink className="w-3 h-3" />
             </a>
           )}
         </div>
       </div>
 
-      {/* Standalone Host Banner when previewing *.game.vz.gay */}
-      {isStandaloneHostMode && (
+      {/* Standalone Host Banner when previewing *.game.vz.gay (hidden in compact mode to preserve space) */}
+      {isStandaloneHostMode && !isCompactMode && (
         <div className="mt-4 px-4 py-3 rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/60 flex flex-wrap items-center justify-between gap-2 text-xs text-blue-950 dark:text-blue-200">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 shrink-0" />
@@ -180,7 +286,7 @@ export function GameArenaView({
       <MobileOrientationBanner builtinKey={game.builtinKey} lang={lang} />
 
       {/* Playable Game Viewport */}
-      <div className="mt-5 sm:mt-6">
+      <div className={isCompactMode ? 'mt-2.5' : 'mt-5 sm:mt-6'}>
         <Suspense
           fallback={
             <div className="max-w-xl mx-auto p-10 rounded-2xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] text-center text-sm text-slate-500 dark:text-slate-400">
@@ -262,7 +368,9 @@ export function GameArenaView({
               srcDoc={sandboxDoc}
               sandbox="allow-scripts"
               referrerPolicy="no-referrer"
-              className="w-full h-[460px] sm:h-[540px] border-0 block"
+              className={`w-full border-0 block ${
+                isCompactMode ? 'h-[calc(100dvh-76px)] min-h-[260px]' : 'h-[460px] sm:h-[540px]'
+              }`}
             />
           </div>
         )}

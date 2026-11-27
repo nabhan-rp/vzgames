@@ -21,6 +21,7 @@ import type {
 } from '../types/games';
 import { resolveGameDestination } from '../utils/routingEngine';
 import { GameIcon } from './GameIcon';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface PortalHubViewProps {
   lang: Language;
@@ -140,7 +141,8 @@ export function PortalHubView({
           </a>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <PWAInstallButton lang={lang} variant="toolbar" />
           <button
             type="button"
             onClick={onToggleSeniorMode}

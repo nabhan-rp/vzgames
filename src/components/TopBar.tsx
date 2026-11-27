@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Menu, ShieldCheck, X } from 'lucide-react';
 import { getCopy } from '../data/i18n';
 import type { ActiveView, AuthUser, Language } from '../types/games';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface TopBarProps {
   lang: Language;
@@ -44,8 +45,8 @@ export function TopBar({
 
   return (
     <>
-      <header className="sticky top-0 z-30 bg-[#FAFAFA]/95 dark:bg-[#0B0D11]/95 border-b border-slate-200 dark:border-[#232732]">
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
+      <header className="sticky top-0 z-30 bg-[#FAFAFA]/95 dark:bg-[#0B0D11]/95 backdrop-blur-md border-b border-slate-200 dark:border-[#232732] pt-safe">
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-4 md:gap-8 px-safe">
           {/* Zone 1: Single-line Brand Wordmark + Isometric Crystal Cube Emblem */}
           <button
             type="button"
@@ -162,16 +163,19 @@ export function TopBar({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setDrawerOpen(false);
-                onOpenSso();
-              }}
-              className="w-full py-2.5 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold cursor-pointer"
-            >
-              {user.isAuthenticated ? user.email || user.name : t.nav.signIn}
-            </button>
+            <div className="space-y-2.5 pb-safe">
+              <PWAInstallButton lang={lang} variant="drawer" />
+              <button
+                type="button"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  onOpenSso();
+                }}
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold cursor-pointer"
+              >
+                {user.isAuthenticated ? user.email || user.name : t.nav.signIn}
+              </button>
+            </div>
           </div>
         </div>
       )}

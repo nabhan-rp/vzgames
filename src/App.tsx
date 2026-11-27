@@ -4,6 +4,8 @@ import { BrandFooter } from './components/BrandFooter';
 import { CreatorStudioView } from './components/CreatorStudioView';
 import { GameArenaView } from './components/games/GameArenaView';
 import { ChangelogView, LegalCenterView } from './components/LegalAndChangelogView';
+import { MobileBottomNav } from './components/MobileBottomNav';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { PortalHubView } from './components/PortalHubView';
 import { RoutingMatrixView } from './components/RoutingAndCloudflareView';
 import { TopBar } from './components/TopBar';
@@ -21,6 +23,7 @@ const AbuseInboxView = lazy(() =>
 import { SEED_GAMES, SEED_SCORES, getDailyChallengeForToday } from './data/seedGames';
 import { useAuthSession } from './hooks/useAuthSession';
 import { useLanguage } from './hooks/useLanguage';
+import { useMobileViewport } from './hooks/useMobileViewport';
 import { useTheme } from './hooks/useTheme';
 import type {
   ActiveView,
@@ -99,6 +102,7 @@ export default function App() {
   const { lang, toggleLang } = useLanguage();
   const { toggleTheme, seniorMode, setSeniorMode } = useTheme();
   const auth = useAuthSession();
+  const viewport = useMobileViewport();
 
   const initialRoute = useMemo(() => parseRouteFromLocation(), []);
   const [activeView, setActiveView] = useState<ActiveView>(initialRoute.view);
@@ -106,6 +110,7 @@ export default function App() {
   const [legalTab, setLegalTab] = useState<LegalTab>(initialRoute.legalTab);
   const [simulatedHost, setSimulatedHost] = useState<string>(initialRoute.simulatedHost);
   const [ssoModalOpen, setSsoModalOpen] = useState(false);
+  const [manualFocusPlay, setManualFocusPlay] = useState(false);
 
   const [games, setGames] = useState<GameRecord[]>(SEED_GAMES);
   const [scores, setScores] = useState<ScoreEntry[]>(SEED_SCORES);
@@ -179,6 +184,9 @@ export default function App() {
   useEffect(() => {
     if (activeView !== 'play_mini') {
       document.body.dataset.state = activeView;
+    }
+    if (activeView !== 'play_mini' && activeView !== 'standalone_host') {
+      setManualFocusPlay(false);
     }
   }, [activeView]);
 
@@ -452,16 +460,27 @@ export default function App() {
     });
   }, [activeGame, activeView, lang, legalTab]);
 
+  const isPlayingView = activeView === 'play_mini' || activeView === 'standalone_host';
+  const isCompactFocusActive =
+    isPlayingView && Boolean(activeGame) && (manualFocusPlay || viewport.isMobileLandscape);
+  const showBottomNav = !isCompactFocusActive;
+
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAFAFA] dark:bg-[#0B0D11] text-slate-900 dark:text-slate-100">
-      <TopBar
-        lang={lang}
-        activeView={activeView}
-        user={auth.user}
-        isAdminOwner={auth.isAdminOwner}
-        onNavigate={navigateView}
-        onOpenSso={() => setSsoModalOpen(true)}
-      />
+    <div
+      className={`min-h-screen flex flex-col bg-[#FAFAFA] dark:bg-[#0B0D11] text-slate-900 dark:text-slate-100 ${
+        showBottomNav ? 'pb-16 md:pb-0' : ''
+      }`}
+    >
+      {!isCompactFocusActive && (
+        <TopBar
+          lang={lang}
+          activeView={activeView}
+          user={auth.user}
+          isAdminOwner={auth.isAdminOwner}
+          onNavigate={navigateView}
+          onOpenSso={() => setSsoModalOpen(true)}
+        />
+      )}
 
       <main className="flex-1">
         {activeView === 'hub' && (
@@ -488,7 +507,14 @@ export default function App() {
             game={activeGame}
             lang={lang}
             isStandaloneHostMode={activeView === 'standalone_host'}
-            onBackToPortal={() => navigateView('hub')}
+            isCompactMode={isCompactFocusActive}
+            isAutoLandscapeCompact={viewport.isMobileLandscape}
+            isManualFocus={manualFocusPlay}
+            onToggleFocusMode={() => setManualFocusPlay((prev) => !prev)}
+            onBackToPortal={() => {
+              setManualFocusPlay(false);
+              navigateView('hub');
+            }}
             onRecordScore={handleRecordScore}
           />
         )}
@@ -588,13 +614,26 @@ export default function App() {
         {activeView === 'changelog' && <ChangelogView lang={lang} />}
       </main>
 
-      {activeView !== 'play_mini' && (
+      {activeView !== 'play_mini' && !isCompactFocusActive && (
         <BrandFooter
           lang={lang}
           onOpenLegal={openLegalTab}
           onNavigate={navigateView}
         />
       )}
+
+      {showBottomNav && (
+        <MobileBottomNav
+          lang={lang}
+          activeView={activeView}
+          user={auth.user}
+          isAdminOwner={auth.isAdminOwner}
+          onNavigate={navigateView}
+          onOpenSso={() => setSsoModalOpen(true)}
+        />
+      )}
+
+      <OfflineIndicator lang={lang} hasBottomNav={showBottomNav} />
 
       <Auth0Modal
         isOpen={ssoModalOpen}

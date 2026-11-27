@@ -132,7 +132,7 @@ export function JaringanEnergiGame({ lang, onScoreSubmit }: JaringanEnergiGamePr
             type="button"
             onClick={handleHintAlignOne}
             disabled={isSolved}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-300 dark:border-amber-700/70 bg-amber-50 dark:bg-amber-950/35 text-xs font-semibold text-amber-800 dark:text-amber-300 disabled:opacity-40 cursor-pointer"
+            className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-300 dark:border-amber-700/70 bg-amber-50 dark:bg-amber-950/35 text-xs font-semibold text-amber-800 dark:text-amber-300 disabled:opacity-40 cursor-pointer active:scale-[0.98]"
           >
             <Lightbulb className="w-3.5 h-3.5" />
             <span>{lang === 'id' ? 'Kunci 1 Jalur' : 'Lock 1 Conduit'}</span>
@@ -140,7 +140,7 @@ export function JaringanEnergiGame({ lang, onScoreSubmit }: JaringanEnergiGamePr
           <button
             type="button"
             onClick={() => selectLevel(levelIdx)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-[#2A3040] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 cursor-pointer"
+            className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-[#2A3040] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 cursor-pointer active:scale-[0.98]"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>{lang === 'id' ? 'Ulangi' : 'Reset'}</span>
@@ -204,7 +204,7 @@ export function JaringanEnergiGame({ lang, onScoreSubmit }: JaringanEnergiGamePr
       )}
 
       {/* 5x5 Circuit Board */}
-      <div className="grid grid-cols-5 gap-2 max-w-[400px] mx-auto p-3 rounded-2xl bg-[#0B0D11] border border-slate-800">
+      <div className="grid grid-cols-5 gap-2 max-w-[400px] mx-auto p-2.5 sm:p-3 rounded-2xl bg-[#0B0D11] border border-slate-800 select-none touch-none">
         {grid.map((row, r) =>
           row.map((tile, c) => {
             const openings = getTileOpenings(tile.kind, tile.rotation);
@@ -219,7 +219,7 @@ export function JaringanEnergiGame({ lang, onScoreSubmit }: JaringanEnergiGamePr
                 type="button"
                 aria-label={`Circuit Row ${r + 1} Col ${c + 1} ${tile.kind}`}
                 onClick={() => handleRotateTile(r, c)}
-                className={`aspect-square rounded-xl border-2 relative flex items-center justify-center cursor-pointer transition-colors ${glowClass} ${
+                className={`min-h-[48px] aspect-square rounded-xl border-2 relative flex items-center justify-center cursor-pointer transition-transform active:scale-95 ${glowClass} ${
                   tile.locked ? 'ring-1 ring-amber-400/60' : 'hover:border-slate-600'
                 }`}
               >
