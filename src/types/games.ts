@@ -36,7 +36,12 @@ export type BuiltinGameKey =
   | 'kuis-nusantara'
   | 'tts-mini'
   | 'ular-neon'
-  | 'pemecah-bata';
+  | 'pemecah-bata'
+  | 'dam-taktis'
+  | 'jaringan-energi'
+  | 'duel-kartu-strategi'
+  | 'kerajaan-nusantara'
+  | 'benteng-nusantara';
 
 export interface GameRecord {
   id: string;

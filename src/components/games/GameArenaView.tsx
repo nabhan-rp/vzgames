@@ -43,6 +43,21 @@ const UlarNeonGame = lazy(() =>
 const PemecahBataGame = lazy(() =>
   import('./PemecahBataGame').then((m) => ({ default: m.PemecahBataGame })),
 );
+const DamTaktisGame = lazy(() =>
+  import('./DamTaktisGame').then((m) => ({ default: m.DamTaktisGame })),
+);
+const JaringanEnergiGame = lazy(() =>
+  import('./JaringanEnergiGame').then((m) => ({ default: m.JaringanEnergiGame })),
+);
+const DuelKartuGame = lazy(() =>
+  import('./DuelKartuGame').then((m) => ({ default: m.DuelKartuGame })),
+);
+const KerajaanNusantaraGame = lazy(() =>
+  import('./KerajaanNusantaraGame').then((m) => ({ default: m.KerajaanNusantaraGame })),
+);
+const BentengNusantaraGame = lazy(() =>
+  import('./BentengNusantaraGame').then((m) => ({ default: m.BentengNusantaraGame })),
+);
 
 interface GameArenaViewProps {
   game: GameRecord;
@@ -220,6 +235,21 @@ export function GameArenaView({
           )}
           {game.builtinKey === 'pemecah-bata' && (
             <PemecahBataGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'dam-taktis' && (
+            <DamTaktisGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'jaringan-energi' && (
+            <JaringanEnergiGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'duel-kartu-strategi' && (
+            <DuelKartuGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'kerajaan-nusantara' && (
+            <KerajaanNusantaraGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'benteng-nusantara' && (
+            <BentengNusantaraGame lang={lang} onScoreSubmit={handleScoreSubmit} />
           )}
         </Suspense>
 

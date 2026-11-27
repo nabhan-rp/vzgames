@@ -12,6 +12,9 @@ export const LANDSCAPE_RECOMMENDED_KEYS = new Set<BuiltinGameKey>([
   'neon-orbit',
   'tts-mini',
   'ranjau-logika',
+  'benteng-nusantara',
+  'duel-kartu-strategi',
+  'dam-taktis',
 ]);
 
 interface MobileOrientationBannerProps {

@@ -360,6 +360,13 @@ export default {
       const base = `https://${env.APP_DOMAIN || 'games.vz.gay'}`;
       const urls = [
         `${base}/`,
+        `${base}/studio`,
+        `${base}/routing`,
+        `${base}/changelog`,
+        `${base}/legal/terms`,
+        `${base}/legal/privacy`,
+        `${base}/legal/storage`,
+        `${base}/legal/abuse`,
         ...Array.from(ALLOWED_BUILTIN_KEYS).map((slug) => `${base}/play/${slug}`),
       ];
       if (env.GAMES_DB) {

@@ -263,14 +263,28 @@ async function startServer() {
   });
 
   app.get('/sitemap.xml', (_req, res) => {
-    const urls = store.games
-      .filter((g) => g.status === 'published')
-      .map((g) =>
-        g.routingKind === 'standalone'
-          ? `https://${g.slug}.game.vz.gay/`
-          : `https://games.vz.gay/play/${g.slug}`
-      );
-    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>https://games.vz.gay/</loc></url>\n${urls
+    const base = 'https://games.vz.gay';
+    const staticUrls = [
+      `${base}/`,
+      `${base}/studio`,
+      `${base}/routing`,
+      `${base}/changelog`,
+      `${base}/legal/terms`,
+      `${base}/legal/privacy`,
+      `${base}/legal/storage`,
+      `${base}/legal/abuse`,
+    ];
+    const seedAndStoreGames = [
+      ...store.games.filter((g) => g.status === 'published'),
+      ...SEED_GAMES.filter((g) => g.status === 'published'),
+    ];
+    const dynamicUrls = seedAndStoreGames.map((g) =>
+      g.routingKind === 'standalone'
+        ? `https://${g.slug}.game.vz.gay/`
+        : `${base}/play/${g.slug}`
+    );
+    const uniqueUrls = Array.from(new Set([...staticUrls, ...dynamicUrls]));
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${uniqueUrls
       .map((loc) => `  <url><loc>${loc}</loc></url>`)
       .join('\n')}\n</urlset>`;
     res.type('application/xml; charset=utf-8').send(xml);

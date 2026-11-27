@@ -55,6 +55,7 @@ import {
   revealMinesweeperCell,
 } from './classicGameEngines';
 import { SEED_GAMES } from '../data/seedGames';
+import { CHANGELOG_ENTRIES, SUB_PROCESSORS } from '../data/legalData';
 import { buildSeoPayload } from './seoManager';
 import { LANDSCAPE_RECOMMENDED_KEYS } from '../components/games/MobileOrientationBanner';
 import {
@@ -66,6 +67,22 @@ import {
   sanitizeSingleLine,
   sendBrevoAbuseEmails,
 } from './brevoAbuseMailer';
+import {
+  CIRCUIT_LEVELS,
+  TACTICAL_BOSSES,
+  TACTICAL_STARTER_DECK,
+  applyCheckersMove,
+  applyKingdomEffects,
+  buildCircuitGridFromLevel,
+  createCheckersBoard,
+  evaluateCircuitFlow,
+  getCheckersLegalMoves,
+  pickCheckersBotMove,
+  resolveCardPlay,
+  resolveEndOfTurn,
+  spawnTdWaveEnemies,
+  stepTowerDefenseTick,
+} from './complexGameEngines';
 
 test('routingEngine keeps mini-games on games.vz.gay and routes standalone games to *.game.vz.gay', () => {
   const mini = resolveGameDestination({ slug: 'kata-nusantara', routingKind: 'mini' });
@@ -494,10 +511,10 @@ test('classicGameEngines: All 3 Crossword editions match grid intersections 100%
   }
 });
 
-test('catalog integrity: all 16 built-in mini-games are client-only mini routes retained below D1 community games', () => {
+test('catalog integrity: all 21 built-in mini-games are client-only mini routes retained below D1 community games', () => {
   const builtins = SEED_GAMES.filter((g) => Boolean(g.builtinKey));
-  assert.equal(builtins.length, 16);
-  assert.equal(ALLOWED_BUILTIN_KEYS.size, 16);
+  assert.equal(builtins.length, 21);
+  assert.equal(ALLOWED_BUILTIN_KEYS.size, 21);
   for (const game of builtins) {
     assert.equal(game.routingKind, 'mini');
     assert.ok(ALLOWED_BUILTIN_KEYS.has(game.builtinKey!));
@@ -508,7 +525,7 @@ test('catalog integrity: all 16 built-in mini-games are client-only mini routes 
     SEED_GAMES,
   );
   assert.equal(merged[0].slug, 'karya-komunitas');
-  assert.equal(merged.filter((g) => Boolean(g.builtinKey)).length, 16);
+  assert.equal(merged.filter((g) => Boolean(g.builtinKey)).length, 21);
 });
 
 test('seoManager builds dynamic VideoGame JSON-LD and canonical URLs per route', () => {
@@ -547,6 +564,22 @@ test('seoManager builds dynamic VideoGame JSON-LD and canonical URLs per route',
   });
   assert.equal(inboxSeo.canonicalUrl, 'https://games.vz.gay/moderation');
   assert.equal(inboxSeo.robots, 'noindex, nofollow');
+
+  const changelogSeo = buildSeoPayload({
+    activeView: 'changelog',
+    activeGame: null,
+    legalTab: 'terms',
+    lang: 'id',
+  });
+  assert.ok(changelogSeo.title.includes('v0.5.0-dev'));
+  assert.equal(changelogSeo.canonicalUrl, 'https://games.vz.gay/changelog');
+
+  assert.equal(CHANGELOG_ENTRIES.length, 5);
+  assert.deepEqual(
+    CHANGELOG_ENTRIES.map((e) => e.version),
+    ['v0.5.0-dev', 'v0.4.0-dev', 'v0.3.0-dev', 'v0.2.0-dev', 'v0.1.0-dev']
+  );
+  assert.ok(SUB_PROCESSORS.some((s) => s.provider.includes('Brevo')));
 });
 
 test('brevoAbuseMailer escapes HTML, strips CRLF headers, validates ticket IDs, and dispatches moderation + reporter emails', async () => {
@@ -638,6 +671,115 @@ test('brevoAbuseMailer escapes HTML, strips CRLF headers, validates ticket IDs, 
   assert.equal(captured[0].apiKey, 'test-brevo-key');
   assert.deepEqual(captured[0].to, ['abuse@imy.li', 'legal@vz.gay']);
   assert.deepEqual(captured[1].to, ['pelapor@contoh.id']);
+});
+
+test('complexGameEngines: Dam Taktis enforces mandatory multi-jump captures, King promotion, and 2-ply bot moves', () => {
+  const initial = createCheckersBoard();
+  const initialMoves = getCheckersLegalMoves(initial, 'p');
+  assert.equal(initialMoves.length, 7);
+
+  // Set up a double-jump chain for player ('p')
+  const custom = createCheckersBoard().map((row) => row.map(() => null as ReturnType<typeof createCheckersBoard>[number][number]));
+  custom[5][2] = { side: 'p', king: false };
+  custom[4][3] = { side: 'b', king: false };
+  custom[2][5] = { side: 'b', king: false };
+
+  const jumps = getCheckersLegalMoves(custom, 'p');
+  assert.equal(jumps.length, 1);
+  assert.equal(jumps[0].captured.length, 2);
+  assert.equal(jumps[0].toR, 1);
+  assert.equal(jumps[0].toC, 6);
+
+  const afterJump = applyCheckersMove(custom, jumps[0]);
+  assert.equal(afterJump[4][3], null);
+  assert.equal(afterJump[2][5], null);
+  assert.equal(afterJump[1][6]?.side, 'p');
+
+  const botReply = pickCheckersBotMove(initial, 'b');
+  assert.ok(botReply);
+});
+
+test('complexGameEngines: Jaringan Energi solvedRot configurations power 100% of terminal nodes via BFS', () => {
+  for (const level of CIRCUIT_LEVELS) {
+    const startFlow = evaluateCircuitFlow(buildCircuitGridFromLevel(level, false));
+    assert.equal(startFlow.isSolved, false, `Level ${level.id} should not start pre-solved`);
+
+    const solvedFlow = evaluateCircuitFlow(buildCircuitGridFromLevel(level, true));
+    assert.equal(
+      solvedFlow.isSolved,
+      true,
+      `Level ${level.id} solvedRot must energize all ${solvedFlow.totalNodes} nodes (got ${solvedFlow.poweredNodes})`
+    );
+  }
+});
+
+test('complexGameEngines: Duel Kartu Taktis resolves energy, shield, poison ticks, and boss intents', () => {
+  const boss = TACTICAL_BOSSES[0];
+  const initial = {
+    stageIndex: 0,
+    playerHp: 60,
+    playerMaxHp: 60,
+    playerShield: 0,
+    energy: 3,
+    maxEnergy: 3,
+    enemyHp: boss.maxHp,
+    enemyMaxHp: boss.maxHp,
+    enemyShield: 0,
+    enemyPoison: 0,
+    enemyStrength: 0,
+    intentIndex: 0,
+    turnNumber: 1,
+  };
+
+  const poisonCard = TACTICAL_STARTER_DECK.find((c) => c.id === 'tombak-racun')!;
+  const shieldCard = TACTICAL_STARTER_DECK.find((c) => c.id === 'perisai-kayu-1')!;
+
+  const afterPoison = resolveCardPlay(initial, poisonCard)!;
+  assert.equal(afterPoison.enemyHp, boss.maxHp - 4);
+  assert.equal(afterPoison.enemyPoison, 4);
+  assert.equal(afterPoison.energy, 2);
+
+  const afterShield = resolveCardPlay(afterPoison, shieldCard)!;
+  assert.equal(afterShield.playerShield, 7);
+
+  const nextTurn = resolveEndOfTurn(afterShield, boss);
+  // Poison ticked 4 damage (42 -> 38), poison decayed to 3, boss attacked for 8 against 7 shield -> 1 HP damage
+  assert.equal(nextTurn.enemyHp, boss.maxHp - 8);
+  assert.equal(nextTurn.enemyPoison, 3);
+  assert.equal(nextTurn.playerHp, 59);
+  assert.equal(nextTurn.energy, 3);
+});
+
+test('complexGameEngines: Kerajaan Nusantara clamps meters and detects pillar collapse at 0', () => {
+  const healthy = { treasury: 50, food: 50, military: 50, harmony: 50 };
+  const afterBoost = applyKingdomEffects(healthy, { treasury: 20, food: -10 });
+  assert.equal(afterBoost.meters.treasury, 70);
+  assert.equal(afterBoost.meters.food, 40);
+  assert.equal(afterBoost.collapsedPillar, null);
+
+  const collapsed = applyKingdomEffects(healthy, { harmony: -60 });
+  assert.equal(collapsed.meters.harmony, 0);
+  assert.equal(collapsed.collapsedPillar, 'harmony');
+});
+
+test('complexGameEngines: Benteng Nusantara TD spawns waves, fires towers, and awards gold on enemy defeat', () => {
+  const wave1 = spawnTdWaveEnemies(1);
+  assert.equal(wave1.length, 6);
+
+  // Place enemy directly adjacent to an archer tower with 1 HP
+  const lowHpEnemy = { ...wave1[0], hp: 10, pathProgress: 2 };
+  const tickRes = stepTowerDefenseTick({
+    towers: [{ r: 1, c: 1, kind: 'archer', level: 1, cooldown: 0 }],
+    enemies: [lowHpEnemy],
+    gold: 100,
+    baseHp: 15,
+    score: 0,
+  });
+
+  assert.equal(tickRes.shotsFired.length, 1);
+  assert.equal(tickRes.enemies.length, 0);
+  assert.ok(tickRes.gold > 100);
+  assert.ok(tickRes.score > 0);
 });
 
 

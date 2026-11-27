@@ -1,6 +1,6 @@
 {
   "name": "VZ Games — Portal Mini-Games & Creator Studio (games.vz.gay)",
-  "description": "Portal game web ekosistem vz.gay untuk remaja, dewasa, dan lansia. Mainkan mini-games langsung di games.vz.gay atau buat, unggah, dan publikasikan game mandiri di subdomain *.game.vz.gay dengan Auth0 SSO dan Cloudflare Edge.",
+  "description": "Portal 21+ mini-games web lintas usia (remaja, dewasa, lansia) di games.vz.gay — mulai dari strategi taktis, tower defense, simulasi kerajaan, hingga teka-teki santai — serta studio kreator HTML5 dengan publikasi otomatis ke *.game.vz.gay berbasis Cloudflare Edge & Auth0 SSO.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

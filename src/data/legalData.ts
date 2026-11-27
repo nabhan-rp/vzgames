@@ -154,6 +154,18 @@ export const SUB_PROCESSORS: SubProcessorItem[] = [
     policyUrl: 'https://www.okta.com/privacy-policy/',
   },
   {
+    provider: 'Brevo Transactional Email API (imy.li)',
+    role: {
+      id: 'Pengiriman Notifikasi Moderasi & Tanda Terima Tiket Laporan Abuse',
+      en: 'Moderation Alert & Abuse Report Ticket Confirmation Delivery',
+    },
+    dataStored: {
+      id: 'Alamat email pelapor, nomor tiket VZG-YYYY-XXXXXX, metadata laporan (dikirim via noreply@imy.li ke abuse@imy.li & legal@vz.gay)',
+      en: 'Reporter email address, VZG-YYYY-XXXXXX ticket ID, report metadata (sent via noreply@imy.li to abuse@imy.li & legal@vz.gay)',
+    },
+    policyUrl: 'https://www.brevo.com/legal/privacypolicy/',
+  },
+  {
     provider: 'Browser Local Storage (Perangkat Pengguna)',
     role: {
       id: 'Preferensi Aksesibilitas & Progres Lokal',
@@ -168,6 +180,72 @@ export const SUB_PROCESSORS: SubProcessorItem[] = [
 ];
 
 export const CHANGELOG_ENTRIES: ChangelogItem[] = [
+  {
+    version: 'v0.5.0-dev',
+    date: '2026-11-26',
+    status: 'under_development',
+    category: 'games',
+    title: {
+      id: '5 Game Strategi & Simulasi Kompleks, Emblem Kubus Kristal Isometrik & SEO 21+ Game',
+      en: '5 Complex Strategy & Simulation Games, Isometric Crystal Cube Emblem & 21+ Game SEO',
+    },
+    notes: {
+      id: [
+        'Menambahkan 5 mini-game bawaan kompleks tanpa ketergantungan skema D1: Benteng Nusantara TD (Tower Defense 5 gelombang dengan 3 tipe menara & upgrade), Duel Kartu Taktis (Deck-builder & pertarungan kartu 3 babak boss dengan sistem Energi, Perisai, dan Racun), Tahta Kerajaan Nusantara (Simulasi kebijakan 4 pilar kerajaan & infrastruktur selama 12 musim), Jaringan Energi Kuantum (Puzzle sirkuit aliran listrik BFS multi-sektor), dan Dam Taktis 8×8 (Catur Dam dengan aturan wajib makan, lompatan beruntun, promosi Raja Dam, dan AI 2-ply).',
+        'Memperbarui identitas visual logo, favicon (.svg, .ico, .png), Apple Touch Icon, dan kartu OpenGraph VZ Games menjadi emblem Kubus Kristal / Blok Isometrik Portal Game yang berbeda dari monogram huruf VZ utama.',
+        'Mengoptimalkan metadata SEO, OpenGraph, Twitter Card, Schema.org JSON-LD (ItemList 21 mini-games + BreadcrumbList + VideoGame), serta cakupan rute /sitemap.xml.',
+      ],
+      en: [
+        'Added 5 deeper built-in client-only mini-games with zero D1 schema overhead: Benteng Nusantara TD (5-wave grid Tower Defense with 3 upgradeable tower types), Duel Kartu Taktis (3-boss turn-based deck-builder with Energy, Shield, and Poison), Tahta Kerajaan Nusantara (12-season 4-pillar kingdom policy simulator), Jaringan Energi Kuantum (multi-sector BFS power circuit puzzle), and Dam Taktis 8×8 (Draughts with mandatory multi-jump captures, King promotion, and 2-ply bot AI).',
+        'Redesigned the VZ Games brand logo, favicons (.svg, .ico, .png), Apple Touch Icon, and OpenGraph social card into a distinct Isometric Crystal Cube Game Portal emblem.',
+        'Upgraded SEO metadata, OpenGraph, Twitter Cards, Schema.org JSON-LD (21-item ItemList + BreadcrumbList + VideoGame), and /sitemap.xml coverage.',
+      ],
+    },
+  },
+  {
+    version: 'v0.4.0-dev',
+    date: '2026-11-26',
+    status: 'under_development',
+    category: 'infra',
+    title: {
+      id: 'Notifikasi Email Brevo (imy.li) & Konsol Moderasi Laporan Abuse Khusus Pemilik',
+      en: 'Brevo Transactional Email (imy.li) & Owner-Only Abuse Moderation Inbox',
+    },
+    notes: {
+      id: [
+        'Mengintegrasikan Brevo Transactional Email API v3 (pengirim default noreply@imy.li) pada endpoint /api/legal/abuse-report untuk mengirim notifikasi instan ke tim moderasi (abuse@imy.li & legal@vz.gay) sekaligus tanda terima konfirmasi ke email pelapor.',
+        'Menambahkan tab khusus pemilik "Laporan Abuse" (/moderation) yang diproteksi ketat dengan token Auth0 SSO terverifikasi (nabhanraflipratama.id@gmail.com) lengkap dengan pencarian tiket, filter kategori pelanggaran, dan aksi hapus tiket dari Cloudflare D1.',
+        'Menerapkan sanitasi HTML & pembersihan CRLF header pada seluruh payload email laporan untuk mencegah injeksi header dan XSS.',
+      ],
+      en: [
+        'Integrated Brevo Transactional Email API v3 (default sender noreply@imy.li) into /api/legal/abuse-report to dispatch instant alerts to abuse@imy.li & legal@vz.gay alongside a ticket confirmation receipt to the reporter.',
+        'Built an owner-only "Abuse Reports" moderation console (/moderation) strictly guarded by verified Auth0 SSO token checks for nabhanraflipratama.id@gmail.com with search, category filters, and D1 ticket deletion.',
+        'Enforced strict HTML escaping and CRLF header stripping across all transactional email payloads.',
+      ],
+    },
+  },
+  {
+    version: 'v0.3.0-dev',
+    date: '2026-11-26',
+    status: 'under_development',
+    category: 'portal',
+    title: {
+      id: 'Ekspansi 10 Mini-Game Klasik Non-D1, Optimasi Mobile Touch & Sitemap Dinamis',
+      en: '10 Classic Non-D1 Mini-Games, Mobile Touch Optimization & Dynamic Sitemap',
+    },
+    notes: {
+      id: [
+        'Menambahkan 10 mini-game klasik dan Nusantara langsung di kode klien: Ranjau Logika (Minesweeper), Reversi Taktis, Catur Mini 5×6, Nonogram Piksel, Hitung Cepat, Solitaire Santai, Kuis Nusantara, Teka-Teki Silang Mini (3 edisi), Ular Neon, dan Pemecah Bata.',
+        'Menggabungkan katalog game komunitas D1 terbaru di urutan atas dengan seluruh game bawaan (mergeCatalogWithSeeds) agar game bawaan tidak pernah hilang.',
+        'Menambahkan kontrol sentuh perangkat seluler (D-pad, tombol aksi layar, dan slider), banner saran rotasi layar horizontal otomatis (MobileOrientationBanner), serta manajemen SEO per rute.',
+      ],
+      en: [
+        'Added 10 client-side classic and archipelago mini-games: Minesweeper, Reversi, Mini Chess 5×6, Nonogram, Fast Math, Klondike Solitaire, Archipelago Trivia, Mini Crossword (3 editions), Neon Snake, and Brick Breaker.',
+        'Implemented non-destructive catalog merging (mergeCatalogWithSeeds) placing newest D1 community games first while retaining all built-in games.',
+        'Added mobile touch controls, automatic landscape orientation banners for wide-board games, and dynamic per-route SEO management.',
+      ],
+    },
+  },
   {
     version: 'v0.2.0-dev',
     date: '2026-11-25',

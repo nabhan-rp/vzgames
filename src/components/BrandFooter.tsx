@@ -28,8 +28,15 @@ export function BrandFooter({
     <footer className="mt-16 border-t border-slate-200 dark:border-[#232732] bg-white dark:bg-[#0E1117]">
       <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-10 grid grid-cols-1 md:grid-cols-3 gap-8">
         <div className="space-y-2">
-          <div className="font-display font-bold text-base text-slate-900 dark:text-white">
-            VZ Games · games.vz.gay
+          <div className="inline-flex items-center gap-2 font-display font-bold text-base text-slate-900 dark:text-white">
+            <img
+              src="/favicon.svg?v=050"
+              alt=""
+              width={24}
+              height={24}
+              className="w-6 h-6 rounded-md shrink-0"
+            />
+            <span>VZ Games · games.vz.gay</span>
           </div>
           <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
             {t.footer.operator}

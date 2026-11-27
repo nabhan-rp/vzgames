@@ -49,6 +49,11 @@ export const ALLOWED_BUILTIN_KEYS = new Set<BuiltinGameKey>([
   'tts-mini',
   'ular-neon',
   'pemecah-bata',
+  'dam-taktis',
+  'jaringan-energi',
+  'duel-kartu-strategi',
+  'kerajaan-nusantara',
+  'benteng-nusantara',
 ]);
 
 export const ALLOWED_STATUSES = new Set<GamePublishStatus>(['published', 'draft', 'unlisted']);

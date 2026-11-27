@@ -1,23 +1,68 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
   <defs>
-    <linearGradient id="vzBg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+    <linearGradient id="cubeBg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#0F172A" />
       <stop offset="100%" stop-color="#0B0D11" />
     </linearGradient>
-    <linearGradient id="vzAccent" x1="12" y1="12" x2="52" y2="52" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#38BDF8" />
-      <stop offset="100%" stop-color="#2563EB" />
+    <linearGradient id="facetTop" x1="16" y1="10" x2="48" y2="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#67E8F9" />
+      <stop offset="100%" stop-color="#38BDF8" />
+    </linearGradient>
+    <linearGradient id="facetLeft" x1="13" y1="22" x2="32" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3B82F6" />
+      <stop offset="100%" stop-color="#1D4ED8" />
+    </linearGradient>
+    <linearGradient id="facetRight" x1="32" y1="22" x2="51" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E40AF" />
+      <stop offset="100%" stop-color="#0F172A" />
+    </linearGradient>
+    <linearGradient id="innerCrystal" x1="25" y1="17" x2="39" y2="27" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A7F3D0" />
+      <stop offset="100%" stop-color="#10B981" />
     </linearGradient>
   </defs>
-  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#vzBg)" stroke="#1E293B" stroke-width="2.5" />
-  <!-- Geometric VZ Controller Emblem -->
-  <path
-    d="M14 21L23.5 44H28.5L38 21H32.5L26 37.2L19.5 21H14Z"
-    fill="url(#vzAccent)"
+
+  <!-- Outer Dark Rounded Container -->
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#cubeBg)" stroke="#1E293B" stroke-width="2.5" />
+
+  <!-- Outer Isometric Crystal Cube Facets -->
+  <!-- Top Rhombus -->
+  <polygon points="32,11 50,21.5 32,32 14,21.5" fill="url(#facetTop)" />
+  <!-- Left Facet -->
+  <polygon points="14,21.5 32,32 32,53 14,42.5" fill="url(#facetLeft)" />
+  <!-- Right Facet -->
+  <polygon points="32,32 50,21.5 50,42.5 32,53" fill="url(#facetRight)" />
+
+  <!-- Inner Floating Emerald Portal Core on Top Facet -->
+  <polygon points="32,16.5 41,21.5 32,26.5 23,21.5" fill="url(#innerCrystal)" />
+
+  <!-- Side Portal Energy Nodes -->
+  <polygon points="20,31 26,34.5 26,41.5 20,38" fill="#93C5FD" fill-opacity="0.88" />
+  <polygon points="38,34.5 44,31 44,38 38,41.5" fill="#10B981" fill-opacity="0.92" />
+
+  <!-- Crisp Isometric Highlight Ridges -->
+  <polyline
+    points="14,21.5 32,32 50,21.5"
+    stroke="#E0F2FE"
+    stroke-width="1.6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
   />
-  <path
-    d="M36 21H50V25.5L41.8 39H50.5V44H35.5V39.5L43.7 26H36V21Z"
-    fill="#F8FAFC"
+  <line
+    x1="32"
+    y1="32"
+    x2="32"
+    y2="53"
+    stroke="#93C5FD"
+    stroke-width="1.6"
+    stroke-linecap="round"
   />
-  <circle cx="48.5" cy="15.5" r="3" fill="#10B981" />
+  <polygon
+    points="32,11 50,21.5 50,42.5 32,53 14,42.5 14,21.5"
+    stroke="#38BDF8"
+    stroke-opacity="0.45"
+    stroke-width="1.2"
+    stroke-linejoin="round"
+    fill="none"
+  />
 </svg>

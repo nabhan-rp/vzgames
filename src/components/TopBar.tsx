@@ -46,23 +46,23 @@ export function TopBar({
     <>
       <header className="sticky top-0 z-30 bg-[#FAFAFA]/95 dark:bg-[#0B0D11]/95 border-b border-slate-200 dark:border-[#232732]">
         <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
-          {/* Zone 1: Single-line Brand Wordmark + Favicon Emblem */}
+          {/* Zone 1: Single-line Brand Wordmark + Isometric Crystal Cube Emblem */}
           <button
             type="button"
             onClick={() => onNavigate('hub')}
-            className="inline-flex items-center gap-2 font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-md"
+            className="inline-flex items-center gap-2.5 font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-md"
           >
             <img
-              src="/favicon.svg"
+              src="/favicon.svg?v=050"
               alt=""
-              width={28}
-              height={28}
-              className="w-7 h-7 rounded-md shrink-0"
+              width={30}
+              height={30}
+              className="w-7.5 h-7.5 rounded-lg shrink-0 shadow-xs"
             />
             <span>VZ Games</span>
           </button>
 
-          {/* Zone 2: 4 Clean Single-Line Nav Links */}
+          {/* Zone 2: Clean Single-Line Nav Links */}
           <nav
             aria-label="Primary navigation"
             className="hidden md:flex items-center gap-6 text-sm font-medium"
@@ -122,8 +122,15 @@ export function TopBar({
           <div className="w-72 max-w-[85vw] h-full bg-white dark:bg-[#13161C] border-l border-slate-200 dark:border-[#232732] p-5 flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-[#232732]">
-                <span className="font-display font-bold text-slate-900 dark:text-white">
-                  VZ Games
+                <span className="inline-flex items-center gap-2 font-display font-bold text-slate-900 dark:text-white">
+                  <img
+                    src="/favicon.svg?v=050"
+                    alt=""
+                    width={24}
+                    height={24}
+                    className="w-6 h-6 rounded-md shrink-0"
+                  />
+                  <span>VZ Games</span>
                 </span>
                 <button
                   type="button"

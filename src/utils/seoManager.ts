@@ -3,9 +3,9 @@ import { resolveGameDestination } from './routingEngine';
 
 const DEFAULT_TITLE = 'VZ Games — Portal Mini-Games & Creator Studio · games.vz.gay';
 const DEFAULT_DESCRIPTION =
-  'Portal game web ekosistem vz.gay untuk remaja, dewasa, dan lansia. Mainkan 16+ mini-games gratis langsung di games.vz.gay atau terbitkan game ke *.game.vz.gay.';
+  'Portal 21+ mini-games web lintas usia (remaja, dewasa, dan lansia) di games.vz.gay — dari strategi taktis, tower defense, simulasi kerajaan hingga teka-teki santai — serta studio publikasi ke *.game.vz.gay.';
 const BASE_ORIGIN = 'https://games.vz.gay';
-const OG_IMAGE_URL = `${BASE_ORIGIN}/og-cover.png`;
+const OG_IMAGE_URL = `${BASE_ORIGIN}/og-cover.png?v=050`;
 
 function upsertMeta(attrName: 'name' | 'property', attrValue: string, content: string): void {
   if (typeof document === 'undefined') return;
@@ -81,6 +81,8 @@ export function buildSeoPayload(params: {
         url: canonicalUrl,
         image: OG_IMAGE_URL,
         inLanguage: ['id', 'en'],
+        genre: activeGame.category,
+        softwareVersion: activeGame.version || '1.0.0',
         gamePlatform: ['Web Browser', 'Mobile Web'],
         applicationCategory: 'Game',
         operatingSystem: 'All',
@@ -98,6 +100,23 @@ export function buildSeoPayload(params: {
           price: '0',
           priceCurrency: 'IDR',
           availability: 'https://schema.org/InStock',
+        },
+        breadcrumb: {
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            {
+              '@type': 'ListItem',
+              position: 1,
+              name: 'VZ Games',
+              item: `${BASE_ORIGIN}/`,
+            },
+            {
+              '@type': 'ListItem',
+              position: 2,
+              name: activeGame.title,
+              item: canonicalUrl,
+            },
+          ],
         },
       },
     };
@@ -123,12 +142,12 @@ export function buildSeoPayload(params: {
     return {
       title:
         lang === 'id'
-          ? 'Peta Subdomain *.game.vz.gay & Direktori Game · VZ Games'
-          : 'Subdomain Map *.game.vz.gay & Game Directory · VZ Games',
+          ? 'Peta Subdomain *.game.vz.gay & Direktori 21+ Game · VZ Games'
+          : 'Subdomain Map *.game.vz.gay & 21+ Game Directory · VZ Games',
       description:
         lang === 'id'
-          ? 'Lihat peta rute mini-games di games.vz.gay serta daftar subdomain mandiri *.game.vz.gay.'
-          : 'Explore in-portal mini-game routes on games.vz.gay and dedicated *.game.vz.gay standalone game subdomains.',
+          ? 'Lihat peta rute 21+ mini-games di games.vz.gay serta daftar subdomain mandiri *.game.vz.gay.'
+          : 'Explore 21+ in-portal mini-game routes on games.vz.gay and dedicated *.game.vz.gay standalone game subdomains.',
       canonicalUrl: `${BASE_ORIGIN}/routing`,
       robots: 'index, follow',
       jsonLd: null,
@@ -187,12 +206,12 @@ export function buildSeoPayload(params: {
     return {
       title:
         lang === 'id'
-          ? 'Catatan Rilis & Pembaruan · VZ Games'
-          : 'Release Notes & Changelog · VZ Games',
+          ? 'Catatan Rilis v0.5.0-dev & Pembaruan · VZ Games'
+          : 'Release Notes v0.5.0-dev & Changelog · VZ Games',
       description:
         lang === 'id'
-          ? 'Riwayat pembaruan fitur, penambahan mini-game bawaan, dan peningkatan keamanan VZ Games.'
-          : 'Release history, new built-in mini-games, and security updates on VZ Games.',
+          ? 'Riwayat pembaruan fitur hingga v0.5.0-dev: 21+ mini-games bawaan (termasuk Tower Defense, Deck-Builder, Simulasi Kerajaan), emblem Kubus Kristal Isometrik, dan integrasi Brevo.'
+          : 'Release history up to v0.5.0-dev: 21+ built-in mini-games (Tower Defense, Deck-Builder, Kingdom Sim), Isometric Crystal Cube emblem, and Brevo integration.',
       canonicalUrl: `${BASE_ORIGIN}/changelog`,
       robots: 'index, follow',
       jsonLd: null,

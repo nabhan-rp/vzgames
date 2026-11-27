@@ -392,31 +392,47 @@ interface ChangelogViewProps {
 }
 
 export function ChangelogView({ lang }: ChangelogViewProps) {
-  const [categoryFilter, setCategoryFilter] = useState<'all' | 'games' | 'studio'>('all');
+  const [categoryFilter, setCategoryFilter] = useState<
+    'all' | 'games' | 'studio' | 'portal' | 'infra'
+  >('all');
 
   const items = CHANGELOG_ENTRIES.filter((entry) =>
     categoryFilter === 'all' ? true : entry.category === categoryFilter
   );
+
+  const categoryLabels: Record<'games' | 'studio' | 'portal' | 'infra', string> = {
+    games: 'Mini-Games',
+    studio: 'Studio',
+    portal: lang === 'id' ? 'Portal & SEO' : 'Portal & SEO',
+    infra: lang === 'id' ? 'Infrastruktur & Keamanan' : 'Infra & Security',
+  };
 
   return (
     <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-8 space-y-8">
       <div className="pb-6 border-b border-slate-200 dark:border-[#232732] flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="font-mono text-xs text-blue-600 dark:text-blue-400">
-            v0.2.0-dev · Under Development · games.vz.gay
+            v0.5.0-dev · Under Development · games.vz.gay
           </p>
           <h1 className="mt-1.5 font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
             <History className="w-6 h-6 text-blue-600 dark:text-blue-400" />
             <span>{lang === 'id' ? 'Catatan Perubahan (Changelog)' : 'Release Changelog'}</span>
           </h1>
+          <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300">
+            {lang === 'id'
+              ? 'Riwayat pengembangan bertahap dari rilis v0.1.0-dev hingga v0.5.0-dev (21+ mini-games bawaan, Studio Kreator HTML5, integrasi Brevo, & SEO).'
+              : 'Phased release history from v0.1.0-dev through v0.5.0-dev (21+ built-in mini-games, HTML5 Creator Studio, Brevo integration, & SEO).'}
+          </p>
         </div>
 
-        <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#141821]">
+        <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#141821]">
           {(
             [
               ['all', lang === 'id' ? 'Semua' : 'All'],
-              ['studio', 'Studio'],
               ['games', 'Mini-Games'],
+              ['studio', 'Studio'],
+              ['portal', 'Portal & SEO'],
+              ['infra', lang === 'id' ? 'Infrastruktur' : 'Infra'],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -442,9 +458,14 @@ export function ChangelogView({ lang }: ChangelogViewProps) {
             className="p-6 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] space-y-3"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
-              <span className="font-bold text-blue-600 dark:text-blue-400">
-                {entry.version} · Under Development
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-blue-600 dark:text-blue-400">
+                  {entry.version} · Under Development
+                </span>
+                <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-[#1E232F] text-slate-600 dark:text-slate-300 text-[11px]">
+                  {categoryLabels[entry.category]}
+                </span>
+              </div>
               <span className="text-slate-500 dark:text-slate-400 tabular-nums">
                 {entry.date}
               </span>
