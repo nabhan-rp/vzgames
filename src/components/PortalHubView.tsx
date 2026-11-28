@@ -759,9 +759,13 @@ export function PortalHubView({
               <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
                 games.vz.gay ·{' '}
                 {syncState?.connectionState === 'online'
-                  ? lang === 'id'
-                    ? 'Tersinkron (WebSocket)'
-                    : 'Synced (WebSocket)'
+                  ? syncState.transport === 'websocket'
+                    ? lang === 'id'
+                      ? 'Tersinkron (WebSocket)'
+                      : 'Synced (WebSocket)'
+                    : lang === 'id'
+                    ? 'Tersinkron (D1 / HTTP)'
+                    : 'Synced (D1 / HTTP)'
                   : 'D1 Leaderboard'}
               </span>
             )}
@@ -794,15 +798,21 @@ export function PortalHubView({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-[#1D222E]">
-              {scores.slice(0, 8).map((sc) => {
+              {scores.slice(0, 10).map((sc) => {
                 const matched = games.find((g) => g.slug === sc.gameSlug);
+                const isSsoEntry = sc.ownerType === 'sso' || Boolean(sc.playerSub);
                 return (
                   <tr
                     key={sc.id}
                     className="hover:bg-slate-50/80 dark:hover:bg-[#171B24] transition-colors"
                   >
                     <td className="py-2.5 px-4 font-medium text-slate-900 dark:text-white">
-                      {sc.playerName}
+                      <span>{sc.playerName}</span>
+                      {(isSsoEntry || sc.ownerType === 'guest') && (
+                        <span className="ml-1.5 font-mono text-[11px] font-normal text-slate-400 dark:text-slate-500">
+                          · {isSsoEntry ? 'SSO' : lang === 'id' ? 'Tamu' : 'Guest'}
+                        </span>
+                      )}
                     </td>
                     <td className="py-2.5 px-4 text-slate-600 dark:text-slate-300">
                       {matched ? matched.title : sc.gameSlug}

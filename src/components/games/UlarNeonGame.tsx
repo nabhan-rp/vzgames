@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Pause, Play, RotateCcw } from 'lucide-react';
+import { useGamePaused } from '../../context/GamePauseContext';
 import type { Language } from '../../types/games';
 import { soundEngine } from '../../utils/soundEngine';
 
@@ -33,6 +34,7 @@ function spawnFreeCell(occupied: Point[]): Point {
 }
 
 export function UlarNeonGame({ lang, onScoreSubmit }: UlarNeonGameProps) {
+  const arenaPaused = useGamePaused();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [speed, setSpeed] = useState<SpeedPreset>('normal');
   const [score, setScore] = useState(0);
@@ -184,7 +186,7 @@ export function UlarNeonGame({ lang, onScoreSubmit }: UlarNeonGameProps) {
 
   // Fixed-step game tick
   useEffect(() => {
-    if (phase !== 'playing') return;
+    if (phase !== 'playing' || arenaPaused) return;
     const interval = window.setInterval(() => {
       dirRef.current = queuedDirRef.current;
       const snake = snakeRef.current;
@@ -249,7 +251,7 @@ export function UlarNeonGame({ lang, onScoreSubmit }: UlarNeonGameProps) {
     }, SPEED_MS[speed].ms);
 
     return () => window.clearInterval(interval);
-  }, [drawFrame, lang, onScoreSubmit, phase, speed]);
+  }, [arenaPaused, drawFrame, lang, onScoreSubmit, phase, speed]);
 
   return (
     <div className="max-w-xl mx-auto p-3.5 sm:p-6 rounded-2xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732]">

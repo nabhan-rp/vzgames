@@ -13,14 +13,21 @@ export interface SubProcessorItem {
   policyUrl: string;
 }
 
+export type ReleaseChannel = 'dev' | 'alpha' | 'beta';
+
 export interface ChangelogItem {
   version: string;
+  channel: ReleaseChannel;
   date: string;
   status: 'under_development';
   category: 'portal' | 'games' | 'studio' | 'infra';
   title: Record<Language, string>;
+  summary?: Record<Language, string>;
   notes: Record<Language, string[]>;
 }
+
+export const APP_CURRENT_VERSION = 'v0.9.0-beta.1';
+export const APP_CURRENT_CHANNEL: ReleaseChannel = 'beta';
 
 export const LEGAL_TERMS_SECTIONS: LegalSection[] = [
   {
@@ -181,30 +188,196 @@ export const SUB_PROCESSORS: SubProcessorItem[] = [
 
 export const CHANGELOG_ENTRIES: ChangelogItem[] = [
   {
-    version: 'v0.5.0-dev',
+    version: 'v0.9.0-beta.1',
+    channel: 'beta',
+    date: '2026-11-28',
+    status: 'under_development',
+    category: 'games',
+    title: {
+      id: 'Sistem Jeda Universal 96 Mini-Game (/play/*) & Perbaikan Sinkronisasi Papan Skor Tamu + SSO',
+      en: 'Universal Pause for All 96 Mini-Games (/play/*) & Guest + SSO Leaderboard Sync Fix',
+    },
+    summary: {
+      id: 'Jeda terpadu untuk seluruh mini-game portal (offline & multiplayer online) serta pemulihan update papan skor langsung di Cloudflare D1 & WebSocket.',
+      en: 'Unified pause across every portal mini-game (offline & online multiplayer) plus direct leaderboard updates across Cloudflare D1 & WebSocket.',
+    },
+    notes: {
+      id: [
+        '[Ditambahkan] Fitur Jeda (Pause) universal untuk seluruh 96 mini-game bawaan & komunitas di bawah /play/* (terpisah dari game mandiri *.game.vz.gay), lengkap dengan pintasan tombol P / Escape, penghentian sementara timer/loop game & audio, serta pilihan Lanjutkan, Mulai Ulang, atau Keluar ke Portal.',
+        '[Ditambahkan] Mode Jeda & Presensi Multiplayer Online di WebSocket & Durable Objects: menampilkan status real-time saat pemain sedang menjeda permainan, terputus sementara, atau keluar dari ruangan, serta memberi pemain lain yang masih bertahan pilihan untuk Menunggu di Ruangan, Melanjutkan (bila memenuhi syarat), atau Keluar Ruangan.',
+        '[Diperbaiki] Bug papan skor yang hanya menampilkan data contoh saat muat ulang: layanan sinkronisasi kini langsung mengambil skor aktual via GET /api/scores (no-store), mendorong skor pemain tamu maupun SSO secara instan via WebSocket atau fallback HTTP (/api/scores/sync & /api/scores), serta memprioritaskan skor pemain asli di atas data contoh bawaan.',
+        '[Ditingkatkan] Menata ulang riwayat rilis Changelog secara bertahap dari fase dev → alpha → beta dengan filter saluran rilis dan kategori.',
+      ],
+      en: [
+        '[Added] Universal Pause system across all 96 built-in & community mini-games hosted under /play/* (excluding standalone *.game.vz.gay hosts), complete with P / Escape shortcuts, timer/loop & audio suspension, and Resume, Restart, or Exit to Portal actions.',
+        '[Added] Online Multiplayer Pause & Room Presence over WebSocket & Durable Objects: broadcasts live status when a player pauses, disconnects, or leaves the room, allowing remaining players to Wait in Room, Continue when permitted, or Leave Room cleanly.',
+        '[Fixed] Leaderboard bug showing only seed demo scores after refresh: sync service now hydrates live GET /api/scores (no-store) immediately, pushes guest & SSO scores instantly via WebSocket or automatic HTTP fallback (/api/scores/sync & /api/scores), and always ranks real player scores ahead of baseline demo entries.',
+        '[Improved] Structured phased release history from dev → alpha → beta with release channel and category filters.',
+      ],
+    },
+  },
+  {
+    version: 'v0.8.5-beta.2',
+    channel: 'beta',
+    date: '2026-11-27',
+    status: 'under_development',
+    category: 'infra',
+    title: {
+      id: 'Voiceover 5 Bahasa (Antrean Prioritas + Auto-Ducking) & Sinkronisasi Skor Offline-First Terisolasi SSO',
+      en: '5-Language Voiceover (Priority Queues + Auto-Ducking) & SSO-Partitioned Offline-First Score Sync',
+    },
+    summary: {
+      id: 'Ekstensi soundEngine untuk narasi 5 bahasa dan ketahanan papan skor saat bermain tanpa internet dengan isolasi keamanan per akun SSO.',
+      en: '5-language narration extension in soundEngine and offline-resilient leaderboard caching with strict per-SSO account partitioning.',
+    },
+    notes: {
+      id: [
+        '[Ditambahkan] Saluran audio Voiceover & Narasi 5 bahasa (Indonesia, Inggris, Jawa, Sunda, Arab) dengan mode hibrida (aset audio terdaftar → Web Speech TTS → cadangan nada tonal budaya), antrean prioritas terisolasi per bahasa, BGM auto-ducking, serta sakelar Narasi Interaksi Menu.',
+        '[Ditambahkan] Layanan sinkronisasi papan skor local-first berbasis IndexedDB (dengan fallback localStorage) yang otomatis mendorong skor offline ke server melalui WebSocket saat koneksi kembali pulih, lengkap dengan status antrean dan tombol Sinkronkan manual.',
+        '[Keamanan] Memberikan partisi cache unik per akun SSO (sso:<sub-id>) serta verifikasi kepemilikan ketat di server & deduplikasi ID permainan unik agar login/logout atau pergantian akun di perangkat yang sama tidak pernah menimpa atau mencampur progres, sementara pemain tamu tetap bebas bermain tanpa ID akun.',
+      ],
+      en: [
+        '[Added] 5-language Voiceover & Narration audio channel (Indonesian, English, Javanese, Sundanese, Arabic) using hybrid playback (registered audio assets → Web Speech TTS → culturally tuned tonal fallback), language-isolated priority queues, automatic BGM ducking, and a Menu Narration toggle.',
+        '[Added] Local-first leaderboard synchronization backed by IndexedDB (with localStorage fallback) that automatically pushes queued offline runs over WebSocket upon reconnect, alongside pending indicators and a manual Sync Now button.',
+        '[Security] Enforced unique per-SSO local cache partitions (sso:<sub-id>), strict server-side ownership checks, and idempotent run-ID deduplication so switching or logging out of SSO accounts never overrides or leaks progress, while guest players remain frictionless.',
+      ],
+    },
+  },
+  {
+    version: 'v0.8.0-beta.1',
+    channel: 'beta',
+    date: '2026-11-27',
+    status: 'under_development',
+    category: 'portal',
+    title: {
+      id: 'Upgrade PWA Multi-OS Penuh (Android, iOS/iPadOS, macOS, Windows, Linux) & Ekspor PWA di Studio',
+      en: 'Full Multi-OS PWA Upgrade (Android, iOS/iPadOS, macOS, Windows, Linux) & Studio PWA Export',
+    },
+    summary: {
+      id: 'Pemasangan aplikasi lintas sistem operasi dengan dialog pratinjau kaya, pintasan ikon cepat, dan ekspor paket PWA mandiri dari Creator Studio.',
+      en: 'Cross-OS app installability with Richer Install UI, app shortcuts, single-window desktop focus, and standalone PWA ZIP export in Creator Studio.',
+    },
+    notes: {
+      id: [
+        '[Ditambahkan] Deteksi platform adaptif (Android, iPhone, iPadOS 13+, macOS Safari Add to Dock, Windows/Linux) lengkap dengan tombol Pasang Aplikasi di toolbar/menu seluler dan panduan instalasi terpadu.',
+        '[Ditambahkan] Pintasan ikon cepat (Studio Kreator & Tantangan Harian), pencegahan jendela ganda desktop (launch_handler focus-existing), dialog instalasi kaya (Richer Install UI), serta notifikasi pembaruan versi Service Worker yang aman terhadap koneksi WebSocket.',
+        '[Ditambahkan] Fitur ekspor paket PWA mandiri (.zip berisi index.html, manifest.webmanifest, sw.js, dan ikon PNG) langsung dari Studio Kreator.',
+      ],
+      en: [
+        '[Added] Adaptive OS detection (Android, iPhone, iPadOS 13+, macOS Safari Add to Dock, Windows/Linux) with persistent Install App actions in toolbar and mobile menus.',
+        '[Added] App icon shortcuts (Creator Studio & Daily Challenge), desktop single-window focus (launch_handler), Richer Install UI screenshots, and WebSocket-safe Service Worker update prompts.',
+        '[Added] Standalone PWA ZIP exporter directly inside Creator Studio bundling index.html, manifest.webmanifest, sw.js, and PNG icons.',
+      ],
+    },
+  },
+  {
+    version: 'v0.7.0-beta.1',
+    channel: 'beta',
     date: '2026-11-26',
     status: 'under_development',
     category: 'games',
     title: {
-      id: '5 Game Strategi & Simulasi Kompleks, Emblem Kubus Kristal Isometrik & SEO 21+ Game',
-      en: '5 Complex Strategy & Simulation Games, Isometric Crystal Cube Emblem & 21+ Game SEO',
+      id: '31 Game Budaya Nusantara & Timur Tengah (5 Bahasa + RTL Arab) — Total 96 Mini-Game di 11 Kategori',
+      en: '31 Nusantara & Middle East Cultural Games (5 Languages + Arabic RTL) — 96 Portal Mini-Games Across 11 Categories',
+    },
+    summary: {
+      id: 'Gelombang ekspansi besar (11 game Gelombang 1 + 20 game Gelombang 2) mendukung Triple Mode dan 5 bahasa in-game dengan tata letak RTL otomatis.',
+      en: 'Major two-wave cultural expansion (11 Wave 1 + 20 Wave 2) supporting Triple Mode and 5 in-game languages with automatic Arabic RTL.',
     },
     notes: {
       id: [
-        'Menambahkan 5 mini-game bawaan kompleks tanpa ketergantungan skema D1: Benteng Nusantara TD (Tower Defense 5 gelombang dengan 3 tipe menara & upgrade), Duel Kartu Taktis (Deck-builder & pertarungan kartu 3 babak boss dengan sistem Energi, Perisai, dan Racun), Tahta Kerajaan Nusantara (Simulasi kebijakan 4 pilar kerajaan & infrastruktur selama 12 musim), Jaringan Energi Kuantum (Puzzle sirkuit aliran listrik BFS multi-sektor), dan Dam Taktis 8×8 (Catur Dam dengan aturan wajib makan, lompatan beruntun, promosi Raja Dam, dan AI 2-ply).',
-        'Memperbarui identitas visual logo, favicon (.svg, .ico, .png), Apple Touch Icon, dan kartu OpenGraph VZ Games menjadi emblem Kubus Kristal / Blok Isometrik Portal Game yang berbeda dari monogram huruf VZ utama.',
-        'Mengoptimalkan metadata SEO, OpenGraph, Twitter Card, Schema.org JSON-LD (ItemList 21 mini-games + BreadcrumbList + VideoGame), serta cakupan rute /sitemap.xml.',
+        '[Ditambahkan] 11 game Gelombang 1 dan 20 game Gelombang 2 bertema hangat Nusantara & Timur Tengah yang terbagi merata di seluruh 11 kategori katalog (Arcade, Aksi, Strategi, Kartu, Edukasi, Kasual, Logika, Bahasa, Memori, Simulasi, dan Narasi).',
+        '[Ditambahkan] Pemilih 5 bahasa langsung di Arena Game (Indonesia, Inggris, Jawa, Sunda, dan Arab) dengan gaya tutur kontekstual (santai untuk aksi, halus untuk narasi) serta perubahan arah tata letak RTL otomatis untuk bahasa Arab.',
+        '[Ditingkatkan] Seluruh 31 game budaya mendukung Triple Mode penuh: Solo vs Bot, Lokal di 1 perangkat, dan Multiplayer Online melalui ruang kode akses.',
       ],
       en: [
-        'Added 5 deeper built-in client-only mini-games with zero D1 schema overhead: Benteng Nusantara TD (5-wave grid Tower Defense with 3 upgradeable tower types), Duel Kartu Taktis (3-boss turn-based deck-builder with Energy, Shield, and Poison), Tahta Kerajaan Nusantara (12-season 4-pillar kingdom policy simulator), Jaringan Energi Kuantum (multi-sector BFS power circuit puzzle), and Dam Taktis 8×8 (Draughts with mandatory multi-jump captures, King promotion, and 2-ply bot AI).',
-        'Redesigned the VZ Games brand logo, favicons (.svg, .ico, .png), Apple Touch Icon, and OpenGraph social card into a distinct Isometric Crystal Cube Game Portal emblem.',
-        'Upgraded SEO metadata, OpenGraph, Twitter Cards, Schema.org JSON-LD (21-item ItemList + BreadcrumbList + VideoGame), and /sitemap.xml coverage.',
+        '[Added] 11 Wave 1 and 20 Wave 2 warm Nusantara & Middle East themed games distributed evenly across all 11 catalog categories.',
+        '[Added] In-arena 5-language switcher (Indonesian, English, Javanese, Sundanese, Arabic) with adaptive register (casual for action, refined for narrative) and automatic Arabic RTL rendering.',
+        '[Improved] Full Triple Mode support (Solo vs Bot, Local pass-and-play, and Online WebSocket Multiplayer) across all 31 cultural games.',
+      ],
+    },
+  },
+  {
+    version: 'v0.6.5-alpha.3',
+    channel: 'alpha',
+    date: '2026-11-26',
+    status: 'under_development',
+    category: 'studio',
+    title: {
+      id: 'Mixer Audio 4 Saluran, Studio Builder Visual + Audio & Multiplayer Game Komunitas',
+      en: '4-Channel Audio Mixer, Visual Studio Builder + Audio Uploads & Community Multiplayer',
+    },
+    summary: {
+      id: 'Kontrol audio independen per saluran dan peningkatan besar Creator Studio dari editor kode menjadi builder visual dengan dukungan aset suara.',
+      en: 'Independent per-channel audio controls and major Creator Studio upgrade with visual drag-and-drop builder, audio assets, and custom room relay.',
+    },
+    notes: {
+      id: [
+        '[Ditambahkan] Mesin audio sintetis Web Audio (soundEngine) dengan 4 saluran terpisah (Master, BGM Prosedural per genre, SFX Aksi, dan Klik UI) beserta kontrol popover adaptif desktop & bottom-sheet seluler.',
+        '[Ditambahkan] Mode Visual Builder & Blok Logika di Studio Kreator, unggah aset audio (MP3/WAV/OGG) hingga bundel 1.5 MB, serta jembatan Multiplayer Online (community-custom) untuk game buatan kreator.',
+      ],
+      en: [
+        '[Added] Procedural Web Audio engine (soundEngine) with 4 independent channels (Master, genre-matched BGM, Action SFX, UI Clicks) and responsive popover/bottom-sheet mixer controls.',
+        '[Added] Visual Scene Builder & Logic Blocks in Creator Studio, audio asset uploads up to 1.5 MB bundles, and an Online Multiplayer room relay bridge for community-built games.',
+      ],
+    },
+  },
+  {
+    version: 'v0.6.0-alpha.2',
+    channel: 'alpha',
+    date: '2026-11-25',
+    status: 'under_development',
+    category: 'games',
+    title: {
+      id: 'Multiplayer Real-Time WebSocket & Durable Objects (2–8 Pemain) + 11 Game Triple-Mode',
+      en: 'Real-Time WebSocket & Durable Objects Multiplayer (2–8 Players) + 11 Triple-Mode Games',
+    },
+    summary: {
+      id: 'Infrastruktur ruang bermain real-time dengan aturan Host SSO + Kode Akses Tamu 6 karakter serta 21+ game PvP & pesta.',
+      en: 'Server-authoritative multiplayer rooms with Host SSO + 6-char Guest Access Code rules alongside 21+ PvP and party titles.',
+    },
+    notes: {
+      id: [
+        '[Ditambahkan] Mesin ruangan server-authoritative di Express WebSocket (/ws/multiplayer) dan Cloudflare Durable Objects (MultiplayerRoomDO) dengan dukungan 2 hingga 8 pemain.',
+        '[Keamanan] Aturan akses ruang multiplayer: Pembuat ruangan (Host) wajib masuk dengan Auth0 SSO, sedangkan teman/peserta lain dapat langsung bergabung memakai Kode Akses 6 karakter tanpa perlu login.',
+        '[Ditambahkan] 10 game Multiplayer PvP & Party (Tic-Tac-Toe Duel, Dots & Boxes, Duel Pong, Math Duel, Ular Tangga, Ludo Mini, Undercover, Kuis Pesta, Balap Ketik, Tank Taktis) serta 11 game Triple-Mode lintas 11 kategori.',
+      ],
+      en: [
+        '[Added] Server-authoritative room manager across Express WebSocket (/ws/multiplayer) and Cloudflare Durable Objects (MultiplayerRoomDO) supporting 2 to 8 players.',
+        '[Security] Enforced room access policy: Hosts must authenticate with Auth0 SSO to create rooms, while guests can join immediately with a 6-character access code.',
+        '[Added] 10 Multiplayer PvP & Party games plus 11 Triple-Mode titles spanning all 11 genres.',
+      ],
+    },
+  },
+  {
+    version: 'v0.5.0-alpha.1',
+    channel: 'alpha',
+    date: '2026-11-24',
+    status: 'under_development',
+    category: 'games',
+    title: {
+      id: 'Ekspansi 27 Game Strategi, Klasik & Lintas Genre, Emblem Kubus Kristal & Paginasi Katalog',
+      en: '27 Strategy, Classic & Cross-Genre Games, Isometric Crystal Emblem & Paginated Catalog',
+    },
+    summary: {
+      id: 'Transisi dari fase dev ke alpha dengan katalog besar lintas tingkat kompleksitas, emblem visual baru, dan paginasi katalog.',
+      en: 'Transition from dev to alpha with expanded multi-tier catalog, redesigned crystal cube identity, and catalog pagination.',
+    },
+    notes: {
+      id: [
+        '[Ditambahkan] 5 game strategi & simulasi kompleks (Benteng Nusantara TD, Duel Kartu Taktis, Tahta Kerajaan Nusantara, Jaringan Energi Kuantum, Dam Taktis 8×8), 10 game klasik arcade/keluarga (Congklak, Tetris/Balok Jatuh, Mahjong, Connect 4, Sokoban, Flappy, dll.), serta 12 game lintas genre (Suit, Tebak Bendera, Bubble Pop, Blackjack 21, Uno Warna, Lab Kimia, Coffee Tycoon, Gomoku, Perang Armada, dll.).',
+        '[Ditingkatkan] Memperbarui identitas visual logo, favicon, dan kartu OpenGraph menjadi emblem Kubus Kristal Isometrik VZ Games serta menambahkan filter kompleksitas & paginasi katalog (5/10/25/50/100/ALL).',
+      ],
+      en: [
+        '[Added] 5 deep strategy/sim games, 10 arcade & family classics (Congklak, Falling Blocks, Mahjong, Connect 4, Sokoban, etc.), and 12 cross-genre games (Blackjack 21, Color Uno, Chemistry Lab, Coffee Tycoon, Gomoku, Battleship, etc.).',
+        '[Improved] Introduced the Isometric Crystal Cube VZ Games emblem, complexity tier filters, and configurable catalog pagination (5/10/25/50/100/ALL).',
       ],
     },
   },
   {
     version: 'v0.4.0-dev',
-    date: '2026-11-26',
+    channel: 'dev',
+    date: '2026-11-23',
     status: 'under_development',
     category: 'infra',
     title: {
@@ -213,78 +386,75 @@ export const CHANGELOG_ENTRIES: ChangelogItem[] = [
     },
     notes: {
       id: [
-        'Mengintegrasikan Brevo Transactional Email API v3 (pengirim default noreply@imy.li) pada endpoint /api/legal/abuse-report untuk mengirim notifikasi instan ke tim moderasi (abuse@imy.li & legal@vz.gay) sekaligus tanda terima konfirmasi ke email pelapor.',
-        'Menambahkan tab khusus pemilik "Laporan Abuse" (/moderation) yang diproteksi ketat dengan token Auth0 SSO terverifikasi (nabhanraflipratama.id@gmail.com) lengkap dengan pencarian tiket, filter kategori pelanggaran, dan aksi hapus tiket dari Cloudflare D1.',
-        'Menerapkan sanitasi HTML & pembersihan CRLF header pada seluruh payload email laporan untuk mencegah injeksi header dan XSS.',
+        '[Ditambahkan] Integrasi Brevo Transactional Email API v3 (pengirim noreply@imy.li) pada endpoint /api/legal/abuse-report untuk mengirim notifikasi instan ke tim moderasi sekaligus tanda terima tiket ke pelapor.',
+        '[Keamanan] Konsol khusus pemilik "Laporan Abuse" (/moderation) yang diproteksi ketat oleh verifikasi token Auth0 SSO pemilik portal beserta sanitasi HTML & CRLF pada payload email.',
       ],
       en: [
-        'Integrated Brevo Transactional Email API v3 (default sender noreply@imy.li) into /api/legal/abuse-report to dispatch instant alerts to abuse@imy.li & legal@vz.gay alongside a ticket confirmation receipt to the reporter.',
-        'Built an owner-only "Abuse Reports" moderation console (/moderation) strictly guarded by verified Auth0 SSO token checks for nabhanraflipratama.id@gmail.com with search, category filters, and D1 ticket deletion.',
-        'Enforced strict HTML escaping and CRLF header stripping across all transactional email payloads.',
+        '[Added] Brevo Transactional Email API v3 integration (noreply@imy.li) on /api/legal/abuse-report sending moderation alerts and reporter ticket receipts.',
+        '[Security] Owner-only Abuse Reports console (/moderation) strictly guarded by verified Auth0 SSO token checks alongside HTML escaping and CRLF header sanitization.',
       ],
     },
   },
   {
     version: 'v0.3.0-dev',
-    date: '2026-11-26',
+    channel: 'dev',
+    date: '2026-11-22',
     status: 'under_development',
     category: 'portal',
     title: {
-      id: 'Ekspansi 10 Mini-Game Klasik Non-D1, Optimasi Mobile Touch & Sitemap Dinamis',
-      en: '10 Classic Non-D1 Mini-Games, Mobile Touch Optimization & Dynamic Sitemap',
+      id: 'Ekspansi 10 Mini-Game Klasik, Kontrol Sentuh Seluler & Manajemen SEO Dinamis',
+      en: '10 Classic Mini-Games, Mobile Touch Controls & Dynamic SEO Management',
     },
     notes: {
       id: [
-        'Menambahkan 10 mini-game klasik dan Nusantara langsung di kode klien: Ranjau Logika (Minesweeper), Reversi Taktis, Catur Mini 5×6, Nonogram Piksel, Hitung Cepat, Solitaire Santai, Kuis Nusantara, Teka-Teki Silang Mini (3 edisi), Ular Neon, dan Pemecah Bata.',
-        'Menggabungkan katalog game komunitas D1 terbaru di urutan atas dengan seluruh game bawaan (mergeCatalogWithSeeds) agar game bawaan tidak pernah hilang.',
-        'Menambahkan kontrol sentuh perangkat seluler (D-pad, tombol aksi layar, dan slider), banner saran rotasi layar horizontal otomatis (MobileOrientationBanner), serta manajemen SEO per rute.',
+        '[Ditambahkan] 10 mini-game klasik Nusantara & logika: Ranjau Logika, Reversi Duel, Catur Mini 5×6, Nonogram Piksel, Hitung Cepat, Solitaire Santai, Kuis Nusantara, TTS Mini, Ular Neon, dan Pemecah Bata.',
+        '[Ditingkatkan] Penggabungan katalog non-destruktif (mergeCatalogWithSeeds), kontrol sentuh seluler, banner saran rotasi layar horizontal, serta SEO dinamis per rute & /sitemap.xml.',
       ],
       en: [
-        'Added 10 client-side classic and archipelago mini-games: Minesweeper, Reversi, Mini Chess 5×6, Nonogram, Fast Math, Klondike Solitaire, Archipelago Trivia, Mini Crossword (3 editions), Neon Snake, and Brick Breaker.',
-        'Implemented non-destructive catalog merging (mergeCatalogWithSeeds) placing newest D1 community games first while retaining all built-in games.',
-        'Added mobile touch controls, automatic landscape orientation banners for wide-board games, and dynamic per-route SEO management.',
+        '[Added] 10 classic & logic mini-games: Minesweeper, Reversi, Mini Chess 5×6, Nonogram, Fast Math, Solitaire, Archipelago Trivia, Mini Crossword, Neon Snake, and Brick Breaker.',
+        '[Improved] Non-destructive catalog merging, mobile touch controls, landscape rotation guidance, and dynamic per-route SEO & /sitemap.xml.',
       ],
     },
   },
   {
     version: 'v0.2.0-dev',
-    date: '2026-11-25',
+    channel: 'dev',
+    date: '2026-11-20',
     status: 'under_development',
     category: 'studio',
     title: {
-      id: 'Creator Studio, Upload Bundel HTML5 & Isolasi Sandbox *.game.vz.gay',
-      en: 'Creator Studio, HTML5 Bundle Upload & *.game.vz.gay Sandbox Isolation',
+      id: 'Creator Studio HTML5, Isolasi Sandbox *.game.vz.gay & Infrastruktur Cloudflare D1/R2',
+      en: 'HTML5 Creator Studio, *.game.vz.gay Sandbox Isolation & Cloudflare D1/R2 Stack',
     },
     notes: {
       id: [
-        'Menambahkan Studio Kreator dengan editor kode HTML/CSS/JS, 3 template siap pakai, unggah file lokal (<=512KB), serta pratinjau iframe sandbox ketat.',
-        'Menerapkan aturan routing dinamis: Mini-Game tetap berada di games.vz.gay/play/:slug, sedangkan game mandiri otomatis dipetakan ke <slug>.game.vz.gay.',
-        'Menyediakan artefak Cloudflare Workers (wrangler.toml, schema.sql D1, worker-games.ts) dan Pusat Legal + Formulir Laporan Abuse.',
+        '[Ditambahkan] Studio Kreator dengan editor HTML/CSS/JS, 3 template siap pakai, unggah berkas lokal, dan pratinjau iframe sandbox ketat.',
+        '[Ditambahkan] Pemetaan routing dinamis (games.vz.gay/play/:slug untuk mini-game & <slug>.game.vz.gay untuk game mandiri), skema Cloudflare Workers/D1/R2, Auth0 SSO, serta Pusat Legal UU PDP & DMCA.',
       ],
       en: [
-        'Launched Creator Studio with HTML/CSS/JS editor, 3 starter templates, local file upload (<=512KB), and strict sandboxed iframe preview.',
-        'Implemented dynamic routing: Mini-Games stay inside games.vz.gay/play/:slug while standalone games map automatically to <slug>.game.vz.gay.',
-        'Added Cloudflare Workers deployment artifacts (wrangler.toml, D1 schema.sql, worker-games.ts) plus Legal Center and Abuse Report API.',
+        '[Added] Creator Studio with HTML/CSS/JS editor, 3 starter templates, local file upload, and strict sandboxed iframe preview.',
+        '[Added] Dynamic routing rules (games.vz.gay/play/:slug vs <slug>.game.vz.gay), Cloudflare Workers/D1/R2 artifacts, Auth0 SSO, and Legal Center (UU PDP & DMCA).',
       ],
     },
   },
   {
     version: 'v0.1.0-dev',
+    channel: 'dev',
     date: '2026-11-18',
     status: 'under_development',
     category: 'games',
     title: {
-      id: 'Rilis Awal 6 Mini-Games Lintas Usia (Remaja, Dewasa & Lansia)',
-      en: 'Initial 6 Multi-Generation Mini-Games (Teens, Adults & Seniors)',
+      id: 'Rilis Perdana Portal VZ Games & 6 Mini-Games Lintas Usia',
+      en: 'Initial VZ Games Portal Release & 6 Multi-Generation Mini-Games',
     },
     notes: {
       id: [
-        'Membangun 6 mini-games bawaan tanpa keluar subdomain: Kata Nusantara, Cari Kata Santai (bantuan 4 tingkat), Orbit Reflex (Canvas 2D), Taktik 2048+, Sudoku Klasik (6×6 & 9×9), dan Sandi Memori Pro.',
-        'Menyediakan Mode Ramah Mata (skala huruf besar & kontras tinggi), sistem Tantangan Harian, serta integrasi tautan silang dengan play.vz.gay.',
+        '[Ditambahkan] Fondasi portal games.vz.gay beserta 6 mini-game bawaan pertama: Kata Nusantara, Cari Kata Santai, Orbit Reflex, Taktik 2048+, Sudoku Klasik (6×6 & 9×9), dan Sandi Memori Pro.',
+        '[Ditambahkan] Mode Ramah Mata (skala huruf besar & kontras tinggi), sistem Tantangan Harian, tema terang/gelap, dan tautan lintas ekosistem vz.gay.',
       ],
       en: [
-        'Built 6 in-portal mini-games with zero subdomain exit: Kata Nusantara, Cari Kata Santai (4-tier hints), Orbit Reflex (Canvas 2D), Taktik 2048+, Sudoku Klasik (6×6 & 9×9), and Sandi Memori Pro.',
-        'Added Comfort Reading Mode (large type & high contrast), Daily Challenge system, and cross-linking with play.vz.gay.',
+        '[Added] Core games.vz.gay portal with the first 6 built-in mini-games: Kata Nusantara, Cari Kata Santai, Orbit Reflex, Taktik 2048+, Sudoku Klasik (6×6 & 9×9), and Sandi Memori Pro.',
+        '[Added] Comfort Reading Mode (large type & high contrast), Daily Challenge system, light/dark themes, and vz.gay ecosystem links.',
       ],
     },
   },

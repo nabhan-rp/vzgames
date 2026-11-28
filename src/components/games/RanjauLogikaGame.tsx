@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Bomb, Flag, MousePointerClick, RotateCcw, Trophy } from 'lucide-react';
+import { useGamePaused } from '../../context/GamePauseContext';
 import type { Language } from '../../types/games';
 import {
   checkMinesweeperWin,
@@ -35,6 +36,7 @@ const NUMBER_COLORS: Record<number, string> = {
 };
 
 export function RanjauLogikaGame({ lang, onScoreSubmit }: RanjauLogikaGameProps) {
+  const arenaPaused = useGamePaused();
   const [difficulty, setDifficulty] = useState<DifficultyKey>('relaxed');
   const cfg = DIFFICULTIES[difficulty];
 
@@ -56,12 +58,12 @@ export function RanjauLogikaGame({ lang, onScoreSubmit }: RanjauLogikaGameProps)
   }, [status]);
 
   useEffect(() => {
-    if (!started || status !== 'playing') return;
+    if (!started || status !== 'playing' || arenaPaused) return;
     const id = window.setInterval(() => {
       setElapsedSec((prev) => prev + 1);
     }, 1000);
     return () => window.clearInterval(id);
-  }, [started, status]);
+  }, [arenaPaused, started, status]);
 
   const resetGame = (nextDiff: DifficultyKey = difficulty) => {
     const nextCfg = DIFFICULTIES[nextDiff];

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Play, RotateCcw, Shield, Sparkles, Zap } from 'lucide-react';
+import { useGamePaused } from '../../context/GamePauseContext';
 import type { Language } from '../../types/games';
 
 interface ArenaBertahanGameProps {
@@ -54,6 +55,9 @@ const ARENA_W = 640;
 const ARENA_H = 420;
 
 export function ArenaBertahanGame({ lang, onScoreSubmit }: ArenaBertahanGameProps) {
+  const arenaPaused = useGamePaused();
+  const arenaPausedRef = useRef(arenaPaused);
+  arenaPausedRef.current = arenaPaused;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [phase, setPhase] = useState<'ready' | 'playing' | 'levelup' | 'gameover'>('ready');
   const [hud, setHud] = useState({
@@ -680,7 +684,7 @@ export function ArenaBertahanGame({ lang, onScoreSubmit }: ArenaBertahanGameProp
     const loop = (now: number) => {
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
       lastTs = now;
-      if (phaseRef.current === 'playing') {
+      if (phaseRef.current === 'playing' && !arenaPausedRef.current) {
         stepSimulation(dt);
       }
       draw();

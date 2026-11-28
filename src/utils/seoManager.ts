@@ -206,12 +206,12 @@ export function buildSeoPayload(params: {
     return {
       title:
         lang === 'id'
-          ? 'Catatan Rilis v0.5.0-dev & Pembaruan · VZ Games'
-          : 'Release Notes v0.5.0-dev & Changelog · VZ Games',
+          ? 'Catatan Rilis v0.9.0-beta.1 & Riwayat Versi · VZ Games'
+          : 'Release Notes v0.9.0-beta.1 & Changelog · VZ Games',
       description:
         lang === 'id'
-          ? 'Riwayat pembaruan fitur hingga v0.5.0-dev: 21+ mini-games bawaan (termasuk Tower Defense, Deck-Builder, Simulasi Kerajaan), emblem Kubus Kristal Isometrik, dan integrasi Brevo.'
-          : 'Release history up to v0.5.0-dev: 21+ built-in mini-games (Tower Defense, Deck-Builder, Kingdom Sim), Isometric Crystal Cube emblem, and Brevo integration.',
+          ? 'Riwayat pengembangan bertahap v0.1.0-dev hingga v0.9.0-beta.1: 96 mini-game portal, 31 game 5 bahasa, Multiplayer Online, PWA Multi-OS, Voiceover, dan Sistem Jeda Universal.'
+          : 'Phased release history from v0.1.0-dev through v0.9.0-beta.1: 96 portal mini-games, 31 five-language games, Online Multiplayer, Multi-OS PWA, Voiceover, and Universal Pause.',
       canonicalUrl: `${BASE_ORIGIN}/changelog`,
       robots: 'index, follow',
       jsonLd: null,

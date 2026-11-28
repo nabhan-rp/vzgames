@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Play, RotateCcw, Trophy } from 'lucide-react';
+import { useGamePaused } from '../../context/GamePauseContext';
 import type { Language } from '../../types/games';
 
 interface TerbangNusantaraGameProps {
@@ -19,6 +20,9 @@ const CANVAS_W = 540;
 const CANVAS_H = 380;
 
 export function TerbangNusantaraGame({ lang, onScoreSubmit }: TerbangNusantaraGameProps) {
+  const arenaPaused = useGamePaused();
+  const arenaPausedRef = useRef(arenaPaused);
+  arenaPausedRef.current = arenaPaused;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [phase, setPhase] = useState<'ready' | 'playing' | 'gameover'>('ready');
   const [score, setScore] = useState(0);
@@ -107,7 +111,7 @@ export function TerbangNusantaraGame({ lang, onScoreSubmit }: TerbangNusantaraGa
           ctx.fill();
         }
 
-        if (st.phase === 'playing') {
+        if (st.phase === 'playing' && !arenaPausedRef.current) {
           st.frame += 1;
           st.vy += 0.27;
           st.y += st.vy;

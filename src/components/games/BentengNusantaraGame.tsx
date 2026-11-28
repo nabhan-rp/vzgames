@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Coins, FastForward, Heart, Play, RotateCcw, Shield, Sparkles, Trophy } from 'lucide-react';
+import { useGamePaused } from '../../context/GamePauseContext';
 import type { Language } from '../../types/games';
 import {
   TD_PATH_COORDS,
@@ -21,6 +22,7 @@ interface BentengNusantaraGameProps {
 const MAX_WAVES = 5;
 
 export function BentengNusantaraGame({ lang, onScoreSubmit }: BentengNusantaraGameProps) {
+  const arenaPaused = useGamePaused();
   const [selectedTowerKind, setSelectedTowerKind] = useState<TowerArchetypeKey>('archer');
   const [towers, setTowers] = useState<TdPlacedTower[]>([
     { r: 1, c: 1, kind: 'archer', level: 1, cooldown: 0 },
@@ -67,7 +69,7 @@ export function BentengNusantaraGame({ lang, onScoreSubmit }: BentengNusantaraGa
 
   // Simulation tick while a wave is active
   useEffect(() => {
-    if (!waveActive || isFinished) return;
+    if (!waveActive || isFinished || arenaPaused) return;
     const timer = window.setInterval(() => {
       setEnemies((prevEnemies) => {
         const res = stepTowerDefenseTick({
@@ -105,7 +107,7 @@ export function BentengNusantaraGame({ lang, onScoreSubmit }: BentengNusantaraGa
     }, gameSpeed === 2 ? 180 : 360);
 
     return () => window.clearInterval(timer);
-  }, [baseHp, gameSpeed, gold, isFinished, score, towers, wave, waveActive]);
+  }, [arenaPaused, baseHp, gameSpeed, gold, isFinished, score, towers, wave, waveActive]);
 
   const handleStartWave = () => {
     if (waveActive || isFinished) return;

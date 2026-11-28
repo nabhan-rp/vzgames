@@ -10,6 +10,7 @@ import {
   RotateCcw,
   RotateCw,
 } from 'lucide-react';
+import { useGamePaused } from '../../context/GamePauseContext';
 import type { Language } from '../../types/games';
 import {
   TETRIS_COLS,
@@ -54,6 +55,7 @@ function spawnPiece(key: TetrominoKey): ActivePiece {
 }
 
 export function BalokJatuhGame({ lang, onScoreSubmit }: BalokJatuhGameProps) {
+  const arenaPaused = useGamePaused();
   const [board, setBoard] = useState<(string | null)[][]>(() => createEmptyTetrisBoard());
   const [piece, setPiece] = useState<ActivePiece>(() => spawnPiece(randomKey()));
   const [nextKey, setNextKey] = useState<TetrominoKey>(() => randomKey());
@@ -179,7 +181,7 @@ export function BalokJatuhGame({ lang, onScoreSubmit }: BalokJatuhGameProps) {
 
   // Gravity ticker
   useEffect(() => {
-    if (paused || gameOver) return;
+    if (paused || gameOver || arenaPaused) return;
     const timer = window.setInterval(() => {
       if (canPlaceTetromino(board, piece.matrix, piece.x, piece.y + 1)) {
         setPiece((curr) => ({ ...curr, y: curr.y + 1 }));
@@ -188,7 +190,7 @@ export function BalokJatuhGame({ lang, onScoreSubmit }: BalokJatuhGameProps) {
       }
     }, dropIntervalMs);
     return () => window.clearInterval(timer);
-  }, [board, dropIntervalMs, gameOver, lockPieceAndSpawn, paused, piece]);
+  }, [arenaPaused, board, dropIntervalMs, gameOver, lockPieceAndSpawn, paused, piece]);
 
   // Keyboard bindings
   useEffect(() => {

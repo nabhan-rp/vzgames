@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pause, Play, RotateCcw, Volume2, VolumeX } from 'lucide-react';
+import { useGamePaused } from '../../context/GamePauseContext';
 import type { Language } from '../../types/games';
 import { soundEngine } from '../../utils/soundEngine';
 
@@ -56,6 +57,10 @@ export function OrbitReflexGame({ lang, onScoreSubmit }: OrbitReflexGameProps) {
   });
   const [hud, setHud] = useState({ score: 0, best: 0, hp: 3, wave: 1, combo: 1 });
   const [muted, setMuted] = useState(soundEngine.isMuted());
+
+  const arenaPaused = useGamePaused();
+  const arenaPausedRef = useRef(arenaPaused);
+  arenaPausedRef.current = arenaPaused;
 
   const phaseRef = useRef<Phase>(phase);
   phaseRef.current = phase;
@@ -262,29 +267,31 @@ export function OrbitReflexGame({ lang, onScoreSubmit }: OrbitReflexGameProps) {
     const frame = (now: number) => {
       const rawDt = (now - lastTime) / 1000;
       lastTime = now;
-      const dt = Math.min(rawDt, 0.05);
+      const dt = arenaPausedRef.current ? 0 : Math.min(rawDt, 0.05);
       const s = simRef.current;
 
-      // Update particles & camera shake even during hitstop
-      if (s.shake > 0) s.shake = Math.max(0, s.shake - dt * 2.4);
-      for (const p of s.particles) {
-        if (!p.active) continue;
-        p.life -= dt;
-        if (p.life <= 0) {
-          p.active = false;
-          continue;
+      if (!arenaPausedRef.current) {
+        // Update particles & camera shake even during hitstop
+        if (s.shake > 0) s.shake = Math.max(0, s.shake - dt * 2.4);
+        for (const p of s.particles) {
+          if (!p.active) continue;
+          p.life -= dt;
+          if (p.life <= 0) {
+            p.active = false;
+            continue;
+          }
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vx *= 0.94;
+          p.vy *= 0.94;
         }
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
-        p.vx *= 0.94;
-        p.vy *= 0.94;
       }
 
-      if (phaseRef.current === 'title') {
+      if (phaseRef.current === 'title' && !arenaPausedRef.current) {
         // Live world ambient orbital showcase on Title screen
         s.playerAngle += dt * 0.85;
         s.currentRadius = RINGS[1];
-      } else if (phaseRef.current === 'playing') {
+      } else if (phaseRef.current === 'playing' && !arenaPausedRef.current) {
         if (s.hitstop > 0) {
           s.hitstop = Math.max(0, s.hitstop - dt);
         } else {

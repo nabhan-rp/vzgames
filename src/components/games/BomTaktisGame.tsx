@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bomb, Play, RotateCcw } from 'lucide-react';
+import { useGamePaused } from '../../context/GamePauseContext';
 import type { Language } from '../../types/games';
 import {
   BOMBER_COLS,
@@ -47,6 +48,9 @@ const CW = BOMBER_COLS * CELL;
 const CH = BOMBER_ROWS * CELL;
 
 export function BomTaktisGame({ lang, onScoreSubmit }: BomTaktisGameProps) {
+  const arenaPaused = useGamePaused();
+  const arenaPausedRef = useRef(arenaPaused);
+  arenaPausedRef.current = arenaPaused;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [phase, setPhase] = useState<'ready' | 'playing' | 'gameover' | 'stageclear'>('ready');
   const [hud, setHud] = useState({ stage: 1, score: 0, range: 2, maxBombs: 1, enemiesLeft: 3 });
@@ -367,7 +371,7 @@ export function BomTaktisGame({ lang, onScoreSubmit }: BomTaktisGameProps) {
     const loop = (now: number) => {
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
       lastTs = now;
-      if (phaseRef.current === 'playing') step(dt);
+      if (phaseRef.current === 'playing' && !arenaPausedRef.current) step(dt);
       draw();
       rafId = requestAnimationFrame(loop);
     };

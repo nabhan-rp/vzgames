@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
+import { useGamePaused } from '../../context/GamePauseContext';
 import type { Language } from '../../types/games';
 import { useMultiplayerRoom } from '../../hooks/useMultiplayerRoom';
 import {
@@ -17,6 +18,7 @@ interface MathDuelArenaGameProps {
 }
 
 export function MathDuelArenaGame({ lang, onScoreSubmit }: MathDuelArenaGameProps) {
+  const arenaPaused = useGamePaused();
   const [mode, setMode] = useState<PlayMode>('bot');
   const [localState, setLocalState] = useState<MathDuelState>(() => createMathDuelState(Date.now(), 10));
   const [scoreSubmitted, setScoreSubmitted] = useState(false);
@@ -26,7 +28,7 @@ export function MathDuelArenaGame({ lang, onScoreSubmit }: MathDuelArenaGameProp
 
   // Bot auto-answers in 'bot' mode every ~2.5 seconds
   useEffect(() => {
-    if (mode !== 'bot' || localState.winner !== null) return;
+    if (mode !== 'bot' || localState.winner !== null || arenaPaused) return;
     const timer = setInterval(() => {
       setLocalState((prev) => {
         if (prev.winner !== null) return prev;
@@ -37,7 +39,7 @@ export function MathDuelArenaGame({ lang, onScoreSubmit }: MathDuelArenaGameProp
       });
     }, 2600);
     return () => clearInterval(timer);
-  }, [localState.winner, mode]);
+  }, [arenaPaused, localState.winner, mode]);
 
   useEffect(() => {
     if (state.winner === null || scoreSubmitted) return;

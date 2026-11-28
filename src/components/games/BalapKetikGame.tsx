@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Flag, RotateCcw, Zap } from 'lucide-react';
+import { useGamePaused } from '../../context/GamePauseContext';
 import type { Language } from '../../types/games';
 import { useMultiplayerRoom } from '../../hooks/useMultiplayerRoom';
 import {
@@ -23,6 +24,7 @@ const BOT_RACERS = [
 ];
 
 export function BalapKetikGame({ lang, onScoreSubmit }: BalapKetikGameProps) {
+  const arenaPaused = useGamePaused();
   const [mode, setMode] = useState<PlayMode>('bot');
   const [localState, setLocalState] = useState<TypingRaceState>(() =>
     createTypingRaceState(BOT_RACERS, Date.now())
@@ -48,7 +50,7 @@ export function BalapKetikGame({ lang, onScoreSubmit }: BalapKetikGameProps) {
 
   // Bot racer pacing in vs Bot mode
   useEffect(() => {
-    if (mode !== 'bot' || localState.winnerSeat !== null) return;
+    if (mode !== 'bot' || localState.winnerSeat !== null || arenaPaused) return;
     const timer = setInterval(() => {
       setLocalState((prev) => {
         let next = prev;
@@ -69,7 +71,7 @@ export function BalapKetikGame({ lang, onScoreSubmit }: BalapKetikGameProps) {
       });
     }, 900);
     return () => clearInterval(timer);
-  }, [localState.winnerSeat, mode]);
+  }, [arenaPaused, localState.winnerSeat, mode]);
 
   const mySeat = mode === 'online2p' ? mp.seat || 1 : 1;
   const myRacer = state.racers[mySeat];

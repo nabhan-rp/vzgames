@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Heart, Play, RotateCcw } from 'lucide-react';
+import { useGamePaused } from '../../context/GamePauseContext';
 import type { Language } from '../../types/games';
 
 interface TangkapBintangGameProps {
@@ -19,6 +20,9 @@ const H = 380;
 const BASKET_W = 86;
 
 export function TangkapBintangGame({ lang, onScoreSubmit }: TangkapBintangGameProps) {
+  const arenaPaused = useGamePaused();
+  const arenaPausedRef = useRef(arenaPaused);
+  arenaPausedRef.current = arenaPaused;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [phase, setPhase] = useState<'ready' | 'playing' | 'gameover'>('ready');
   const [score, setScore] = useState(0);
@@ -104,7 +108,7 @@ export function TangkapBintangGame({ lang, onScoreSubmit }: TangkapBintangGamePr
           ctx.fillRect((i * 79) % W, (i * 53) % (H - 80), 2, 2);
         }
 
-        if (st.phase === 'playing') {
+        if (st.phase === 'playing' && !arenaPausedRef.current) {
           st.frame += 1;
           if (st.leftPressed) nudgeBasket(-6.5);
           if (st.rightPressed) nudgeBasket(6.5);

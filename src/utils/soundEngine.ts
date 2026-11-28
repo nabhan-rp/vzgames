@@ -318,7 +318,7 @@ class GameSoundEngine {
     if (ctx && ctx.state === 'suspended') {
       ctx.resume().catch(() => {});
     }
-    if (this.bgmWanted && !this.bgmTimer && computeEffectiveGain(this.state, 'bgm') > 0) {
+    if (!this.gamePaused && this.bgmWanted && !this.bgmTimer && computeEffectiveGain(this.state, 'bgm') > 0) {
       this.startBgmLoop();
     }
   }
@@ -337,7 +337,7 @@ class GameSoundEngine {
     };
     if ((channel === 'master' || channel === 'bgm') && computeEffectiveGain(this.state, 'bgm') <= 0) {
       this.pauseBgmLoop(false);
-    } else if (this.bgmWanted && computeEffectiveGain(this.state, 'bgm') > 0 && !this.bgmTimer) {
+    } else if (!this.gamePaused && this.bgmWanted && computeEffectiveGain(this.state, 'bgm') > 0 && !this.bgmTimer) {
       this.startBgmLoop();
     }
     if ((channel === 'master' || channel === 'voice') && computeEffectiveGain(this.state, 'voice') <= 0) {
@@ -366,7 +366,7 @@ class GameSoundEngine {
         ? { ...this.state.muted, [channel]: false }
         : this.state.muted,
     };
-    if (this.bgmWanted && computeEffectiveGain(this.state, 'bgm') > 0 && !this.bgmTimer) {
+    if (!this.gamePaused && this.bgmWanted && computeEffectiveGain(this.state, 'bgm') > 0 && !this.bgmTimer) {
       this.startBgmLoop();
     } else if (computeEffectiveGain(this.state, 'bgm') <= 0) {
       this.pauseBgmLoop(false);
@@ -973,7 +973,29 @@ class GameSoundEngine {
     }
   }
 
+  private gamePaused = false;
+
+  setGamePaused(paused: boolean): void {
+    if (this.gamePaused === paused) return;
+    this.gamePaused = paused;
+    if (paused) {
+      this.pauseBgmLoop(false);
+      this.cancelActiveVoicePlaybackOnly();
+      if (this.activeCustomBgmEl && !this.activeCustomBgmEl.paused) {
+        this.activeCustomBgmEl.pause();
+      }
+    } else {
+      if (this.bgmWanted && computeEffectiveGain(this.state, 'bgm') > 0 && !this.bgmTimer) {
+        this.startBgmLoop();
+      }
+      if (this.activeCustomBgmEl && this.activeCustomBgmEl.paused) {
+        this.activeCustomBgmEl.play().catch(() => {});
+      }
+    }
+  }
+
   stopBgm(): void {
+    this.gamePaused = false;
     this.pauseBgmLoop(true);
     if (this.activeCustomBgmEl) {
       this.activeCustomBgmEl.pause();

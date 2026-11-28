@@ -1,15 +1,15 @@
 /**
  * Local-First Leaderboard Synchronization Service for VZ Games.
  *
- * Capabilities:
- * - Persists cached server leaderboard + pending offline scores in IndexedDB
- *   (`vz_games_leaderboard_v1`) with transparent automatic `localStorage` fallback.
- * - Strictly partitions pending scores per SSO account (`sso:<safeSub>`) so
- *   login/logout or switching accounts NEVER mixes, overrides, or leaks progress.
- *   Guest runs use the unauthenticated `'guest'` namespace freely.
- * - Maintains a live WebSocket connection (`/ws/leaderboard`) with exponential
- *   backoff reconnection; automatically pushes queued scores for the active
- *   account as soon as WebSocket connectivity is restored, with HTTP fallback.
+ * Dual-Transport Reliability (Express WebSocket + Cloudflare D1 HTTP):
+ * - Hydrates immediately from IndexedDB (`vz_games_leaderboard_v1`) with `localStorage` fallback
+ *   AND fetches live authoritative scores via `GET /api/scores` (`no-store`) on startup/reconnect.
+ * - Strictly partitions pending scores per SSO account (`sso:<safeSub>`) so login/logout or
+ *   account switching NEVER mixes, overrides, or leaks progress. Guest runs use `'guest'` freely.
+ * - Pushes scores live over `/ws/leaderboard` WebSocket when connected AND falls back immediately
+ *   to HTTP (`POST /api/scores/sync`, or `POST /api/scores` for backward compatibility) when
+ *   online without WebSocket (such as Cloudflare Workers/Pages deployments).
+ * - Automatically flushes cached offline runs when connectivity or WebSocket is restored.
  */
 import type { ScoreEntry } from '../types/games';
 import { normalizeScoreEntry } from './gameRecordMapper';
@@ -17,6 +17,7 @@ import {
   MAX_SYNC_BATCH_SIZE,
   deriveAccountPartitionKey,
   generateClientRunId,
+  isSeedDemoScore,
   mergeLocalAndServerScores,
   type PendingScoreRecord,
   type ScoreOwnerType,
@@ -24,11 +25,13 @@ import {
 } from './leaderboardReconciler';
 
 export type LeaderboardConnectionState = 'online' | 'reconnecting' | 'offline';
+export type LeaderboardTransport = 'websocket' | 'http' | 'offline';
 
 export interface LeaderboardSyncState {
   scores: ScoreEntry[];
   pendingCount: number;
   connectionState: LeaderboardConnectionState;
+  transport: LeaderboardTransport;
   isSyncing: boolean;
   lastSyncedAt: string | null;
   lastError: string | null;
@@ -63,7 +66,8 @@ class LocalLeaderboardStorage {
   private openDb(): Promise<IDBDatabase | null> {
     if (this.dbPromise) return this.dbPromise;
     if (typeof window === 'undefined' || typeof window.indexedDB === 'undefined') {
-      this.backend = typeof window !== 'undefined' && window.localStorage ? 'localstorage' : 'memory';
+      this.backend =
+        typeof window !== 'undefined' && window.localStorage ? 'localstorage' : 'memory';
       this.dbPromise = Promise.resolve(null);
       return this.dbPromise;
     }
@@ -259,6 +263,7 @@ class LocalLeaderboardStorage {
 class LeaderboardSyncService {
   private storage = new LocalLeaderboardStorage();
   private listeners = new Set<SyncListener>();
+  private seedFallbackScores: ScoreEntry[] = [];
   private serverScores: ScoreEntry[] = [];
   private activePending: PendingScoreRecord[] = [];
   private started = false;
@@ -272,15 +277,20 @@ class LeaderboardSyncService {
   private partition = deriveAccountPartitionKey(null);
 
   private ws: WebSocket | null = null;
+  private wsUnavailable = false;
+  private wsFailCount = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private wsAckWatchdog: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempt = 0;
   private flushingPromise: Promise<void> | null = null;
 
   private state: LeaderboardSyncState = {
     scores: [],
     pendingCount: 0,
-    connectionState: typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'reconnecting',
+    connectionState:
+      typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'reconnecting',
+    transport: typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'http',
     isSyncing: false,
     lastSyncedAt: null,
     lastError: null,
@@ -291,8 +301,15 @@ class LeaderboardSyncService {
 
   private handleOnline = () => {
     this.reconnectAttempt = 0;
-    this.setConnectionState('reconnecting');
+    this.wsFailCount = 0;
+    this.wsUnavailable = false;
+    this.setConnectionState('reconnecting', 'http');
     this.connectWebSocket();
+    void this.fetchServerScoresHttp().then(() => {
+      if (this.activePending.length > 0 && this.ws?.readyState !== WebSocket.OPEN) {
+        void this.flushPendingViaHttpFallback();
+      }
+    });
   };
 
   private handleOffline = () => {
@@ -305,7 +322,7 @@ class LeaderboardSyncService {
       }
       this.ws = null;
     }
-    this.setConnectionState('offline');
+    this.setConnectionState('offline', 'offline');
   };
 
   getState(): LeaderboardSyncState {
@@ -324,10 +341,27 @@ class LeaderboardSyncService {
   }
 
   private emit(): void {
-    const merged = mergeLocalAndServerScores(this.serverScores, this.activePending);
+    const baseServer =
+      this.serverScores.length > 0
+        ? this.serverScores
+        : this.activePending.length > 0
+        ? []
+        : this.seedFallbackScores;
+
+    // If any real player score exists (either synced or pending), drop legacy demo seeds
+    // when real scores alone are enough to populate the board, and always keep real scores first.
+    const merged = mergeLocalAndServerScores(baseServer, this.activePending);
+    const hasRealScore = merged.some((sc) => !isSeedDemoScore(sc));
+    const displayScores = hasRealScore
+      ? [
+          ...merged.filter((sc) => !isSeedDemoScore(sc)),
+          ...merged.filter((sc) => isSeedDemoScore(sc)),
+        ]
+      : merged;
+
     this.state = {
       ...this.state,
-      scores: merged,
+      scores: displayScores,
       pendingCount: this.activePending.length,
       activeOwnerKey: this.partition.ownerKey,
       activeOwnerType: this.partition.ownerType,
@@ -339,18 +373,23 @@ class LeaderboardSyncService {
     }
   }
 
-  private setConnectionState(next: LeaderboardConnectionState): void {
-    if (this.state.connectionState === next) return;
+  private setConnectionState(
+    next: LeaderboardConnectionState,
+    transport?: LeaderboardTransport
+  ): void {
+    const nextTransport = transport ?? this.state.transport;
+    if (this.state.connectionState === next && this.state.transport === nextTransport) return;
     this.state = {
       ...this.state,
       connectionState: next,
+      transport: nextTransport,
     };
     this.emit();
   }
 
   async start(seedScores: ScoreEntry[]): Promise<void> {
-    if (this.serverScores.length === 0 && seedScores.length > 0) {
-      this.serverScores = seedScores.map((s) => ({ ...s, syncStatus: 'synced' }));
+    if (seedScores.length > 0) {
+      this.seedFallbackScores = seedScores.map((s) => ({ ...s, syncStatus: 'synced' }));
     }
 
     const [cached, pending] = await Promise.all([
@@ -371,8 +410,58 @@ class LeaderboardSyncService {
 
     if (navigator.onLine) {
       this.connectWebSocket();
+      // Always hydrate real scores via HTTP GET /api/scores immediately (essential for Cloudflare D1 & instant refresh accuracy)
+      void this.fetchServerScoresHttp().then(() => {
+        if (this.activePending.length > 0) {
+          if (this.ws?.readyState === WebSocket.OPEN) {
+            void this.flushPending();
+          } else {
+            void this.flushPendingViaHttpFallback();
+          }
+        }
+      });
     } else {
-      this.setConnectionState('offline');
+      this.setConnectionState('offline', 'offline');
+    }
+  }
+
+  async fetchServerScoresHttp(): Promise<boolean> {
+    if (typeof fetch === 'undefined') return false;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      this.setConnectionState('offline', 'offline');
+      return false;
+    }
+    try {
+      const res = await fetch('/api/scores', {
+        method: 'GET',
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) return false;
+      const data = (await res.json().catch(() => null)) as { scores?: unknown[] } | null;
+      if (!data || !Array.isArray(data.scores)) return false;
+
+      const normalized = data.scores
+        .map((entry) => normalizeScoreEntry(entry))
+        .filter((e): e is ScoreEntry => e !== null);
+
+      if (normalized.length > 0) {
+        this.serverScores = normalized;
+        await this.storage.saveCachedScores(normalized);
+      }
+
+      const activeTransport: LeaderboardTransport =
+        this.ws?.readyState === WebSocket.OPEN ? 'websocket' : 'http';
+      this.state = {
+        ...this.state,
+        connectionState: 'online',
+        transport: activeTransport,
+        lastSyncedAt: new Date().toISOString(),
+      };
+      this.emit();
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -395,9 +484,13 @@ class LeaderboardSyncService {
       this.emit();
     }
 
-    // If the newly active account has pending offline runs and we're connected, flush them now!
-    if (this.activePending.length > 0 && this.ws?.readyState === WebSocket.OPEN) {
-      void this.flushPending();
+    const onlineNow = typeof navigator === 'undefined' ? true : navigator.onLine;
+    if (this.activePending.length > 0 && onlineNow) {
+      if (this.ws?.readyState === WebSocket.OPEN) {
+        void this.flushPending();
+      } else {
+        void this.flushPendingViaHttpFallback();
+      }
     }
   }
 
@@ -405,7 +498,7 @@ class LeaderboardSyncService {
    * Local-first score recording:
    * 1. Generates unique idempotent `clientRunId` and binds strictly to active `ownerKey`.
    * 2. Writes immediately to IndexedDB (`localStorage` fallback) so offline reloads never lose it.
-   * 3. Updates UI optimistically as `pending`, then pushes over WebSocket if connected.
+   * 3. Updates UI optimistically, then immediately pushes over WebSocket if open OR HTTP fallback when online.
    */
   async recordScore(input: {
     gameSlug: string;
@@ -425,9 +518,7 @@ class LeaderboardSyncService {
       ownerSub,
       gameSlug: input.gameSlug,
       playerName:
-        ownerType === 'sso' && this.actor.name
-          ? this.actor.name
-          : input.playerName,
+        ownerType === 'sso' && this.actor.name ? this.actor.name : input.playerName,
       score: Math.max(0, Math.min(10_000_000, Math.round(Number(input.score) || 0))),
       metricLabel: String(input.metricLabel || 'Poin').trim().slice(0, 32) || 'Poin',
       createdAt,
@@ -455,30 +546,39 @@ class LeaderboardSyncService {
       syncStatus: 'pending',
     };
 
-    const onlineNow =
-      typeof navigator === 'undefined' ? true : navigator.onLine;
-    if (onlineNow && this.ws?.readyState === WebSocket.OPEN) {
+    const onlineNow = typeof navigator === 'undefined' ? true : navigator.onLine;
+    if (!onlineNow) {
+      this.setConnectionState('offline', 'offline');
+      return { entry: optimisticEntry, queuedOffline: true };
+    }
+
+    if (this.ws?.readyState === WebSocket.OPEN) {
       void this.flushPending();
       return { entry: optimisticEntry, queuedOffline: false };
     }
 
-    if (onlineNow) {
+    // Online without open WebSocket (e.g. Cloudflare Workers D1 or before WS handshake finishes):
+    // immediately push via HTTP so both guest & SSO scores persist right away!
+    if (!this.wsUnavailable) {
       this.connectWebSocket();
     }
-    return { entry: optimisticEntry, queuedOffline: true };
+    void this.flushPendingViaHttpFallback();
+    return { entry: optimisticEntry, queuedOffline: false };
   }
 
   /** Manual retry / Sync Now button handler (uses WebSocket first, HTTP batch fallback if WS closed). */
   async syncNow(): Promise<boolean> {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      this.setConnectionState('offline');
+      this.setConnectionState('offline', 'offline');
       return false;
     }
     if (this.ws?.readyState === WebSocket.OPEN) {
       await this.flushPending();
       return this.activePending.length === 0;
     }
-    this.connectWebSocket();
+    if (!this.wsUnavailable) {
+      this.connectWebSocket();
+    }
     await this.flushPendingViaHttpFallback();
     return this.activePending.length === 0;
   }
@@ -492,6 +592,10 @@ class LeaderboardSyncService {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;
     }
+    if (this.wsAckWatchdog) {
+      clearTimeout(this.wsAckWatchdog);
+      this.wsAckWatchdog = null;
+    }
   }
 
   private getWsUrl(): string {
@@ -502,9 +606,10 @@ class LeaderboardSyncService {
   private connectWebSocket(): void {
     if (typeof window === 'undefined' || typeof WebSocket === 'undefined') return;
     if (navigator.onLine === false) {
-      this.setConnectionState('offline');
+      this.setConnectionState('offline', 'offline');
       return;
     }
+    if (this.wsUnavailable) return;
     if (
       this.ws &&
       (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)
@@ -513,16 +618,18 @@ class LeaderboardSyncService {
     }
 
     this.clearTimers();
-    this.setConnectionState('reconnecting');
 
     try {
       const ws = new WebSocket(this.getWsUrl());
       this.ws = ws;
+      let opened = false;
 
       ws.onopen = () => {
         if (this.ws !== ws) return;
+        opened = true;
+        this.wsFailCount = 0;
         this.reconnectAttempt = 0;
-        this.setConnectionState('online');
+        this.setConnectionState('online', 'websocket');
         this.state = { ...this.state, lastError: null };
         this.emit();
 
@@ -558,23 +665,39 @@ class LeaderboardSyncService {
         }
         this.clearTimers();
         if (typeof navigator !== 'undefined' && !navigator.onLine) {
-          this.setConnectionState('offline');
+          this.setConnectionState('offline', 'offline');
           return;
         }
-        this.setConnectionState('reconnecting');
+        if (!opened) {
+          this.wsFailCount += 1;
+          // On hosts without /ws/leaderboard (e.g. Cloudflare Workers HTTP-only), stop WS spam after 2 misses and stay cleanly on HTTP/D1
+          if (this.wsFailCount >= 2) {
+            this.wsUnavailable = true;
+            this.setConnectionState('online', 'http');
+            return;
+          }
+        }
+        if (this.state.transport === 'websocket') {
+          this.setConnectionState('reconnecting', 'http');
+        }
         this.scheduleReconnect();
       };
 
       ws.onerror = () => {
-        // onclose will handle backoff scheduling
+        // onclose handles fallback & backoff
       };
     } catch {
-      this.scheduleReconnect();
+      this.wsUnavailable = true;
+      this.setConnectionState('online', 'http');
     }
   }
 
   private scheduleReconnect(): void {
-    if (this.reconnectTimer || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+    if (
+      this.reconnectTimer ||
+      this.wsUnavailable ||
+      (typeof navigator !== 'undefined' && !navigator.onLine)
+    ) {
       return;
     }
     const delayMs = Math.min(15_000, 1000 * Math.pow(2, this.reconnectAttempt));
@@ -608,6 +731,10 @@ class LeaderboardSyncService {
       }
 
       if (msg.type === 'leaderboard:sync_ack') {
+        if (this.wsAckWatchdog) {
+          clearTimeout(this.wsAckWatchdog);
+          this.wsAckWatchdog = null;
+        }
         const acks = Array.isArray(msg.acks) ? msg.acks : [];
         const targetOwnerKey = msg.ownerKey || this.partition.ownerKey;
         await this.applySyncAcks(acks, targetOwnerKey);
@@ -623,6 +750,8 @@ class LeaderboardSyncService {
         this.state = {
           ...this.state,
           isSyncing: false,
+          connectionState: 'online',
+          transport: 'websocket',
           lastSyncedAt: new Date().toISOString(),
         };
         this.emit();
@@ -642,10 +771,8 @@ class LeaderboardSyncService {
         keysToDelete.push(storageKey);
       } else if (ack.status === 'rejected') {
         if (ack.reason === 'INVALID_PAYLOAD' || ack.reason === 'OWNERSHIP_CONFLICT') {
-          // Drop permanently invalid/conflicting payload so it does not loop forever
           keysToDelete.push(storageKey);
         } else {
-          // AUTH_REQUIRED / OWNERSHIP_MISMATCH: keep safely partitioned in its own ownerKey
           latestError =
             ack.reason === 'AUTH_REQUIRED'
               ? 'Sesi SSO diperlukan untuk menyinkronkan skor akun ini.'
@@ -687,6 +814,7 @@ class LeaderboardSyncService {
       }
 
       if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+        await this.flushPendingViaHttpFallbackInternal();
         return;
       }
 
@@ -725,13 +853,17 @@ class LeaderboardSyncService {
             entries: batch,
           })
         );
+
+        // Safety watchdog: if WebSocket does not ack within 3 seconds, fall back to HTTP automatically
+        if (this.wsAckWatchdog) clearTimeout(this.wsAckWatchdog);
+        this.wsAckWatchdog = setTimeout(() => {
+          this.wsAckWatchdog = null;
+          if (this.activePending.length > 0 && typeof navigator !== 'undefined' && navigator.onLine) {
+            void this.flushPendingViaHttpFallback();
+          }
+        }, 3000);
       } catch {
-        this.state = {
-          ...this.state,
-          isSyncing: false,
-          lastError: 'Gagal mengirim skor via WebSocket. Coba sinkronkan ulang.',
-        };
-        this.emit();
+        await this.flushPendingViaHttpFallbackInternal();
       }
     })().finally(() => {
       this.flushingPromise = null;
@@ -741,6 +873,14 @@ class LeaderboardSyncService {
   }
 
   private async flushPendingViaHttpFallback(): Promise<void> {
+    if (this.flushingPromise) return this.flushingPromise;
+    this.flushingPromise = this.flushPendingViaHttpFallbackInternal().finally(() => {
+      this.flushingPromise = null;
+    });
+    return this.flushingPromise;
+  }
+
+  private async flushPendingViaHttpFallbackInternal(): Promise<void> {
     const ownerKey = this.partition.ownerKey;
     const ownerType = this.partition.ownerType;
     const pending = await this.storage.getPendingByOwner(ownerKey);
@@ -766,11 +906,12 @@ class LeaderboardSyncService {
         headers.Authorization = `Bearer ${token}`;
       }
 
+      const slice = pending.slice(0, MAX_SYNC_BATCH_SIZE);
       const res = await fetch('/api/scores/sync', {
         method: 'POST',
         headers,
         body: JSON.stringify({
-          entries: pending.slice(0, MAX_SYNC_BATCH_SIZE).map((p) => ({
+          entries: slice.map((p) => ({
             clientRunId: p.clientRunId,
             ownerType: p.ownerType,
             ownerSub: p.ownerSub,
@@ -783,6 +924,52 @@ class LeaderboardSyncService {
         }),
       });
 
+      // Backward compatibility: if an older Worker deployment returns 404 for /api/scores/sync,
+      // post each pending score individually to POST /api/scores!
+      if (res.status === 404) {
+        const legacyAcks: ScoreSyncAckItem[] = [];
+        for (const p of slice) {
+          try {
+            const singleRes = await fetch('/api/scores', {
+              method: 'POST',
+              headers,
+              body: JSON.stringify({
+                clientRunId: p.clientRunId,
+                ownerType: p.ownerType,
+                ownerSub: p.ownerSub,
+                gameSlug: p.gameSlug,
+                playerName: p.playerName,
+                score: p.score,
+                metricLabel: p.metricLabel,
+                createdAt: p.createdAt,
+              }),
+            });
+            if (singleRes.ok) {
+              legacyAcks.push({ clientRunId: p.clientRunId, status: 'accepted' });
+            } else if (singleRes.status === 401) {
+              legacyAcks.push({
+                clientRunId: p.clientRunId,
+                status: 'rejected',
+                reason: 'AUTH_REQUIRED',
+              });
+            }
+          } catch {
+            // keep pending for next retry
+          }
+        }
+        await this.applySyncAcks(legacyAcks, ownerKey);
+        await this.fetchServerScoresHttp();
+        this.state = {
+          ...this.state,
+          isSyncing: false,
+          connectionState: 'online',
+          transport: this.ws?.readyState === WebSocket.OPEN ? 'websocket' : 'http',
+          lastSyncedAt: new Date().toISOString(),
+        };
+        this.emit();
+        return;
+      }
+
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}`);
       }
@@ -791,7 +978,8 @@ class LeaderboardSyncService {
         scores?: unknown[];
       };
       await this.applySyncAcks(Array.isArray(data.acks) ? data.acks : [], ownerKey);
-      if (Array.isArray(data.scores)) {
+
+      if (Array.isArray(data.scores) && data.scores.length > 0) {
         const normalized = data.scores
           .map((e) => normalizeScoreEntry(e))
           .filter((e): e is ScoreEntry => e !== null);
@@ -799,10 +987,16 @@ class LeaderboardSyncService {
           this.serverScores = normalized;
           await this.storage.saveCachedScores(normalized);
         }
+      } else {
+        // Refresh from GET /api/scores so the latest D1 rows appear immediately
+        await this.fetchServerScoresHttp();
       }
+
       this.state = {
         ...this.state,
         isSyncing: false,
+        connectionState: 'online',
+        transport: this.ws?.readyState === WebSocket.OPEN ? 'websocket' : 'http',
         lastSyncedAt: new Date().toISOString(),
       };
       this.emit();

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Play, RotateCcw } from 'lucide-react';
+import { useGamePaused } from '../../context/GamePauseContext';
 import type { Language } from '../../types/games';
 import { useMultiplayerRoom } from '../../hooks/useMultiplayerRoom';
 import type { PongRoomState } from '../../utils/multiplayerEngine';
@@ -17,6 +18,9 @@ const PADDLE_W = 12;
 const WIN_SCORE = 7;
 
 export function DuelPongNeonGame({ lang, onScoreSubmit }: DuelPongNeonGameProps) {
+  const arenaPaused = useGamePaused();
+  const arenaPausedRef = useRef(arenaPaused);
+  arenaPausedRef.current = arenaPaused;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [mode, setMode] = useState<PlayMode>('bot');
   const [running, setRunning] = useState(false);
@@ -288,7 +292,7 @@ export function DuelPongNeonGame({ lang, onScoreSubmit }: DuelPongNeonGameProps)
     const loop = (now: number) => {
       const dt = Math.min(0.04, Math.max(0.001, (now - lastTs) / 1000));
       lastTs = now;
-      if (runningRef.current) step(dt);
+      if (runningRef.current && !arenaPausedRef.current) step(dt);
       draw();
       rafId = requestAnimationFrame(loop);
     };

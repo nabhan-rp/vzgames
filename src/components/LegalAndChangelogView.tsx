@@ -10,10 +10,12 @@ import {
 } from 'lucide-react';
 import { getCopy } from '../data/i18n';
 import {
+  APP_CURRENT_VERSION,
   CHANGELOG_ENTRIES,
   LEGAL_PRIVACY_SECTIONS,
   LEGAL_TERMS_SECTIONS,
   SUB_PROCESSORS,
+  type ReleaseChannel,
 } from '../data/legalData';
 import type {
   AbuseEmailDeliveryStatus,
@@ -395,93 +397,175 @@ export function ChangelogView({ lang }: ChangelogViewProps) {
   const [categoryFilter, setCategoryFilter] = useState<
     'all' | 'games' | 'studio' | 'portal' | 'infra'
   >('all');
+  const [channelFilter, setChannelFilter] = useState<'all' | ReleaseChannel>('all');
 
-  const items = CHANGELOG_ENTRIES.filter((entry) =>
-    categoryFilter === 'all' ? true : entry.category === categoryFilter
-  );
+  const items = CHANGELOG_ENTRIES.filter((entry) => {
+    const matchCategory = categoryFilter === 'all' ? true : entry.category === categoryFilter;
+    const matchChannel = channelFilter === 'all' ? true : entry.channel === channelFilter;
+    return matchCategory && matchChannel;
+  });
 
   const categoryLabels: Record<'games' | 'studio' | 'portal' | 'infra', string> = {
     games: 'Mini-Games',
     studio: 'Studio',
-    portal: lang === 'id' ? 'Portal & SEO' : 'Portal & SEO',
+    portal: 'Portal & PWA',
     infra: lang === 'id' ? 'Infrastruktur & Keamanan' : 'Infra & Security',
   };
 
+  const channelMeta: Record<ReleaseChannel, { label: string; tone: string }> = {
+    beta: {
+      label: 'beta',
+      tone: 'text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40 border-blue-200 dark:border-blue-800/70',
+    },
+    alpha: {
+      label: 'alpha',
+      tone: 'text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800/70',
+    },
+    dev: {
+      label: 'dev',
+      tone: 'text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-[#1E232F] border-slate-200 dark:border-[#2C3344]',
+    },
+  };
+
+  const channelCounts = {
+    beta: CHANGELOG_ENTRIES.filter((e) => e.channel === 'beta').length,
+    alpha: CHANGELOG_ENTRIES.filter((e) => e.channel === 'alpha').length,
+    dev: CHANGELOG_ENTRIES.filter((e) => e.channel === 'dev').length,
+  };
+
   return (
-    <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-8 space-y-8">
-      <div className="pb-6 border-b border-slate-200 dark:border-[#232732] flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="font-mono text-xs text-blue-600 dark:text-blue-400">
-            v0.5.0-dev · Under Development · games.vz.gay
-          </p>
-          <h1 className="mt-1.5 font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
-            <History className="w-6 h-6 text-blue-600 dark:text-blue-400" />
-            <span>{lang === 'id' ? 'Catatan Perubahan (Changelog)' : 'Release Changelog'}</span>
-          </h1>
-          <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300">
-            {lang === 'id'
-              ? 'Riwayat pengembangan bertahap dari rilis v0.1.0-dev hingga v0.5.0-dev (21+ mini-games bawaan, Studio Kreator HTML5, integrasi Brevo, & SEO).'
-              : 'Phased release history from v0.1.0-dev through v0.5.0-dev (21+ built-in mini-games, HTML5 Creator Studio, Brevo integration, & SEO).'}
-          </p>
+    <div data-testid="changelog-view" className="max-w-[1200px] mx-auto px-4 sm:px-6 py-8 space-y-8">
+      <div className="pb-6 border-b border-slate-200 dark:border-[#232732] space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="font-mono text-xs text-blue-600 dark:text-blue-400">
+              {APP_CURRENT_VERSION} · Pre-Release ({channelCounts.dev} dev → {channelCounts.alpha} alpha → {channelCounts.beta} beta) · games.vz.gay
+            </p>
+            <h1 className="mt-1.5 font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
+              <History className="w-6 h-6 text-blue-600 dark:text-blue-400" />
+              <span>{lang === 'id' ? 'Catatan Perubahan (Changelog)' : 'Release Changelog'}</span>
+            </h1>
+            <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300 max-w-3xl leading-relaxed">
+              {lang === 'id'
+                ? `Rekap riwayat pengembangan bertahap VZ Games dari v0.1.0-dev hingga ${APP_CURRENT_VERSION} sebelum rilis stabil v1.0.0 — mencakup 96 mini-game portal (/play/*), 31 game budaya 5 bahasa, Multiplayer Online, PWA Multi-OS, Voiceover, dan Sistem Jeda Universal.`
+                : `Phased pre-1.0.0 development history of VZ Games from v0.1.0-dev through ${APP_CURRENT_VERSION} — covering 96 portal mini-games (/play/*), 31 five-language cultural games, Online Multiplayer, Multi-OS PWA, Voiceover, and Universal Pause.`}
+            </p>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#141821]">
-          {(
-            [
-              ['all', lang === 'id' ? 'Semua' : 'All'],
-              ['games', 'Mini-Games'],
-              ['studio', 'Studio'],
-              ['portal', 'Portal & SEO'],
-              ['infra', lang === 'id' ? 'Infrastruktur' : 'Infra'],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setCategoryFilter(id)}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
-                categoryFilter === id
-                  ? 'bg-white dark:bg-[#232938] text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+        {/* Channel & Category Filters */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div
+            role="group"
+            aria-label={lang === 'id' ? 'Filter saluran rilis' : 'Release channel filter'}
+            className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#141821]"
+          >
+            {(
+              [
+                ['all', `${lang === 'id' ? 'Semua Rilis' : 'All Releases'} (${CHANGELOG_ENTRIES.length})`],
+                ['beta', `beta (${channelCounts.beta})`],
+                ['alpha', `alpha (${channelCounts.alpha})`],
+                ['dev', `dev (${channelCounts.dev})`],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                data-testid={`changelog-channel-${id}`}
+                onClick={() => setChannelFilter(id)}
+                className={`px-3 py-1.5 text-xs font-mono font-semibold rounded-md cursor-pointer transition-colors ${
+                  channelFilter === id
+                    ? 'bg-white dark:bg-[#232938] text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div
+            role="group"
+            aria-label={lang === 'id' ? 'Filter kategori perubahan' : 'Change category filter'}
+            className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#141821]"
+          >
+            {(
+              [
+                ['all', lang === 'id' ? 'Semua' : 'All'],
+                ['games', 'Mini-Games'],
+                ['studio', 'Studio'],
+                ['portal', 'Portal & PWA'],
+                ['infra', lang === 'id' ? 'Infrastruktur' : 'Infra'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setCategoryFilter(id)}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
+                  categoryFilter === id
+                    ? 'bg-white dark:bg-[#232938] text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
       <div className="space-y-4">
-        {items.map((entry) => (
-          <article
-            key={entry.version}
-            className="p-6 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] space-y-3"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-blue-600 dark:text-blue-400">
-                  {entry.version} · Under Development
-                </span>
-                <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-[#1E232F] text-slate-600 dark:text-slate-300 text-[11px]">
-                  {categoryLabels[entry.category]}
+        {items.map((entry, idx) => {
+          const ch = channelMeta[entry.channel];
+          const isLatest = idx === 0 && channelFilter === 'all' && categoryFilter === 'all';
+          return (
+            <article
+              key={entry.version}
+              data-testid={`changelog-entry-${entry.version}`}
+              className={`p-6 rounded-xl bg-white dark:bg-[#13161C] border space-y-3 ${
+                isLatest
+                  ? 'border-blue-300 dark:border-blue-800/80'
+                  : 'border-slate-200 dark:border-[#232732]'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-bold text-slate-900 dark:text-white">
+                    {entry.version}
+                  </span>
+                  <span className={`px-2 py-0.5 rounded border text-[11px] font-semibold uppercase ${ch.tone}`}>
+                    {ch.label}
+                  </span>
+                  <span className="text-slate-500 dark:text-slate-400">
+                    · {categoryLabels[entry.category]}
+                    {isLatest ? (lang === 'id' ? ' · Terbaru' : ' · Latest') : ''}
+                  </span>
+                </div>
+                <span className="text-slate-500 dark:text-slate-400 tabular-nums">
+                  {entry.date}
                 </span>
               </div>
-              <span className="text-slate-500 dark:text-slate-400 tabular-nums">
-                {entry.date}
-              </span>
-            </div>
-            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-              {entry.title[lang]}
-            </h2>
-            <ul className="space-y-1.5 text-sm text-slate-600 dark:text-slate-300 list-disc pl-5">
-              {entry.notes[lang].map((note, idx) => (
-                <li key={idx} className="leading-relaxed">
-                  {note}
-                </li>
-              ))}
-            </ul>
-          </article>
-        ))}
+              <div>
+                <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                  {entry.title[lang]}
+                </h2>
+                {entry.summary && (
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                    {entry.summary[lang]}
+                  </p>
+                )}
+              </div>
+              <ul className="space-y-1.5 text-sm text-slate-600 dark:text-slate-300 list-disc pl-5">
+                {entry.notes[lang].map((note, noteIdx) => (
+                  <li key={noteIdx} className="leading-relaxed">
+                    {note}
+                  </li>
+                ))}
+              </ul>
+            </article>
+          );
+        })}
       </div>
     </div>
   );

@@ -2867,7 +2867,7 @@ export const SEED_SCORES: ScoreEntry[] = [
     playerName: 'Raka Pratama',
     score: 1840,
     metricLabel: 'Poin',
-    createdAt: '2026-11-25T05:10:00.000Z',
+    createdAt: '2025-01-15T05:10:00.000Z',
   },
   {
     id: 'sc-2',
@@ -2875,7 +2875,7 @@ export const SEED_SCORES: ScoreEntry[] = [
     playerName: 'Ibu Sari W.',
     score: 600,
     metricLabel: 'Tebak 2/6',
-    createdAt: '2026-11-25T04:40:00.000Z',
+    createdAt: '2025-01-15T04:40:00.000Z',
   },
   {
     id: 'sc-3',
@@ -2883,7 +2883,7 @@ export const SEED_SCORES: ScoreEntry[] = [
     playerName: 'Dinda Kusuma',
     score: 4920,
     metricLabel: 'Ubin 512',
-    createdAt: '2026-11-24T22:15:00.000Z',
+    createdAt: '2025-01-14T22:15:00.000Z',
   },
   {
     id: 'sc-4',
@@ -2891,7 +2891,7 @@ export const SEED_SCORES: ScoreEntry[] = [
     playerName: 'Pak Hendra',
     score: 950,
     metricLabel: '9×9 Selesai',
-    createdAt: '2026-11-24T19:05:00.000Z',
+    createdAt: '2025-01-14T19:05:00.000Z',
   },
   {
     id: 'sc-5',
@@ -2899,7 +2899,7 @@ export const SEED_SCORES: ScoreEntry[] = [
     playerName: 'Nadia Putri',
     score: 800,
     metricLabel: '6/6 Kata',
-    createdAt: '2026-11-24T17:30:00.000Z',
+    createdAt: '2025-01-14T17:30:00.000Z',
   },
   {
     id: 'sc-6',
@@ -2907,7 +2907,7 @@ export const SEED_SCORES: ScoreEntry[] = [
     playerName: 'Budi Santoso',
     score: 720,
     metricLabel: 'Ronde 8',
-    createdAt: '2026-11-24T15:00:00.000Z',
+    createdAt: '2025-01-14T15:00:00.000Z',
   },
 ];
 

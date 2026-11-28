@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Bot, Check, Copy, KeyRound, LogOut, RotateCcw, ShieldCheck, Users, Wifi } from 'lucide-react';
+import { Bot, Check, Copy, KeyRound, LogOut, Pause, Play, RotateCcw, ShieldCheck, Users, Wifi, WifiOff } from 'lucide-react';
+import { useGamePauseController } from '../../context/GamePauseContext';
 import { useMultiplayerAuth } from '../../context/MultiplayerAuthContext';
 import { MULTIPLAYER_BAR_I18N } from '../../data/culturalGamesI18n';
 import type { GameLanguage, Language } from '../../types/games';
@@ -39,12 +40,16 @@ export function MultiplayerRoomBar({
   onLeaveRoom,
 }: MultiplayerRoomBarProps) {
   const auth = useMultiplayerAuth();
+  const pauseCtrl = useGamePauseController();
   const copy = MULTIPLAYER_BAR_I18N[lang as GameLanguage] || MULTIPLAYER_BAR_I18N.id;
   const [playerName, setPlayerName] = useState(
     auth.user.isAuthenticated ? auth.user.name : copy.defaultPlayer
   );
   const [joinCode, setJoinCode] = useState('');
   const [copied, setCopied] = useState(false);
+
+  const activeOnlinePause =
+    roomCode && pauseCtrl.onlineRoom?.roomCode === roomCode ? pauseCtrl.onlineRoom : null;
 
   useEffect(() => {
     if (auth.user.isAuthenticated && auth.user.name) {
@@ -240,7 +245,40 @@ export function MultiplayerRoomBar({
               </span>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {activeOnlinePause && (
+                <button
+                  type="button"
+                  data-testid="room-pause-btn"
+                  onClick={() => {
+                    if (activeOnlinePause.pauseState) {
+                      activeOnlinePause.resumeRoom();
+                    } else {
+                      activeOnlinePause.pauseRoom();
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border font-semibold cursor-pointer ${
+                    activeOnlinePause.pauseState
+                      ? 'border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200'
+                      : 'border-slate-200 dark:border-[#2A3040] text-slate-700 dark:text-slate-200 hover:border-blue-500'
+                  }`}
+                >
+                  {activeOnlinePause.pauseState ? (
+                    <Play className="w-3.5 h-3.5" />
+                  ) : (
+                    <Pause className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {activeOnlinePause.pauseState
+                      ? lang === 'en'
+                        ? 'Resume'
+                        : 'Lanjutkan'
+                      : lang === 'en'
+                      ? 'Pause'
+                      : 'Jeda'}
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onRematch}
@@ -251,6 +289,7 @@ export function MultiplayerRoomBar({
               </button>
               <button
                 type="button"
+                data-testid="room-leave-btn"
                 onClick={onLeaveRoom}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
               >
@@ -260,25 +299,40 @@ export function MultiplayerRoomBar({
             </div>
           </div>
 
-          {/* Connected Players Roster with SSO vs Access Code indicators */}
+          {/* Connected Players Roster with SSO vs Access Code + live connection indicators */}
           {players.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] font-mono text-slate-600 dark:text-slate-300">
               {players.map((p) => (
                 <span
                   key={p.seat}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-[#181C26]"
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md ${
+                    p.connected
+                      ? 'bg-slate-100 dark:bg-[#181C26]'
+                      : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300'
+                  }`}
                 >
+                  {!p.connected && <WifiOff className="w-3 h-3 text-rose-500 shrink-0" />}
                   <strong className="text-slate-900 dark:text-white">P{p.seat}</strong>
                   <span>{p.name}</span>
                   <span className="text-slate-400">·</span>
                   <span
                     className={
-                      p.isHost || p.authMode === 'sso'
+                      !p.connected
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : p.isHost || p.authMode === 'sso'
                         ? 'text-blue-600 dark:text-blue-400'
                         : 'text-amber-700 dark:text-amber-400'
                     }
                   >
-                    {p.isHost ? copy.hostBadge : p.authMode === 'sso' ? 'SSO' : copy.codeBadge}
+                    {!p.connected
+                      ? lang === 'en'
+                        ? 'Offline'
+                        : 'Terputus'
+                      : p.isHost
+                      ? copy.hostBadge
+                      : p.authMode === 'sso'
+                      ? 'SSO'
+                      : copy.codeBadge}
                   </span>
                 </span>
               ))}

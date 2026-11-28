@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Heart, Play, RotateCcw, Shield } from 'lucide-react';
+import { useGamePaused } from '../../context/GamePauseContext';
 import type { Language } from '../../types/games';
 
 interface PenjagaGalaksiGameProps {
@@ -47,6 +48,9 @@ const W = 520;
 const H = 440;
 
 export function PenjagaGalaksiGame({ lang, onScoreSubmit }: PenjagaGalaksiGameProps) {
+  const arenaPaused = useGamePaused();
+  const arenaPausedRef = useRef(arenaPaused);
+  arenaPausedRef.current = arenaPaused;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [phase, setPhase] = useState<'ready' | 'playing' | 'gameover'>('ready');
   const [score, setScore] = useState(0);
@@ -175,7 +179,7 @@ export function PenjagaGalaksiGame({ lang, onScoreSubmit }: PenjagaGalaksiGamePr
           ctx.fillRect(sx, sy, i % 4 === 0 ? 2 : 1.5, i % 4 === 0 ? 2 : 1.5);
         }
 
-        if (st.phase === 'playing') {
+        if (st.phase === 'playing' && !arenaPausedRef.current) {
           st.elapsed += dt;
           const nextWave = Math.floor(st.score / 500) + 1;
           if (nextWave !== st.wave) {

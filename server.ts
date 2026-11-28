@@ -31,6 +31,7 @@ import {
 } from './src/utils/brevoAbuseMailer';
 import {
   reconcileScoreBatch,
+  sortScoresAuthoritative,
   type IncomingScoreSyncItem,
 } from './src/utils/leaderboardReconciler';
 
@@ -56,7 +57,9 @@ function loadStore(): StoreState {
       const parsed = JSON.parse(fs.readFileSync(STORE_FILE, 'utf-8')) as Partial<StoreState>;
       return {
         games: Array.isArray(parsed.games) && parsed.games.length > 0 ? parsed.games : [...SEED_GAMES],
-        scores: Array.isArray(parsed.scores) ? parsed.scores : [...SEED_SCORES],
+        scores: Array.isArray(parsed.scores)
+          ? sortScoresAuthoritative(parsed.scores)
+          : sortScoresAuthoritative([...SEED_SCORES]),
         abuseReports: Array.isArray(parsed.abuseReports) ? parsed.abuseReports : [],
       };
     }
@@ -649,8 +652,10 @@ async function startServer() {
   };
 
   app.get('/api/scores', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     const slug = req.query.gameSlug ? normalizeSlug(String(req.query.gameSlug)) : null;
-    const filtered = slug ? store.scores.filter((s) => s.gameSlug === slug) : store.scores;
+    const sorted = sortScoresAuthoritative(store.scores);
+    const filtered = slug ? sorted.filter((s) => s.gameSlug === slug) : sorted;
     res.json({ scores: filtered.slice(0, 40) });
   });
 
@@ -881,7 +886,7 @@ async function startServer() {
     }
   };
 
-  const detachSocket = (ws: WebSocket) => {
+  const detachSocket = (ws: WebSocket, explicitLeave = false) => {
     const meta = socketMeta.get(ws);
     if (!meta) return;
     socketMeta.delete(ws);
@@ -890,7 +895,9 @@ async function startServer() {
       set.delete(ws);
       if (set.size === 0) roomSockets.delete(meta.roomCode);
     }
-    const updated = roomManager.markDisconnected(meta.roomCode, meta.clientId);
+    const updated = explicitLeave
+      ? roomManager.leaveRoom(meta.roomCode, meta.clientId)
+      : roomManager.markDisconnected(meta.roomCode, meta.clientId);
     if (updated) broadcastRoomState(meta.roomCode);
   };
 
@@ -1013,6 +1020,30 @@ async function startServer() {
             return;
           }
 
+          if (msg.type === 'room:pause') {
+            const meta = socketMeta.get(ws);
+            if (!meta) return;
+            const res = roomManager.pauseRoom(meta.roomCode, meta.clientId);
+            if (!res.ok) {
+              ws.send(JSON.stringify({ type: 'room:error', error: res.error }));
+              return;
+            }
+            broadcastRoomState(meta.roomCode);
+            return;
+          }
+
+          if (msg.type === 'room:resume') {
+            const meta = socketMeta.get(ws);
+            if (!meta) return;
+            const res = roomManager.resumeRoom(meta.roomCode, meta.clientId);
+            if (!res.ok) {
+              ws.send(JSON.stringify({ type: 'room:error', error: res.error }));
+              return;
+            }
+            broadcastRoomState(meta.roomCode);
+            return;
+          }
+
           if (msg.type === 'room:rematch') {
             const meta = socketMeta.get(ws);
             if (!meta) return;
@@ -1022,7 +1053,7 @@ async function startServer() {
           }
 
           if (msg.type === 'room:leave') {
-            detachSocket(ws);
+            detachSocket(ws, true);
           }
         } catch {
           // Ignore malformed frames
@@ -1031,7 +1062,7 @@ async function startServer() {
     });
 
     ws.on('close', () => {
-      detachSocket(ws);
+      detachSocket(ws, false);
     });
   });
 

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Award, RotateCcw } from 'lucide-react';
+import { useGamePaused } from '../../context/GamePauseContext';
 import type { Language } from '../../types/games';
 import { useMultiplayerRoom } from '../../hooks/useMultiplayerRoom';
 import {
@@ -23,6 +24,7 @@ const DEFAULT_BOT_ROSTER = [
 ];
 
 export function KuisPestaGame({ lang, onScoreSubmit }: KuisPestaGameProps) {
+  const arenaPaused = useGamePaused();
   const [mode, setMode] = useState<PlayMode>('bot');
   const [localTurnSeat, setLocalTurnSeat] = useState<number>(1);
   const [localState, setLocalState] = useState<PartyQuizState>(() =>
@@ -49,7 +51,7 @@ export function KuisPestaGame({ lang, onScoreSubmit }: KuisPestaGameProps) {
 
   // Bot auto-progression in vs Bot mode
   useEffect(() => {
-    if (mode !== 'bot' || localState.winnerSeat !== null) return;
+    if (mode !== 'bot' || localState.winnerSeat !== null || arenaPaused) return;
     const timer = setInterval(() => {
       setLocalState((prev) => {
         let next = prev;
@@ -67,7 +69,7 @@ export function KuisPestaGame({ lang, onScoreSubmit }: KuisPestaGameProps) {
       });
     }, 1800);
     return () => clearInterval(timer);
-  }, [localState.winnerSeat, mode]);
+  }, [arenaPaused, localState.winnerSeat, mode]);
 
   const mySeat = mode === 'online2p' ? mp.seat || 1 : mode === 'local2p' ? localTurnSeat : 1;
   const myProgress = state.contestants[mySeat] || {

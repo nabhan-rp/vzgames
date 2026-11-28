@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useRegisterOnlineRoomPause } from '../context/GamePauseContext';
 import { useMultiplayerAuth } from '../context/MultiplayerAuthContext';
 import {
   MULTIPLAYER_GAME_CONFIG,
@@ -6,6 +7,8 @@ import {
   normalizeRoomCode,
   type MultiplayerGameType,
   type PlayerSeat,
+  type RoomPauseState,
+  type RoomPresenceEvent,
   type RoomSeat,
   type RoomSnapshot,
 } from '../utils/multiplayerEngine';
@@ -18,11 +21,16 @@ export interface UseMultiplayerRoomResult<TState> {
   maxPlayers: number;
   players: RoomSnapshot['players'];
   remoteState: TState | null;
+  pauseState: RoomPauseState | null;
+  presenceEvents: RoomPresenceEvent[];
+  isPausedByMe: boolean;
   error: string | null;
   createRoom: (playerName: string, options?: Record<string, unknown>) => void;
   joinRoom: (code: string, playerName: string) => void;
   sendMove: (action: Record<string, unknown>) => void;
   sendSync: (payload: Record<string, unknown>) => void;
+  pauseRoom: () => void;
+  resumeRoom: () => void;
   requestRematch: (options?: Record<string, unknown>) => void;
   leaveRoom: () => void;
 }
@@ -32,6 +40,7 @@ export function useMultiplayerRoom<TState>(
   onSyncMessage?: (payload: Record<string, unknown>, fromSeat: PlayerSeat) => void
 ): UseMultiplayerRoomResult<TState> {
   const auth = useMultiplayerAuth();
+  const registrationId = useId();
   const wsRef = useRef<WebSocket | null>(null);
   const wsRoomTargetRef = useRef<string | null>(null);
   const clientIdRef = useRef<string>(
@@ -50,6 +59,8 @@ export function useMultiplayerRoom<TState>(
   const [seat, setSeat] = useState<RoomSeat | null>(null);
   const [players, setPlayers] = useState<RoomSnapshot['players']>([]);
   const [remoteState, setRemoteState] = useState<TState | null>(null);
+  const [pauseState, setPauseState] = useState<RoomPauseState | null>(null);
+  const [presenceEvents, setPresenceEvents] = useState<RoomPresenceEvent[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const ensureSocket = useCallback((targetRoom: string): Promise<WebSocket> => {
@@ -108,6 +119,8 @@ export function useMultiplayerRoom<TState>(
               }
               setPlayers(msg.snapshot.players);
               setRemoteState(msg.snapshot.state as TState);
+              setPauseState(msg.snapshot.pauseState ?? null);
+              setPresenceEvents(Array.isArray(msg.snapshot.presenceEvents) ? msg.snapshot.presenceEvents : []);
               setError(null);
             } else if (msg.type === 'room:sync' && msg.payload && msg.fromSeat) {
               onSyncRef.current?.(msg.payload, (msg.fromSeat === 2 ? 2 : 1) as PlayerSeat);
@@ -217,6 +230,28 @@ export function useMultiplayerRoom<TState>(
     );
   }, []);
 
+  const pauseRoom = useCallback(() => {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(
+      JSON.stringify({
+        type: 'room:pause',
+        clientId: clientIdRef.current,
+      })
+    );
+  }, []);
+
+  const resumeRoom = useCallback(() => {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(
+      JSON.stringify({
+        type: 'room:resume',
+        clientId: clientIdRef.current,
+      })
+    );
+  }, []);
+
   const requestRematch = useCallback((options?: Record<string, unknown>) => {
     const ws = wsRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
@@ -242,6 +277,8 @@ export function useMultiplayerRoom<TState>(
     setSeat(null);
     setPlayers([]);
     setRemoteState(null);
+    setPauseState(null);
+    setPresenceEvents([]);
     setError(null);
   }, []);
 
@@ -258,6 +295,48 @@ export function useMultiplayerRoom<TState>(
     };
   }, []);
 
+  const isPausedByMe = Boolean(
+    pauseState && pauseState.pausedByClientId === clientIdRef.current
+  );
+  const myPlayer = players.find((p) => p.seat === seat);
+  const isHost = Boolean(myPlayer?.isHost || seat === 1);
+
+  const pauseRegistration = useMemo(
+    () =>
+      roomCode
+        ? {
+            roomCode,
+            seat,
+            maxPlayers: gameCfg.maxPlayers,
+            minPlayers: gameCfg.minPlayers,
+            players,
+            pauseState,
+            presenceEvents,
+            isPausedByMe,
+            isHost,
+            pauseRoom,
+            resumeRoom,
+            leaveRoom,
+          }
+        : null,
+    [
+      roomCode,
+      seat,
+      gameCfg.maxPlayers,
+      gameCfg.minPlayers,
+      players,
+      pauseState,
+      presenceEvents,
+      isPausedByMe,
+      isHost,
+      pauseRoom,
+      resumeRoom,
+      leaveRoom,
+    ]
+  );
+
+  useRegisterOnlineRoomPause(registrationId, pauseRegistration);
+
   return {
     connected,
     connecting,
@@ -266,11 +345,16 @@ export function useMultiplayerRoom<TState>(
     maxPlayers: gameCfg.maxPlayers,
     players,
     remoteState,
+    pauseState,
+    presenceEvents,
+    isPausedByMe,
     error,
     createRoom,
     joinRoom,
     sendMove,
     sendSync,
+    pauseRoom,
+    resumeRoom,
     requestRematch,
     leaveRoom,
   };

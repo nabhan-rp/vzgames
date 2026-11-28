@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ExternalLink, Globe, Languages, Maximize2, Minimize2, ShieldCheck, Trophy } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Globe, Languages, Maximize2, Minimize2, Pause, Play, ShieldCheck, Trophy } from 'lucide-react';
+import { GamePauseProvider, useGamePauseController } from '../../context/GamePauseContext';
 import {
   CULTURAL_GAME_COPY,
   CULTURAL_LANG_STORAGE_KEY,
@@ -16,6 +17,7 @@ import {
 import { moodForGameCategory, soundEngine } from '../../utils/soundEngine';
 import { AudioMixerControl } from '../AudioMixerControl';
 import { CariKataGame } from './CariKataGame';
+import { GamePauseOverlay } from './GamePauseOverlay';
 import { KataNusantaraGame } from './KataNusantaraGame';
 import { MobileOrientationBanner } from './MobileOrientationBanner';
 import { MultiplayerRoomBar, type PlayMode } from './MultiplayerRoomBar';
@@ -307,7 +309,19 @@ interface GameArenaViewProps {
   onRecordScore: (gameSlug: string, score: number, metricLabel: string) => void;
 }
 
-export function GameArenaView({
+export function GameArenaView(props: GameArenaViewProps) {
+  // Universal pause covers all mini-games hosted under /play/* (built-in + community /play/*),
+  // explicitly excluding standalone *.game.vz.gay subdomain apps.
+  const canPause = !props.isStandaloneHostMode && props.game.routingKind !== 'standalone';
+
+  return (
+    <GamePauseProvider canPause={canPause} resetKey={props.game.slug}>
+      <GameArenaViewInner {...props} canPause={canPause} />
+    </GamePauseProvider>
+  );
+}
+
+function GameArenaViewInner({
   game,
   lang,
   isStandaloneHostMode,
@@ -317,7 +331,9 @@ export function GameArenaView({
   onToggleFocusMode,
   onBackToPortal,
   onRecordScore,
-}: GameArenaViewProps) {
+  canPause,
+}: GameArenaViewProps & { canPause: boolean }) {
+  const pauseCtrl = useGamePauseController();
   const [lastScoreBanner, setLastScoreBanner] = useState<string | null>(null);
   const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
   const [culturalLang, setCulturalLang] = useState<GameLanguage>(() => {
@@ -444,6 +460,54 @@ export function GameArenaView({
     document.addEventListener('fullscreenchange', onFullscreenChange);
     return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
   }, []);
+
+  // Sync universal pause state with audio engine & sandboxed HTML5 iframe
+  useEffect(() => {
+    soundEngine.setGamePaused(pauseCtrl.isPaused);
+    try {
+      iframeRef.current?.contentWindow?.postMessage(
+        { type: 'vz_game_pause', paused: pauseCtrl.isPaused },
+        '*'
+      );
+    } catch {
+      // ignore
+    }
+    return () => {
+      soundEngine.setGamePaused(false);
+    };
+  }, [pauseCtrl.isPaused]);
+
+  // Global Esc / P keyboard shortcut for universal pause (ignoring text inputs)
+  useEffect(() => {
+    if (!canPause) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const isEditable =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (isEditable) return;
+
+      if (event.key === 'Escape' || (event.key.toLowerCase() === 'p' && !event.metaKey && !event.ctrlKey && !event.altKey)) {
+        event.preventDefault();
+        soundEngine.playClick();
+        pauseCtrl.togglePause();
+        return;
+      }
+
+      // Prevent stray game key controls (arrows/space/WASD) from firing while paused
+      if (pauseCtrl.isPaused) {
+        event.stopPropagation();
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(event.key)) {
+          event.preventDefault();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [canPause, pauseCtrl]);
 
   const handleToggleFocusPlay = useCallback(async () => {
     const nextManual = !isManualFocus;
@@ -583,6 +647,47 @@ export function GameArenaView({
 
           <AudioMixerControl lang={lang} compact={isCompactMode} />
 
+          {canPause && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                pauseCtrl.togglePause();
+              }}
+              data-testid="game-pause-toggle"
+              aria-pressed={pauseCtrl.isPaused}
+              title={
+                pauseCtrl.isPaused
+                  ? lang === 'id'
+                    ? 'Lanjutkan Permainan (Esc / P)'
+                    : 'Resume Game (Esc / P)'
+                  : lang === 'id'
+                  ? 'Jeda Permainan (Esc / P)'
+                  : 'Pause Game (Esc / P)'
+              }
+              className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                pauseCtrl.isPaused
+                  ? 'bg-amber-500 border-amber-500 text-white'
+                  : 'border-slate-200 dark:border-[#2A3040] bg-white dark:bg-[#13161C] text-slate-700 dark:text-slate-200 hover:border-blue-500'
+              }`}
+            >
+              {pauseCtrl.isPaused ? (
+                <Play className="w-3.5 h-3.5" />
+              ) : (
+                <Pause className="w-3.5 h-3.5" />
+              )}
+              <span className="hidden sm:inline">
+                {pauseCtrl.isPaused
+                  ? lang === 'id'
+                    ? 'Lanjut'
+                    : 'Resume'
+                  : lang === 'id'
+                  ? 'Jeda'
+                  : 'Pause'}
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {
@@ -708,8 +813,36 @@ export function GameArenaView({
         lang={isCulturalGame ? culturalLang : lang}
         data-testid="game-playable-viewport"
         data-cultural-dir={isCulturalRtl ? 'rtl' : 'ltr'}
-        className={`${isCompactMode ? 'mt-2.5' : 'mt-5 sm:mt-6'} ${isCulturalRtl ? 'font-arabic' : ''}`}
+        data-paused={pauseCtrl.isPaused ? 'true' : 'false'}
+        className={`relative min-h-[340px] ${isCompactMode ? 'mt-2.5' : 'mt-5 sm:mt-6'} ${isCulturalRtl ? 'font-arabic' : ''}`}
       >
+        {canPause && (
+          <GamePauseOverlay
+            lang={lang}
+            gameTitle={culturalGameKey ? CULTURAL_GAME_COPY[culturalGameKey].title[culturalLang] : game.title}
+            isOfflinePaused={pauseCtrl.isOfflinePaused}
+            onlineRoom={pauseCtrl.onlineRoom}
+            onResumeOffline={() => {
+              soundEngine.playClick();
+              pauseCtrl.setOfflinePaused(false);
+            }}
+            onRestartOffline={() => {
+              soundEngine.playClick();
+              pauseCtrl.triggerRestart();
+            }}
+            onBackToPortal={() => {
+              if (document.fullscreenElement && document.exitFullscreen) {
+                document.exitFullscreen().catch(() => {});
+              }
+              pauseCtrl.setOfflinePaused(false);
+              onBackToPortal();
+            }}
+          />
+        )}
+        <div
+          key={`${game.slug}-${pauseCtrl.restartNonce}`}
+          className={pauseCtrl.isPaused ? 'pointer-events-none select-none' : undefined}
+        >
         <Suspense
           fallback={
             <div className="max-w-xl mx-auto p-10 rounded-2xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] text-center text-sm text-slate-500 dark:text-slate-400">
@@ -1086,6 +1219,7 @@ export function GameArenaView({
             </div>
           </div>
         )}
+        </div>
       </div>
       </div>
     </section>

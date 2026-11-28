@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Heart, Play, RotateCcw, Trophy } from 'lucide-react';
+import { useGamePaused } from '../../context/GamePauseContext';
 import type { Language } from '../../types/games';
 import { soundEngine } from '../../utils/soundEngine';
 
@@ -55,6 +56,9 @@ function createBricksForLevel(level: number): Brick[] {
 }
 
 export function PemecahBataGame({ lang, onScoreSubmit }: PemecahBataGameProps) {
+  const arenaPaused = useGamePaused();
+  const arenaPausedRef = useRef(arenaPaused);
+  arenaPausedRef.current = arenaPaused;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [phase, setPhase] = useState<'ready' | 'playing' | 'won' | 'lost'>('ready');
   const [level, setLevel] = useState(1);
@@ -190,10 +194,10 @@ export function PemecahBataGame({ lang, onScoreSubmit }: PemecahBataGameProps) {
     };
 
     const tick = (now: number) => {
-      const dt = Math.min((now - lastTime) / 1000, 0.04);
+      const dt = arenaPausedRef.current ? 0 : Math.min((now - lastTime) / 1000, 0.04);
       lastTime = now;
 
-      if (phase === 'playing') {
+      if (phase === 'playing' && !arenaPausedRef.current) {
         const speed = 380;
         const half = paddleWRef.current / 2;
         if (keysRef.current.left) {

@@ -31,8 +31,10 @@ import {
 import { VoiceoverPriorityQueueManager } from './voiceoverQueue';
 import {
   deriveAccountPartitionKey,
+  isSeedDemoScore,
   mergeLocalAndServerScores,
   reconcileScoreBatch,
+  sortScoresAuthoritative,
   type PendingScoreRecord,
 } from './leaderboardReconciler';
 import {
@@ -264,8 +266,13 @@ import {
   placeMinesSafely,
   revealMinesweeperCell,
 } from './classicGameEngines';
-import { SEED_GAMES } from '../data/seedGames';
-import { CHANGELOG_ENTRIES, SUB_PROCESSORS } from '../data/legalData';
+import { SEED_GAMES, SEED_SCORES } from '../data/seedGames';
+import {
+  APP_CURRENT_CHANNEL,
+  APP_CURRENT_VERSION,
+  CHANGELOG_ENTRIES,
+  SUB_PROCESSORS,
+} from '../data/legalData';
 import { buildSeoPayload } from './seoManager';
 import {
   CATALOG_PAGE_SIZE_OPTIONS,
@@ -863,14 +870,15 @@ test('seoManager builds dynamic VideoGame JSON-LD and canonical URLs per route',
     legalTab: 'terms',
     lang: 'id',
   });
-  assert.ok(changelogSeo.title.includes('v0.5.0-dev'));
+  assert.ok(changelogSeo.title.includes(APP_CURRENT_VERSION));
   assert.equal(changelogSeo.canonicalUrl, 'https://games.vz.gay/changelog');
 
-  assert.equal(CHANGELOG_ENTRIES.length, 5);
-  assert.deepEqual(
-    CHANGELOG_ENTRIES.map((e) => e.version),
-    ['v0.5.0-dev', 'v0.4.0-dev', 'v0.3.0-dev', 'v0.2.0-dev', 'v0.1.0-dev']
-  );
+  assert.equal(APP_CURRENT_VERSION, 'v0.9.0-beta.1');
+  assert.equal(APP_CURRENT_CHANNEL, 'beta');
+  assert.ok(CHANGELOG_ENTRIES.length >= 11);
+  assert.equal(CHANGELOG_ENTRIES[0].version, 'v0.9.0-beta.1');
+  assert.equal(CHANGELOG_ENTRIES[CHANGELOG_ENTRIES.length - 1].version, 'v0.1.0-dev');
+  assert.ok(CHANGELOG_ENTRIES.every((e) => /^v0\.\d+\.\d+-(dev|alpha|beta)(\.\d+)?$/.test(e.version)));
   assert.ok(SUB_PROCESSORS.some((s) => s.provider.includes('Brevo')));
 });
 
@@ -2537,6 +2545,121 @@ test('leaderboardReconciler: enforces per-SSO account cache partitioning, strict
   assert.equal(mergedForBob[0].syncStatus, 'pending');
   assert.equal(mergedForBob.length, 4);
 });
+
+test('leaderboardReconciler & changelog: real player scores always outrank seed demo entries even under clock skew, and pre-1.0.0 channels span dev/alpha/beta', () => {
+  // Simulate legacy store.json where seed demo scores still carry a future timestamp (2026-11-25)
+  const legacyFutureSeeds = SEED_SCORES.map((s) => ({
+    ...s,
+    createdAt: '2026-11-25T23:59:59.000Z',
+  }));
+  for (const s of legacyFutureSeeds) {
+    assert.equal(isSeedDemoScore(s), true);
+  }
+
+  // Real Guest score recorded on a real-world 2026-04 clock must sort ABOVE all demo seeds
+  const reconciled = reconcileScoreBatch(
+    legacyFutureSeeds,
+    [
+      {
+        clientRunId: 'run_guest_real_2026_04',
+        ownerType: 'guest',
+        gameSlug: 'batu-gunting-strategi',
+        playerName: 'Pemain Tamu',
+        score: 320,
+        metricLabel: 'Menang 3x',
+        createdAt: '2026-04-01T08:00:00.000Z',
+      },
+    ],
+    null
+  );
+  assert.equal(reconciled.insertedCount, 1);
+  assert.equal(reconciled.nextScores[0].playerName, 'Pemain Tamu');
+  assert.equal(reconciled.nextScores[0].gameSlug, 'batu-gunting-strategi');
+  assert.equal(isSeedDemoScore(reconciled.nextScores[0]), false);
+
+  // Direct sortScoresAuthoritative also ranks real SSO & guest entries ahead of seed demos
+  const sorted = sortScoresAuthoritative([
+    legacyFutureSeeds[0],
+    {
+      id: 'sc-real-sso-1',
+      gameSlug: 'kata-nusantara',
+      playerName: 'Nadia SSO',
+      score: 980,
+      metricLabel: '3 Langkah',
+      createdAt: '2026-03-20T10:00:00.000Z',
+      ownerType: 'sso',
+      playerSub: 'auth0|nadia-1',
+    },
+  ]);
+  assert.equal(sorted[0].id, 'sc-real-sso-1');
+  assert.equal(sorted[1].id, 'sc-1');
+
+  // Verify phased pre-1.0.0 changelog spans all three channels (dev, alpha, beta) with no >=1.0.0 release
+  const channels = new Set(CHANGELOG_ENTRIES.map((c) => c.channel));
+  assert.equal(channels.has('dev'), true);
+  assert.equal(channels.has('alpha'), true);
+  assert.equal(channels.has('beta'), true);
+  assert.ok(CHANGELOG_ENTRIES.every((c) => !c.version.startsWith('v1.')));
+});
+
+test('multiplayerEngine: server-authoritative room pause, move blocking, resume permissions, explicit leave, and disconnect recovery', () => {
+  const mgr = new MultiplayerRoomManager();
+  const room = mgr.createRoom('tic-tac-toe-duel', 'host-1', 'Host Raka', {
+    preferredCode: 'PAUS01',
+    authMode: 'sso',
+    hostSub: 'auth0|raka',
+  });
+  const joined = mgr.joinRoom(room.code, 'tic-tac-toe-duel', 'guest-2', 'Tamu Budi');
+  assert.equal(joined.ok, true);
+
+  // P2 pauses the match -> room enters player_paused state and records presence event
+  const paused = mgr.pauseRoom(room.code, 'guest-2');
+  assert.equal(paused.ok, true);
+  const snapPaused = mgr.toSnapshot(room);
+  assert.equal(snapPaused.pauseState?.reason, 'player_paused');
+  assert.equal(snapPaused.pauseState?.pausedByName, 'Tamu Budi');
+  assert.equal(snapPaused.pauseState?.pausedBySeat, 2);
+  assert.ok(snapPaused.presenceEvents.some((e) => e.type === 'paused' && e.playerName === 'Tamu Budi'));
+
+  // Moves MUST be rejected while paused
+  const blockedMove = mgr.applyMove(room.code, 'host-1', { index: 4 });
+  assert.equal(blockedMove.ok, false);
+
+  // Host (P1) can resume the room; moves work again immediately
+  const resumed = mgr.resumeRoom(room.code, 'host-1');
+  assert.equal(resumed.ok, true);
+  assert.equal(mgr.toSnapshot(room).pauseState, null);
+  assert.equal(mgr.applyMove(room.code, 'host-1', { index: 4 }).ok, true);
+
+  // Non-host P2 cannot force-resume when Host P1 paused the room
+  assert.equal(mgr.pauseRoom(room.code, 'host-1').ok, true);
+  assert.equal(mgr.resumeRoom(room.code, 'guest-2').ok, false);
+  assert.equal(mgr.resumeRoom(room.code, 'host-1').ok, true);
+
+  // Unexpected socket disconnect pauses room with player_disconnected and auto-clears on rejoin
+  const afterDc = mgr.markDisconnected(room.code, 'guest-2');
+  assert.ok(afterDc);
+  assert.equal(afterDc.pauseState?.reason, 'player_disconnected');
+  assert.equal(afterDc.pauseState?.pausedByName, 'Tamu Budi');
+
+  const rejoined = mgr.joinRoom(room.code, 'tic-tac-toe-duel', 'guest-2', 'Tamu Budi');
+  assert.equal(rejoined.ok, true);
+  assert.equal(mgr.toSnapshot(room).pauseState, null);
+
+  // Explicit leaveRoom removes leaving player and notifies remaining player with player_left pause state
+  const afterLeave = mgr.leaveRoom(room.code, 'guest-2');
+  assert.ok(afterLeave);
+  const snapLeft = mgr.toSnapshot(afterLeave);
+  assert.equal(snapLeft.players.length, 1);
+  assert.equal(snapLeft.pauseState?.reason, 'player_left');
+  assert.equal(snapLeft.pauseState?.pausedByName, 'Tamu Budi');
+  assert.ok(snapLeft.presenceEvents.some((e) => e.type === 'left' && e.playerName === 'Tamu Budi'));
+
+  // Last remaining player leaves -> room is cleanly garbage-collected
+  assert.equal(mgr.leaveRoom(room.code, 'host-1'), null);
+  assert.equal(mgr.getRoom(room.code), undefined);
+});
+
 
 
 

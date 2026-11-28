@@ -254,6 +254,7 @@ export default {
       request.method === 'OPTIONS' &&
       (url.pathname === '/api/games' ||
         url.pathname === '/api/scores' ||
+        url.pathname === '/api/scores/sync' ||
         url.pathname === '/api/health')
     ) {
       return new Response(null, { status: 204, headers: buildPublicCorsHeaders(request) });
@@ -963,7 +964,7 @@ export default {
       }
     }
 
-    // 4. Scores API (GET / POST /api/scores)
+    // 4. Scores API (GET / POST /api/scores & POST /api/scores/sync)
     if (url.pathname === '/api/scores' && request.method === 'GET') {
       const corsHeaders = buildPublicCorsHeaders(request);
       if (!env.GAMES_DB) {
@@ -975,12 +976,12 @@ export default {
           : null;
         const rows = slug
           ? await env.GAMES_DB.prepare(
-              'SELECT id, game_slug, player_name, score, metric_label, created_at FROM game_scores WHERE game_slug = ? ORDER BY score DESC, created_at DESC LIMIT 30'
+              'SELECT id, game_slug, player_name, player_sub, score, metric_label, created_at FROM game_scores WHERE game_slug = ? ORDER BY created_at DESC, score DESC LIMIT 30'
             )
               .bind(slug)
               .all<Record<string, unknown>>()
           : await env.GAMES_DB.prepare(
-              'SELECT id, game_slug, player_name, score, metric_label, created_at FROM game_scores ORDER BY created_at DESC LIMIT 30'
+              'SELECT id, game_slug, player_name, player_sub, score, metric_label, created_at FROM game_scores ORDER BY created_at DESC LIMIT 30'
             ).all<Record<string, unknown>>();
 
         const scores = rows.results
@@ -999,27 +1000,54 @@ export default {
         return json({ error: 'gameSlug wajib diisi.' }, 400);
       }
       const viewer = await verifyAuth0Bearer(request, auth0Domain);
+      const claimedSub = String(body.ownerSub || '').trim().slice(0, 128) || undefined;
+      const claimsSso = body.ownerType === 'sso' || Boolean(claimedSub);
+      if (claimsSso) {
+        if (!viewer) return json({ error: 'AUTH_REQUIRED' }, 401);
+        if (claimedSub && viewer.sub !== claimedSub) {
+          return json({ error: 'OWNERSHIP_MISMATCH' }, 403);
+        }
+      }
+      const authoritativeSub = claimsSso && viewer ? viewer.sub : viewer?.sub || null;
       const playerName =
-        (viewer?.name || String(body.playerName || 'Pemain Tamu')).trim().slice(0, 48) ||
-        'Pemain Tamu';
+        (authoritativeSub && viewer
+          ? viewer.name
+          : String(body.playerName || 'Pemain Tamu')
+        )
+          .trim()
+          .slice(0, 48) || 'Pemain Tamu';
       const score = Math.max(0, Math.min(10_000_000, Math.round(Number(body.score) || 0)));
       const metricLabel = String(body.metricLabel || 'Poin').trim().slice(0, 32) || 'Poin';
-      const id = `sc-${crypto.randomUUID().slice(0, 10)}`;
+      const runIdRegex = /^[a-zA-Z0-9_-]{8,64}$/;
+      const rawRunId = String(body.clientRunId || '').trim();
+      const clientRunId = runIdRegex.test(rawRunId) ? rawRunId : undefined;
+      const id = clientRunId ? `sc-${clientRunId}` : `sc-${crypto.randomUUID().slice(0, 10)}`;
       const createdAt = new Date().toISOString();
 
       if (env.GAMES_DB) {
         try {
           await env.GAMES_DB.prepare(
-            'INSERT INTO game_scores (id, game_slug, player_name, player_sub, score, metric_label, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+            'INSERT OR IGNORE INTO game_scores (id, game_slug, player_name, player_sub, score, metric_label, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
           )
-            .bind(id, gameSlug, playerName, viewer?.sub || null, score, metricLabel, createdAt)
+            .bind(id, gameSlug, playerName, authoritativeSub, score, metricLabel, createdAt)
             .run();
         } catch {
           // Return entry gracefully if table not yet created
         }
       }
 
-      const entry = { id, gameSlug, playerName, score, metricLabel, createdAt };
+      const entry = {
+        id,
+        clientRunId,
+        gameSlug,
+        playerName,
+        playerSub: authoritativeSub || undefined,
+        ownerType: authoritativeSub ? 'sso' : 'guest',
+        score,
+        metricLabel,
+        createdAt,
+        syncStatus: 'synced',
+      };
       return json({ ok: true, entry, score: entry }, 201);
     }
 
@@ -1033,6 +1061,7 @@ export default {
       let insertedCount = 0;
 
       const runIdRegex = /^[a-zA-Z0-9_-]{8,64}$/;
+      const nowMs = Date.now();
       for (const item of rawEntries) {
         const rawRunId = String(item?.clientRunId || '').trim();
         const clientRunId = runIdRegex.test(rawRunId)
@@ -1064,7 +1093,10 @@ export default {
             ? viewer.name.trim().slice(0, 48) || 'VZ Player'
             : String(item?.playerName || 'Pemain Tamu').trim().slice(0, 48) || 'Pemain Tamu';
         const metricLabel = String(item?.metricLabel || 'Poin').trim().slice(0, 32) || 'Poin';
-        const createdAt = new Date().toISOString();
+        const parsedTs = typeof item?.createdAt === 'string' ? Date.parse(item.createdAt) : NaN;
+        const createdAt = Number.isFinite(parsedTs)
+          ? new Date(Math.max(Date.UTC(2020, 0, 1), Math.min(nowMs + 10 * 60 * 1000, parsedTs))).toISOString()
+          : new Date(nowMs).toISOString();
         const id = `sc-${clientRunId}`;
 
         if (env.GAMES_DB) {
@@ -1095,7 +1127,21 @@ export default {
         acks.push({ clientRunId, status: 'accepted' });
       }
 
-      return json({ ok: true, insertedCount, acks }, 200);
+      let scores: NonNullable<ReturnType<typeof normalizeScoreEntry>>[] = [];
+      if (env.GAMES_DB) {
+        try {
+          const rows = await env.GAMES_DB.prepare(
+            'SELECT id, game_slug, player_name, player_sub, score, metric_label, created_at FROM game_scores ORDER BY created_at DESC LIMIT 30'
+          ).all<Record<string, unknown>>();
+          scores = rows.results
+            .map((r) => normalizeScoreEntry(r))
+            .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+        } catch {
+          // ignore
+        }
+      }
+
+      return json({ ok: true, insertedCount, acks, scores }, 200);
     }
 
     // 5. Legal Abuse / DMCA Report API (D1 persistence + Brevo email via imy.li)
@@ -1231,7 +1277,7 @@ export class MultiplayerRoomDO {
     }
   }
 
-  private detachSocket(ws: CloudflareWebSocket): void {
+  private detachSocket(ws: CloudflareWebSocket, explicitLeave = false): void {
     const meta = this.socketMeta.get(ws);
     if (!meta) return;
     this.socketMeta.delete(ws);
@@ -1240,7 +1286,9 @@ export class MultiplayerRoomDO {
       set.delete(ws);
       if (set.size === 0) this.roomSockets.delete(meta.roomCode);
     }
-    const updated = this.roomManager.markDisconnected(meta.roomCode, meta.clientId);
+    const updated = explicitLeave
+      ? this.roomManager.leaveRoom(meta.roomCode, meta.clientId)
+      : this.roomManager.markDisconnected(meta.roomCode, meta.clientId);
     void this.persistRoom(meta.roomCode);
     if (updated) this.broadcastRoomState(meta.roomCode);
   }
@@ -1398,6 +1446,32 @@ export class MultiplayerRoomDO {
             return;
           }
 
+          if (msg.type === 'room:pause') {
+            const meta = this.socketMeta.get(server);
+            if (!meta) return;
+            const res = this.roomManager.pauseRoom(meta.roomCode, meta.clientId);
+            if (!res.ok) {
+              server.send(JSON.stringify({ type: 'room:error', error: res.error }));
+              return;
+            }
+            await this.persistRoom(meta.roomCode);
+            this.broadcastRoomState(meta.roomCode);
+            return;
+          }
+
+          if (msg.type === 'room:resume') {
+            const meta = this.socketMeta.get(server);
+            if (!meta) return;
+            const res = this.roomManager.resumeRoom(meta.roomCode, meta.clientId);
+            if (!res.ok) {
+              server.send(JSON.stringify({ type: 'room:error', error: res.error }));
+              return;
+            }
+            await this.persistRoom(meta.roomCode);
+            this.broadcastRoomState(meta.roomCode);
+            return;
+          }
+
           if (msg.type === 'room:rematch') {
             const meta = this.socketMeta.get(server);
             if (!meta) return;
@@ -1414,7 +1488,7 @@ export class MultiplayerRoomDO {
           }
 
           if (msg.type === 'room:leave') {
-            this.detachSocket(server);
+            this.detachSocket(server, true);
           }
         } catch {
           // Ignore malformed frames
@@ -1423,7 +1497,7 @@ export class MultiplayerRoomDO {
     });
 
     server.addEventListener('close', () => {
-      this.detachSocket(server);
+      this.detachSocket(server, false);
     });
 
     return new Response(null, { status: 101, webSocket: client } as ResponseInit);

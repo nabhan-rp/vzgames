@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Clock, Flame, RotateCcw, Trophy, XCircle } from 'lucide-react';
+import { useGamePaused } from '../../context/GamePauseContext';
 import type { Language } from '../../types/games';
 import { soundEngine } from '../../utils/soundEngine';
 
@@ -61,6 +62,7 @@ function generateQuestion(level: number): MathQuestion {
 }
 
 export function HitungCepatGame({ lang, onScoreSubmit }: HitungCepatGameProps) {
+  const arenaPaused = useGamePaused();
   const [mode, setMode] = useState<MathMode>('relaxed');
   const [question, setQuestion] = useState<MathQuestion>(() => generateQuestion(1));
   const [score, setScore] = useState(0);
@@ -102,12 +104,12 @@ export function HitungCepatGame({ lang, onScoreSubmit }: HitungCepatGameProps) {
   );
 
   useEffect(() => {
-    if (mode !== 'timed' || finished) return;
+    if (mode !== 'timed' || finished || arenaPaused) return;
     const id = window.setInterval(() => {
       setTimeLeft((prev) => Math.max(0, prev - 1));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [finished, mode]);
+  }, [arenaPaused, finished, mode]);
 
   useEffect(() => {
     if (mode === 'timed' && !finished && timeLeft <= 0) {

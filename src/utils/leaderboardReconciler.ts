@@ -138,8 +138,18 @@ export function sanitizeIsoTimestamp(raw: unknown, nowMs = Date.now()): string {
   return new Date(nowMs).toISOString();
 }
 
+const LEGACY_SEED_SCORE_IDS = new Set(['sc-1', 'sc-2', 'sc-3', 'sc-4', 'sc-5', 'sc-6']);
+
+export function isSeedDemoScore(entry: Pick<ScoreEntry, 'id' | 'clientRunId'>): boolean {
+  return !entry.clientRunId && LEGACY_SEED_SCORE_IDS.has(entry.id);
+}
+
 export function sortScoresAuthoritative(scores: ScoreEntry[]): ScoreEntry[] {
   return [...scores].sort((a, b) => {
+    const aDemo = isSeedDemoScore(a);
+    const bDemo = isSeedDemoScore(b);
+    if (aDemo !== bDemo) return aDemo ? 1 : -1;
+
     const tsDiff = Date.parse(b.createdAt) - Date.parse(a.createdAt);
     if (Number.isFinite(tsDiff) && tsDiff !== 0) return tsDiff;
     return b.score - a.score;

@@ -2013,6 +2013,32 @@ export interface RoomPlayer {
   userSub?: string;
 }
 
+export type RoomPauseReason = 'player_paused' | 'player_disconnected' | 'player_left';
+
+export interface RoomPauseState {
+  pausedByClientId: string;
+  pausedBySeat: RoomSeat;
+  pausedByName: string;
+  pausedAt: number;
+  reason: RoomPauseReason;
+}
+
+export type RoomPresenceEventType =
+  | 'joined'
+  | 'paused'
+  | 'resumed'
+  | 'disconnected'
+  | 'left'
+  | 'rejoined';
+
+export interface RoomPresenceEvent {
+  id: string;
+  type: RoomPresenceEventType;
+  seat: RoomSeat;
+  playerName: string;
+  at: number;
+}
+
 export interface RoomRecord {
   code: string;
   gameType: MultiplayerGameType;
@@ -2022,6 +2048,8 @@ export interface RoomRecord {
   hostName: string;
   players: Partial<Record<RoomSeat, RoomPlayer>>;
   state: unknown;
+  pauseState: RoomPauseState | null;
+  presenceEvents: RoomPresenceEvent[];
   version: number;
   updatedAt: number;
 }
@@ -2040,6 +2068,8 @@ export interface RoomSnapshot {
     authMode?: RoomAuthMode;
   }[];
   state: unknown;
+  pauseState: RoomPauseState | null;
+  presenceEvents: RoomPresenceEvent[];
   version: number;
 }
 
@@ -2516,6 +2546,24 @@ export class MultiplayerRoomManager {
     }
   }
 
+  private appendPresenceEvent(
+    room: RoomRecord,
+    type: RoomPresenceEventType,
+    seat: RoomSeat,
+    playerName: string
+  ): void {
+    const now = Date.now();
+    const list = Array.isArray(room.presenceEvents) ? room.presenceEvents : [];
+    const next: RoomPresenceEvent = {
+      id: `${type}-${seat}-${now}-${list.length}`,
+      type,
+      seat,
+      playerName,
+      at: now,
+    };
+    room.presenceEvents = [...list.slice(-11), next];
+  }
+
   createRoom(
     gameType: MultiplayerGameType,
     clientId: string,
@@ -2533,6 +2581,7 @@ export class MultiplayerRoomManager {
     const cleanName = playerName.trim().slice(0, 28) || 'Pemain 1';
     const hostSub = typeof options?.hostSub === 'string' ? options.hostSub : undefined;
     const authMode: RoomAuthMode = options?.authMode === 'access_code' ? 'access_code' : 'sso';
+    const now = Date.now();
 
     const room: RoomRecord = {
       code,
@@ -2553,8 +2602,18 @@ export class MultiplayerRoomManager {
         },
       },
       state: this.createInitialGameState(gameType, options, [{ seat: 1, name: cleanName }]),
+      pauseState: null,
+      presenceEvents: [
+        {
+          id: `joined-1-${now}-0`,
+          type: 'joined',
+          seat: 1,
+          playerName: cleanName,
+          at: now,
+        },
+      ],
       version: 1,
-      updatedAt: Date.now(),
+      updatedAt: now,
     };
     this.rooms.set(code, room);
     return room;
@@ -2580,7 +2639,19 @@ export class MultiplayerRoomManager {
     for (const s of allowedSeats) {
       const existing = room.players[s];
       if (existing && existing.clientId === clientId) {
+        const wasDisconnected = !existing.connected;
         existing.connected = true;
+        if (wasDisconnected) {
+          this.appendPresenceEvent(room, 'rejoined', s, existing.name);
+        }
+        if (
+          room.pauseState &&
+          room.pauseState.reason === 'player_disconnected' &&
+          room.pauseState.pausedByClientId === clientId
+        ) {
+          room.pauseState = null;
+        }
+        room.version += 1;
         room.updatedAt = Date.now();
         return { ok: true, room, seat: s };
       }
@@ -2595,15 +2666,22 @@ export class MultiplayerRoomManager {
       };
     }
 
+    const cleanName = playerName.trim().slice(0, 28) || `Pemain ${openSeat}`;
     room.players[openSeat] = {
       clientId,
-      name: playerName.trim().slice(0, 28) || `Pemain ${openSeat}`,
+      name: cleanName,
       seat: openSeat,
       connected: true,
       isHost: openSeat === 1,
       authMode: meta?.authMode || 'access_code',
       userSub: meta?.userSub,
     };
+
+    this.appendPresenceEvent(room, 'joined', openSeat, cleanName);
+    const connectedCount = allowedSeats.filter((s) => Boolean(room.players[s]?.connected)).length;
+    if (room.pauseState?.reason === 'player_left' && connectedCount >= room.minPlayers) {
+      room.pauseState = null;
+    }
 
     this.syncMultiUserStateOnJoin(room);
     room.version += 1;
@@ -2623,6 +2701,13 @@ export class MultiplayerRoomManager {
     const allowedSeats = ALL_ROOM_SEATS.slice(0, room.maxPlayers);
     const seat = allowedSeats.find((s) => room.players[s]?.clientId === clientId) || null;
     if (!seat) return { ok: false, error: 'Anda bukan peserta di room ini.' };
+
+    if (room.pauseState) {
+      return {
+        ok: false,
+        error: `Permainan sedang dijeda (${room.pauseState.pausedByName}). Lanjutkan permainan terlebih dahulu.`,
+      };
+    }
 
     const activePlayerCount = allowedSeats.filter((s) => Boolean(room.players[s])).length;
     if (activePlayerCount < room.minPlayers) {
@@ -2964,6 +3049,116 @@ export class MultiplayerRoomManager {
     return { ok: true, room };
   }
 
+  pauseRoom(
+    rawCode: string,
+    clientId: string
+  ): { ok: true; room: RoomRecord } | { ok: false; error: string } {
+    const code = normalizeRoomCode(rawCode);
+    const room = this.rooms.get(code);
+    if (!room) return { ok: false, error: 'Room tidak ditemukan.' };
+
+    const allowedSeats = ALL_ROOM_SEATS.slice(0, room.maxPlayers);
+    const seat = allowedSeats.find((s) => room.players[s]?.clientId === clientId) || null;
+    if (!seat) return { ok: false, error: 'Anda bukan peserta di room ini.' };
+    const player = room.players[seat]!;
+
+    if (room.pauseState && room.pauseState.reason === 'player_paused') {
+      return { ok: true, room };
+    }
+
+    room.pauseState = {
+      pausedByClientId: clientId,
+      pausedBySeat: seat,
+      pausedByName: player.name,
+      pausedAt: Date.now(),
+      reason: 'player_paused',
+    };
+    this.appendPresenceEvent(room, 'paused', seat, player.name);
+    room.version += 1;
+    room.updatedAt = Date.now();
+    return { ok: true, room };
+  }
+
+  resumeRoom(
+    rawCode: string,
+    clientId: string
+  ): { ok: true; room: RoomRecord } | { ok: false; error: string } {
+    const code = normalizeRoomCode(rawCode);
+    const room = this.rooms.get(code);
+    if (!room) return { ok: false, error: 'Room tidak ditemukan.' };
+
+    const allowedSeats = ALL_ROOM_SEATS.slice(0, room.maxPlayers);
+    const seat = allowedSeats.find((s) => room.players[s]?.clientId === clientId) || null;
+    if (!seat) return { ok: false, error: 'Anda bukan peserta di room ini.' };
+    const player = room.players[seat]!;
+
+    if (!room.pauseState) {
+      return { ok: true, room };
+    }
+
+    const canForceResume =
+      room.pauseState.pausedByClientId === clientId ||
+      Boolean(player.isHost) ||
+      room.pauseState.reason !== 'player_paused';
+
+    if (!canForceResume) {
+      return {
+        ok: false,
+        error: `Menunggu ${room.pauseState.pausedByName} (atau Host) untuk melanjutkan permainan.`,
+      };
+    }
+
+    room.pauseState = null;
+    this.appendPresenceEvent(room, 'resumed', seat, player.name);
+    room.version += 1;
+    room.updatedAt = Date.now();
+    return { ok: true, room };
+  }
+
+  leaveRoom(rawCode: string, clientId: string): RoomRecord | null {
+    const code = normalizeRoomCode(rawCode);
+    const room = this.rooms.get(code);
+    if (!room) return null;
+
+    let leavingPlayer: RoomPlayer | null = null;
+    for (const s of ALL_ROOM_SEATS) {
+      if (room.players[s]?.clientId === clientId) {
+        leavingPlayer = room.players[s]!;
+        delete room.players[s];
+        break;
+      }
+    }
+
+    const remainingConnected = ALL_ROOM_SEATS.map((s) => room.players[s]).filter(
+      (p): p is RoomPlayer => Boolean(p && p.connected)
+    );
+
+    if (remainingConnected.length === 0) {
+      this.rooms.delete(code);
+      return null;
+    }
+
+    if (leavingPlayer) {
+      this.appendPresenceEvent(room, 'left', leavingPlayer.seat, leavingPlayer.name);
+      // Promote first connected player to Host if Host left
+      if (leavingPlayer.isHost && remainingConnected[0]) {
+        remainingConnected[0].isHost = true;
+        room.hostName = remainingConnected[0].name;
+      }
+      room.pauseState = {
+        pausedByClientId: leavingPlayer.clientId,
+        pausedBySeat: leavingPlayer.seat,
+        pausedByName: leavingPlayer.name,
+        pausedAt: Date.now(),
+        reason: 'player_left',
+      };
+    }
+
+    room.version += 1;
+    room.updatedAt = Date.now();
+    return room;
+  }
+
   rematch(rawCode: string, clientId: string, options?: Record<string, unknown>): RoomRecord | null {
     const code = normalizeRoomCode(rawCode);
     const room = this.rooms.get(code);
@@ -2978,6 +3173,7 @@ export class MultiplayerRoomManager {
       .map((p) => ({ seat: p.seat, name: p.name }));
 
     room.state = this.createInitialGameState(room.gameType, options, activePlayers);
+    room.pauseState = null;
     room.version += 1;
     room.updatedAt = Date.now();
     return room;
@@ -2987,18 +3183,38 @@ export class MultiplayerRoomManager {
     const code = normalizeRoomCode(rawCode);
     const room = this.rooms.get(code);
     if (!room) return null;
+
+    let disconnectedPlayer: RoomPlayer | null = null;
     for (const s of ALL_ROOM_SEATS) {
       if (room.players[s]?.clientId === clientId) {
+        if (room.players[s]!.connected) {
+          disconnectedPlayer = room.players[s]!;
+        }
         room.players[s]!.connected = false;
       }
     }
-    room.version += 1;
-    room.updatedAt = Date.now();
-    const anyConnected = Object.values(room.players).some((p) => p?.connected);
-    if (!anyConnected) {
+
+    const remainingConnected = Object.values(room.players).filter((p) => p?.connected);
+    if (remainingConnected.length === 0) {
       this.rooms.delete(code);
       return null;
     }
+
+    if (disconnectedPlayer) {
+      this.appendPresenceEvent(room, 'disconnected', disconnectedPlayer.seat, disconnectedPlayer.name);
+      if (!room.pauseState) {
+        room.pauseState = {
+          pausedByClientId: disconnectedPlayer.clientId,
+          pausedBySeat: disconnectedPlayer.seat,
+          pausedByName: disconnectedPlayer.name,
+          pausedAt: Date.now(),
+          reason: 'player_disconnected',
+        };
+      }
+    }
+
+    room.version += 1;
+    room.updatedAt = Date.now();
     return room;
   }
 
@@ -3008,7 +3224,11 @@ export class MultiplayerRoomManager {
 
   hydrateRoom(record: RoomRecord): void {
     if (record && record.code) {
-      this.rooms.set(normalizeRoomCode(record.code), record);
+      this.rooms.set(normalizeRoomCode(record.code), {
+        ...record,
+        pauseState: record.pauseState ?? null,
+        presenceEvents: Array.isArray(record.presenceEvents) ? record.presenceEvents : [],
+      });
     }
   }
 
@@ -3034,6 +3254,8 @@ export class MultiplayerRoomManager {
       hostName: room.hostName,
       players,
       state: room.state,
+      pauseState: room.pauseState ?? null,
+      presenceEvents: Array.isArray(room.presenceEvents) ? room.presenceEvents : [],
       version: room.version,
     };
   }
