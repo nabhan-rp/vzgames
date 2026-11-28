@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronRight,
   Code2,
+  Download,
   Edit3,
   FileCode2,
   FileJson,
@@ -15,6 +16,7 @@ import {
   Layers,
   Monitor,
   Music,
+  Package,
   PanelRightClose,
   PanelRightOpen,
   Play,
@@ -31,6 +33,7 @@ import {
   Users,
   Volume2,
   Workflow,
+  X,
 } from 'lucide-react';
 import { getCopy } from '../data/i18n';
 import { CREATOR_STARTER_TEMPLATES } from '../data/seedGames';
@@ -74,6 +77,13 @@ import {
   type StudioPlayMode,
   type StudioProjectState,
 } from '../utils/studioBuilderEngine';
+import {
+  buildStandaloneHtmlExport,
+  buildStudioPwaFiles,
+  buildStudioPwaZip,
+  sanitizePwaShortName,
+  type StudioPwaOrientation,
+} from '../utils/studioPwaExporter';
 import { AudioMixerControl } from './AudioMixerControl';
 import { StudioVisualCanvas } from './studio/StudioVisualCanvas';
 import { StudioLogicBlocks } from './studio/StudioLogicBlocks';
@@ -231,6 +241,14 @@ export function CreatorStudioView({
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+
+  // Standalone Multi-OS PWA Export Modal State
+  const [pwaExportOpen, setPwaExportOpen] = useState(false);
+  const [pwaShortName, setPwaShortName] = useState('Arena VZ');
+  const [pwaThemeColor, setPwaThemeColor] = useState('#2563EB');
+  const [pwaBgColor, setPwaBgColor] = useState('#0B0D11');
+  const [pwaOrientation, setPwaOrientation] = useState<StudioPwaOrientation>('any');
+  const [pwaExportNotice, setPwaExportNotice] = useState('');
 
   const existingSlugs = useMemo(() => games.map((g) => g.slug), [games]);
   const currentEditingGame = useMemo(
@@ -776,6 +794,77 @@ export function CreatorStudioView({
     setAudiences((prev) => toggleAudienceSelection(prev, seg));
   };
 
+  const openPwaExportModal = () => {
+    setPwaShortName(sanitizePwaShortName(title || 'VZ Game'));
+    setPwaExportNotice('');
+    setPwaExportOpen(true);
+  };
+
+  const triggerBlobDownload = (blob: Blob, fileName: string) => {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleDownloadPwaZip = () => {
+    soundEngine.playClick();
+    const result = buildStudioPwaZip({
+      title: title.trim() || 'VZ Studio Game',
+      shortName: pwaShortName,
+      slug: slugValidation.normalized || normalizeSlug(title) || 'vz-studio-game',
+      description:
+        description.trim() ||
+        subtitle.trim() ||
+        `${title.trim() || 'VZ Studio Game'} — Game PWA mandiri dari VZ Games Studio.`,
+      themeColor: pwaThemeColor,
+      backgroundColor: pwaBgColor,
+      orientation: pwaOrientation,
+      html: effectiveBundle.html,
+      css: effectiveBundle.css,
+      js: effectiveBundle.js,
+    });
+    const zipBuffer = new ArrayBuffer(result.bytes.byteLength);
+    new Uint8Array(zipBuffer).set(result.bytes);
+    const blob = new Blob([zipBuffer], { type: 'application/zip' });
+    triggerBlobDownload(blob, result.fileName);
+    setPwaExportNotice(
+      lang === 'id'
+        ? `Paket PWA "${result.fileName}" (${result.files.length} berkas, ${(
+            result.bytes.byteLength / 1024
+          ).toFixed(1)} KB) berhasil diunduh!`
+        : `PWA package "${result.fileName}" (${result.files.length} files, ${(
+            result.bytes.byteLength / 1024
+          ).toFixed(1)} KB) downloaded!`
+    );
+  };
+
+  const handleDownloadStandaloneHtml = () => {
+    soundEngine.playClick();
+    const exported = buildStandaloneHtmlExport({
+      title: title.trim() || 'VZ Studio Game',
+      shortName: pwaShortName,
+      slug: slugValidation.normalized || normalizeSlug(title) || 'vz-studio-game',
+      themeColor: pwaThemeColor,
+      backgroundColor: pwaBgColor,
+      orientation: pwaOrientation,
+      html: effectiveBundle.html,
+      css: effectiveBundle.css,
+      js: effectiveBundle.js,
+    });
+    const blob = new Blob([exported.html], { type: 'text/html;charset=utf-8' });
+    triggerBlobDownload(blob, exported.fileName);
+    setPwaExportNotice(
+      lang === 'id'
+        ? `Berkas HTML mandiri "${exported.fileName}" berhasil diunduh!`
+        : `Standalone HTML file "${exported.fileName}" downloaded!`
+    );
+  };
+
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setErrorMsg('');
@@ -1130,6 +1219,21 @@ export function CreatorStudioView({
                   </button>
                 ))}
               </div>
+
+              <button
+                type="button"
+                data-testid="studio-export-pwa-btn"
+                onClick={openPwaExportModal}
+                title={
+                  lang === 'id'
+                    ? 'Ekspor game ini sebagai Paket Aplikasi PWA (.zip) untuk Multi-OS'
+                    : 'Export this game as a Multi-OS PWA App Bundle (.zip)'
+                }
+                className="min-h-[36px] sm:min-h-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800/70 bg-blue-50 dark:bg-blue-950/35 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Package className="w-3.5 h-3.5 shrink-0" />
+                <span>{lang === 'id' ? 'Ekspor App (PWA)' : 'Export PWA App'}</span>
+              </button>
 
               <button
                 type="button"
@@ -2194,6 +2298,186 @@ export function CreatorStudioView({
                 </div>
               </aside>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Standalone Multi-OS PWA App Export Modal */}
+      {pwaExportOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={lang === 'id' ? 'Ekspor Paket Aplikasi PWA' : 'Export PWA App Bundle'}
+          data-testid="studio-pwa-export-modal"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPwaExportOpen(false);
+          }}
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 p-0 sm:p-4"
+        >
+          <div className="w-full sm:max-w-lg max-h-[90dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] p-5 pb-safe space-y-4 shadow-xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="font-mono text-[11px] text-blue-600 dark:text-blue-400">
+                  MULTI-OS PWA APP EXPORTER
+                </p>
+                <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                  {lang === 'id'
+                    ? 'Ekspor Game sebagai Aplikasi PWA'
+                    : 'Export Game as Standalone PWA App'}
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+                  {lang === 'id'
+                    ? 'Siap dipasang sebagai aplikasi offline di Android, iOS, iPadOS, macOS, Windows, Linux, & ChromeOS.'
+                    : 'Ready to install as an offline app on Android, iOS, iPadOS, macOS, Windows, Linux, & ChromeOS.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPwaExportOpen(false)}
+                aria-label={lang === 'id' ? 'Tutup modal ekspor PWA' : 'Close PWA export modal'}
+                className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-[#1B202C] cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-700 dark:text-slate-200 flex items-center justify-between">
+                  <span>{lang === 'id' ? 'Nama Singkat Ikon' : 'Short App Name'}</span>
+                  <span className="font-mono text-[10px] text-slate-500">
+                    {pwaShortName.length}/12
+                  </span>
+                </span>
+                <input
+                  type="text"
+                  maxLength={12}
+                  value={pwaShortName}
+                  onChange={(e) => setPwaShortName(e.target.value.slice(0, 12))}
+                  className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0B0D11] border border-slate-200 dark:border-[#2A3040] text-slate-900 dark:text-white"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-700 dark:text-slate-200 block">
+                  {lang === 'id' ? 'Orientasi Layar' : 'Screen Orientation'}
+                </span>
+                <select
+                  value={pwaOrientation}
+                  onChange={(e) => setPwaOrientation(e.target.value as StudioPwaOrientation)}
+                  className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0B0D11] border border-slate-200 dark:border-[#2A3040] text-slate-900 dark:text-white"
+                >
+                  <option value="any">{lang === 'id' ? 'Bebas (Otomatis)' : 'Any (Auto)'}</option>
+                  <option value="portrait">{lang === 'id' ? 'Potret (Vertikal)' : 'Portrait'}</option>
+                  <option value="landscape">{lang === 'id' ? 'Lanskap (Horizontal)' : 'Landscape'}</option>
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-700 dark:text-slate-200 block">
+                  {lang === 'id' ? 'Warna Tema Aplikasi' : 'App Theme Color'}
+                </span>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={pwaThemeColor}
+                    onChange={(e) => setPwaThemeColor(e.target.value)}
+                    className="w-10 h-10 rounded-lg border border-slate-200 dark:border-[#2A3040] bg-transparent cursor-pointer"
+                  />
+                  <input
+                    type="text"
+                    value={pwaThemeColor}
+                    onChange={(e) => setPwaThemeColor(e.target.value)}
+                    className="flex-1 min-h-[40px] px-2.5 py-1.5 rounded-lg font-mono bg-slate-50 dark:bg-[#0B0D11] border border-slate-200 dark:border-[#2A3040] text-slate-900 dark:text-white"
+                  />
+                </div>
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-700 dark:text-slate-200 block">
+                  {lang === 'id' ? 'Warna Latar Splash' : 'Splash Background'}
+                </span>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={pwaBgColor}
+                    onChange={(e) => setPwaBgColor(e.target.value)}
+                    className="w-10 h-10 rounded-lg border border-slate-200 dark:border-[#2A3040] bg-transparent cursor-pointer"
+                  />
+                  <input
+                    type="text"
+                    value={pwaBgColor}
+                    onChange={(e) => setPwaBgColor(e.target.value)}
+                    className="flex-1 min-h-[40px] px-2.5 py-1.5 rounded-lg font-mono bg-slate-50 dark:bg-[#0B0D11] border border-slate-200 dark:border-[#2A3040] text-slate-900 dark:text-white"
+                  />
+                </div>
+              </label>
+            </div>
+
+            {/* Included files overview */}
+            <div className="rounded-xl border border-slate-200 dark:border-[#232732] bg-slate-50/70 dark:bg-[#0E1117] p-3 space-y-2">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                <span>
+                  {lang === 'id' ? 'Isi Arsip Paket PWA (.zip):' : 'Included in PWA Archive (.zip):'}
+                </span>
+                <span className="font-mono text-blue-600 dark:text-blue-400">
+                  {
+                    buildStudioPwaFiles({
+                      title: title.trim() || 'VZ Studio Game',
+                      shortName: pwaShortName,
+                      slug: slugValidation.normalized || 'vz-studio-game',
+                      themeColor: pwaThemeColor,
+                      backgroundColor: pwaBgColor,
+                      orientation: pwaOrientation,
+                      html: effectiveBundle.html,
+                      css: effectiveBundle.css,
+                      js: effectiveBundle.js,
+                    }).length
+                  }{' '}
+                  files
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px] text-slate-600 dark:text-slate-400">
+                <span>• index.html (PWA + Game)</span>
+                <span>• manifest.webmanifest</span>
+                <span>• sw.js (Offline Cache)</span>
+                <span>• icon.svg (Vector)</span>
+                <span>• icon-192.png (192×192)</span>
+                <span>• icon-512.png (Maskable)</span>
+                <span className="col-span-2">• README.txt (Panduan Deploy &amp; Pasang Multi-OS)</span>
+              </div>
+            </div>
+
+            {pwaExportNotice && (
+              <div
+                role="status"
+                data-testid="studio-pwa-export-notice"
+                className="px-3 py-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-800/60 text-xs font-medium text-emerald-800 dark:text-emerald-300"
+              >
+                {pwaExportNotice}
+              </div>
+            )}
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <button
+                type="button"
+                data-testid="studio-download-pwa-zip-btn"
+                onClick={handleDownloadPwaZip}
+                className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold cursor-pointer"
+              >
+                <Package className="w-4 h-4 shrink-0" />
+                <span>{lang === 'id' ? 'Unduh Paket PWA (.zip)' : 'Download PWA Bundle (.zip)'}</span>
+              </button>
+              <button
+                type="button"
+                data-testid="studio-download-html-btn"
+                onClick={handleDownloadStandaloneHtml}
+                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-[#2A3040] bg-white dark:bg-[#181C26] hover:border-blue-500 text-slate-800 dark:text-slate-200 text-sm font-semibold cursor-pointer"
+              >
+                <Download className="w-4 h-4 shrink-0" />
+                <span>{lang === 'id' ? 'HTML Tunggal' : 'Single HTML'}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

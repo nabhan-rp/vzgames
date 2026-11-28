@@ -6,6 +6,7 @@ import { GameArenaView } from './components/games/GameArenaView';
 import { ChangelogView, LegalCenterView } from './components/LegalAndChangelogView';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { PWAUpdateToast } from './components/PWAUpdateToast';
 import { PortalHubView } from './components/PortalHubView';
 import { RoutingMatrixView } from './components/RoutingAndCloudflareView';
 import { TopBar } from './components/TopBar';
@@ -664,6 +665,7 @@ export default function App() {
       )}
 
       <OfflineIndicator lang={lang} hasBottomNav={showBottomNav} />
+      <PWAUpdateToast lang={lang} hasBottomNav={showBottomNav} />
 
       <Auth0Modal
         isOpen={ssoModalOpen}

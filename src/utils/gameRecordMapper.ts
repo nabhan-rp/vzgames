@@ -109,6 +109,17 @@ export const ALLOWED_BUILTIN_KEYS = new Set<BuiltinGameKey>([
   'duel-memori-pasangan',
   'bursa-rempah-niaga',
   'sidang-dewan-kerajaan',
+  'lentera-kilat',
+  'benteng-gurun-badai',
+  'kafilah-jalur-sutra',
+  'dek-hikayat-elemen',
+  'bintang-ilmu-falak',
+  'taman-mozaik-batik',
+  'neraca-timbangan-emas',
+  'jembatan-lima-bahasa',
+  'pola-gamelan-oud',
+  'bandar-rempah-kopi',
+  'hikayat-dua-samudra',
 ]);
 
 export const ALLOWED_STATUSES = new Set<GamePublishStatus>(['published', 'draft', 'unlisted']);

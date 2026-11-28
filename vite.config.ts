@@ -11,27 +11,72 @@ export default defineConfig(() => {
       react(),
       tailwindcss(),
       VitePWA({
-        registerType: 'autoUpdate',
+        registerType: 'prompt',
         includeAssets: [
           'favicon.ico',
           'favicon.svg',
           'favicon-32x32.png',
           'apple-touch-icon.png',
           'og-cover.png',
+          'pwa-screenshot-wide.png',
+          'pwa-screenshot-mobile.png',
         ],
         manifest: {
           id: '/',
-          name: 'VZ Games — Portal Mini-Games',
+          name: 'VZ Games — Portal 76+ Mini-Games & Studio',
           short_name: 'VZ Games',
           description:
-            'Portal 21+ mini-games web lintas usia dan Creator Studio HTML5 di games.vz.gay.',
+            'Portal 76+ mini-games web lintas usia (5 bahasa & Triple Mode) serta Creator Studio HTML5 di games.vz.gay.',
           theme_color: '#0B0D11',
           background_color: '#0B0D11',
           display: 'standalone',
+          display_override: ['window-controls-overlay', 'standalone'],
           orientation: 'any',
           start_url: '/',
           scope: '/',
           categories: ['games', 'entertainment', 'education'],
+          launch_handler: {
+            client_mode: 'navigate-existing',
+          },
+          shortcuts: [
+            {
+              name: 'Tantangan Harian',
+              short_name: 'Tantangan',
+              description: 'Mainkan teka-teki harian Kata Nusantara langsung tanpa tunggu.',
+              url: '/play/kata-nusantara',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'Studio Kreator',
+              short_name: 'Studio',
+              description: 'Bangun & ekspor game HTML5 atau paket PWA mandiri.',
+              url: '/studio',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'Jembatan 5 Bahasa',
+              short_name: '5 Bahasa',
+              description: 'Duel kosakata Indonesia, Inggris, Jawa, Sunda, & Arab RTL.',
+              url: '/play/jembatan-lima-bahasa',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+          ],
+          screenshots: [
+            {
+              src: '/pwa-screenshot-wide.png',
+              sizes: '1280x720',
+              type: 'image/png',
+              form_factor: 'wide',
+              label: 'VZ Games Desktop Portal — 76+ Mini-Games & Creator Studio',
+            },
+            {
+              src: '/pwa-screenshot-mobile.png',
+              sizes: '540x960',
+              type: 'image/png',
+              form_factor: 'narrow',
+              label: 'VZ Games Mobile — Main Offline, 5 Bahasa & Multiplayer Online',
+            },
+          ],
           icons: [
             {
               src: '/pwa-192x192.png',
@@ -55,8 +100,18 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          navigateFallbackDenylist: [/^\/api\//, /^\/sitemap\.xml$/, /^\/robots\.txt$/],
+          navigateFallbackDenylist: [
+            /^\/api\//,
+            /^\/ws\//,
+            /^\/sitemap\.xml$/,
+            /^\/robots\.txt$/,
+          ],
           runtimeCaching: [
+            {
+              urlPattern: ({ url }) =>
+                url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws/'),
+              handler: 'NetworkOnly',
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',

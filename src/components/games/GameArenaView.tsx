@@ -1,7 +1,14 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ExternalLink, Globe, Maximize2, Minimize2, ShieldCheck, Trophy } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Globe, Languages, Maximize2, Minimize2, ShieldCheck, Trophy } from 'lucide-react';
+import {
+  CULTURAL_GAME_COPY,
+  CULTURAL_LANG_STORAGE_KEY,
+  GAME_LANGUAGES,
+  GAME_LANGUAGE_META,
+  isCulturalMultilingualGame,
+} from '../../data/culturalGamesI18n';
 import { useMultiplayerRoom } from '../../hooks/useMultiplayerRoom';
-import type { GameRecord, Language } from '../../types/games';
+import type { GameLanguage, GameRecord, Language } from '../../types/games';
 import {
   buildSandboxedGameDocument,
   resolveGameDestination,
@@ -194,6 +201,39 @@ const BursaRempahNiagaGame = lazy(() =>
 const SidangDewanKerajaanGame = lazy(() =>
   import('./TripleModeGenreGames').then((m) => ({ default: m.SidangDewanKerajaanGame })),
 );
+const LenteraKilatGame = lazy(() =>
+  import('./CulturalMultilingualGames').then((m) => ({ default: m.LenteraKilatGame })),
+);
+const BentengGurunBadaiGame = lazy(() =>
+  import('./CulturalMultilingualGames').then((m) => ({ default: m.BentengGurunBadaiGame })),
+);
+const KafilahJalurSutraGame = lazy(() =>
+  import('./CulturalMultilingualGames').then((m) => ({ default: m.KafilahJalurSutraGame })),
+);
+const DekHikayatElemenGame = lazy(() =>
+  import('./CulturalMultilingualGames').then((m) => ({ default: m.DekHikayatElemenGame })),
+);
+const BintangIlmuFalakGame = lazy(() =>
+  import('./CulturalMultilingualGames').then((m) => ({ default: m.BintangIlmuFalakGame })),
+);
+const TamanMozaikBatikGame = lazy(() =>
+  import('./CulturalMultilingualGames').then((m) => ({ default: m.TamanMozaikBatikGame })),
+);
+const NeracaTimbanganEmasGame = lazy(() =>
+  import('./CulturalMultilingualGames').then((m) => ({ default: m.NeracaTimbanganEmasGame })),
+);
+const JembatanLimaBahasaGame = lazy(() =>
+  import('./CulturalMultilingualGames').then((m) => ({ default: m.JembatanLimaBahasaGame })),
+);
+const PolaGamelanOudGame = lazy(() =>
+  import('./CulturalMultilingualGames').then((m) => ({ default: m.PolaGamelanOudGame })),
+);
+const BandarRempahKopiGame = lazy(() =>
+  import('./CulturalMultilingualGames').then((m) => ({ default: m.BandarRempahKopiGame })),
+);
+const HikayatDuaSamudraGame = lazy(() =>
+  import('./CulturalMultilingualGames').then((m) => ({ default: m.HikayatDuaSamudraGame })),
+);
 
 interface GameArenaViewProps {
   game: GameRecord;
@@ -220,6 +260,17 @@ export function GameArenaView({
 }: GameArenaViewProps) {
   const [lastScoreBanner, setLastScoreBanner] = useState<string | null>(null);
   const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
+  const [culturalLang, setCulturalLang] = useState<GameLanguage>(() => {
+    try {
+      const saved = window.localStorage.getItem(CULTURAL_LANG_STORAGE_KEY);
+      if (saved && GAME_LANGUAGES.includes(saved as GameLanguage)) {
+        return saved as GameLanguage;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return lang;
+  });
   const [communityPlayMode, setCommunityPlayMode] = useState<PlayMode>(
     game.multiplayer === 'online' ? 'online2p' : 'local2p'
   );
@@ -227,6 +278,19 @@ export function GameArenaView({
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const destination = resolveGameDestination(game);
   const isCommunityOnlineCapable = !game.builtinKey && game.multiplayer === 'online';
+  const culturalGameKey = isCulturalMultilingualGame(game.builtinKey) ? game.builtinKey : null;
+  const isCulturalGame = culturalGameKey !== null;
+  const isCulturalRtl = isCulturalGame && GAME_LANGUAGE_META[culturalLang].dir === 'rtl';
+
+  const handleSelectCulturalLang = useCallback((next: GameLanguage) => {
+    soundEngine.playClick();
+    setCulturalLang(next);
+    try {
+      window.localStorage.setItem(CULTURAL_LANG_STORAGE_KEY, next);
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const communityMp = useMultiplayerRoom<Record<string, unknown>>(
     'community-custom',
@@ -412,11 +476,12 @@ export function GameArenaView({
 
           <div className="min-w-0">
             <h1
+              dir={isCulturalRtl ? 'rtl' : undefined}
               className={`font-display font-bold text-slate-900 dark:text-white truncate ${
                 isCompactMode ? 'text-sm sm:text-base' : 'text-lg sm:text-xl'
-              }`}
+              } ${isCulturalRtl ? 'font-arabic' : ''}`}
             >
-              {game.title}
+              {culturalGameKey ? CULTURAL_GAME_COPY[culturalGameKey].title[culturalLang] : game.title}
             </h1>
             {!isCompactMode && (
               <p className="font-mono text-xs text-slate-500 dark:text-slate-400 truncate">
@@ -508,11 +573,61 @@ export function GameArenaView({
         </div>
       )}
 
+      {/* Dedicated 5-Language Arena Switcher (ID · EN · JV · SU · AR + Automatic RTL) */}
+      {isCulturalGame && (
+        <div
+          data-testid="cultural-lang-switcher"
+          className="mt-3 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] min-w-0 max-w-full"
+        >
+          <div className="flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 shrink-0">
+            <Languages className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span>
+              {lang === 'id' ? 'Bahasa In-Game (5 Bahasa)' : 'In-Game Language (5 Tongues)'}
+            </span>
+          </div>
+          <div
+            role="group"
+            aria-label="In-Game Language Selector"
+            className="flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-[#181C26] max-w-full overflow-x-auto"
+          >
+            {GAME_LANGUAGES.map((code) => {
+              const meta = GAME_LANGUAGE_META[code];
+              const activeBtn = culturalLang === code;
+              return (
+                <button
+                  key={code}
+                  type="button"
+                  data-testid={`cultural-lang-btn-${code}`}
+                  aria-pressed={activeBtn}
+                  onClick={() => handleSelectCulturalLang(code)}
+                  className={`min-h-[38px] sm:min-h-[32px] px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    code === 'ar' ? 'font-arabic' : ''
+                  } ${
+                    activeBtn
+                      ? 'bg-amber-600 text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <span className="sm:hidden">{code === 'ar' ? 'عربي' : meta.shortLabel}</span>
+                  <span className="hidden sm:inline">{meta.nativeLabel}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Mobile Landscape Rotation Guidance for Wide-Board Games */}
       <MobileOrientationBanner builtinKey={game.builtinKey} lang={lang} />
 
-      {/* Playable Game Viewport */}
-      <div className={isCompactMode ? 'mt-2.5' : 'mt-5 sm:mt-6'}>
+      {/* Playable Game Viewport (Automatically applies RTL & Arabic font when Arabic is selected) */}
+      <div
+        dir={isCulturalRtl ? 'rtl' : 'ltr'}
+        lang={isCulturalGame ? culturalLang : lang}
+        data-testid="game-playable-viewport"
+        data-cultural-dir={isCulturalRtl ? 'rtl' : 'ltr'}
+        className={`${isCompactMode ? 'mt-2.5' : 'mt-5 sm:mt-6'} ${isCulturalRtl ? 'font-arabic' : ''}`}
+      >
         <Suspense
           fallback={
             <div className="max-w-xl mx-auto p-10 rounded-2xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] text-center text-sm text-slate-500 dark:text-slate-400">
@@ -714,6 +829,39 @@ export function GameArenaView({
           )}
           {game.builtinKey === 'sidang-dewan-kerajaan' && (
             <SidangDewanKerajaanGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'lentera-kilat' && (
+            <LenteraKilatGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'benteng-gurun-badai' && (
+            <BentengGurunBadaiGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'kafilah-jalur-sutra' && (
+            <KafilahJalurSutraGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'dek-hikayat-elemen' && (
+            <DekHikayatElemenGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'bintang-ilmu-falak' && (
+            <BintangIlmuFalakGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'taman-mozaik-batik' && (
+            <TamanMozaikBatikGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'neraca-timbangan-emas' && (
+            <NeracaTimbanganEmasGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'jembatan-lima-bahasa' && (
+            <JembatanLimaBahasaGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'pola-gamelan-oud' && (
+            <PolaGamelanOudGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'bandar-rempah-kopi' && (
+            <BandarRempahKopiGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'hikayat-dua-samudra' && (
+            <HikayatDuaSamudraGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
           )}
         </Suspense>
 

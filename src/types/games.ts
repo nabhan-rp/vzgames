@@ -1,4 +1,5 @@
 export type Language = 'id' | 'en';
+export type GameLanguage = 'id' | 'en' | 'jv' | 'su' | 'ar';
 export type ThemeMode = 'light' | 'dark' | 'system';
 
 /**
@@ -92,7 +93,18 @@ export type BuiltinGameKey =
   | 'rantai-kata-duel'
   | 'duel-memori-pasangan'
   | 'bursa-rempah-niaga'
-  | 'sidang-dewan-kerajaan';
+  | 'sidang-dewan-kerajaan'
+  | 'lentera-kilat'
+  | 'benteng-gurun-badai'
+  | 'kafilah-jalur-sutra'
+  | 'dek-hikayat-elemen'
+  | 'bintang-ilmu-falak'
+  | 'taman-mozaik-batik'
+  | 'neraca-timbangan-emas'
+  | 'jembatan-lima-bahasa'
+  | 'pola-gamelan-oud'
+  | 'bandar-rempah-kopi'
+  | 'hikayat-dua-samudra';
 
 export interface GameRecord {
   id: string;

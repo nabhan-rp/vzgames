@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Bot, Check, Copy, KeyRound, LogOut, RotateCcw, ShieldCheck, Users, Wifi } from 'lucide-react';
 import { useMultiplayerAuth } from '../../context/MultiplayerAuthContext';
-import type { Language } from '../../types/games';
+import { MULTIPLAYER_BAR_I18N } from '../../data/culturalGamesI18n';
+import type { GameLanguage, Language } from '../../types/games';
 import type { RoomSeat, RoomSnapshot } from '../../utils/multiplayerEngine';
 
 export type PlayMode = 'bot' | 'local2p' | 'online2p';
 
 interface MultiplayerRoomBarProps {
-  lang: Language;
+  lang: Language | GameLanguage;
   mode: PlayMode;
   onSelectMode: (mode: PlayMode) => void;
   roomCode: string | null;
@@ -38,8 +39,9 @@ export function MultiplayerRoomBar({
   onLeaveRoom,
 }: MultiplayerRoomBarProps) {
   const auth = useMultiplayerAuth();
+  const copy = MULTIPLAYER_BAR_I18N[lang as GameLanguage] || MULTIPLAYER_BAR_I18N.id;
   const [playerName, setPlayerName] = useState(
-    auth.user.isAuthenticated ? auth.user.name : lang === 'id' ? 'Pemain' : 'Player'
+    auth.user.isAuthenticated ? auth.user.name : copy.defaultPlayer
   );
   const [joinCode, setJoinCode] = useState('');
   const [copied, setCopied] = useState(false);
@@ -58,21 +60,8 @@ export function MultiplayerRoomBar({
   };
 
   const isMultiParty = maxPlayers > 2;
-  const onlineTabLabel = isMultiParty
-    ? lang === 'id'
-      ? `Online Party (2–${maxPlayers}P)`
-      : `Online Party (2–${maxPlayers}P)`
-    : lang === 'id'
-    ? 'Online PvP (Room)'
-    : 'Online PvP (Room)';
-
-  const localTabLabel = isMultiParty
-    ? lang === 'id'
-      ? `Lokal (Pass & Play)`
-      : `Local Pass & Play`
-    : lang === 'id'
-    ? 'Lokal 2P'
-    : 'Local 2P';
+  const onlineTabLabel = isMultiParty ? copy.onlineParty(maxPlayers) : copy.online2p;
+  const localTabLabel = isMultiParty ? copy.localParty : copy.local2p;
 
   return (
     <div
@@ -81,21 +70,21 @@ export function MultiplayerRoomBar({
     >
       {/* Mode Selector Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-        <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#181C26] max-w-full overflow-x-auto">
+        <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#181C26] max-w-full">
           <button
             type="button"
             onClick={() => {
               if (roomCode) onLeaveRoom();
               onSelectMode('bot');
             }}
-            className={`min-h-[38px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+            className={`min-h-[38px] sm:min-h-0 inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
               mode === 'bot'
                 ? 'bg-white dark:bg-[#252B3B] text-slate-900 dark:text-white shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             <Bot className="w-3.5 h-3.5 shrink-0" />
-            <span>vs Bot AI</span>
+            <span>{copy.vsBot}</span>
           </button>
           <button
             type="button"
@@ -103,7 +92,7 @@ export function MultiplayerRoomBar({
               if (roomCode) onLeaveRoom();
               onSelectMode('local2p');
             }}
-            className={`min-h-[38px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+            className={`min-h-[38px] sm:min-h-0 inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
               mode === 'local2p'
                 ? 'bg-white dark:bg-[#252B3B] text-slate-900 dark:text-white shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -116,7 +105,7 @@ export function MultiplayerRoomBar({
             type="button"
             onClick={() => onSelectMode('online2p')}
             data-testid="mode-online2p-btn"
-            className={`min-h-[38px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+            className={`min-h-[38px] sm:min-h-0 inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
               mode === 'online2p'
                 ? 'bg-blue-600 text-white shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -127,18 +116,12 @@ export function MultiplayerRoomBar({
           </button>
         </div>
 
-        <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 min-w-0">
-          {mode === 'bot'
-            ? lang === 'id'
-              ? 'Offline · Lawan Bot AI'
-              : 'Offline · Solo vs Bot'
-            : mode === 'local2p'
-            ? lang === 'id'
-              ? 'Offline · Main Bersama di 1 Perangkat'
-              : 'Offline · Pass & Play on 1 Device'
-            : lang === 'id'
-            ? 'Durable Objects · Host SSO · Join Kode Akses'
-            : 'Durable Objects · Host SSO · Access Code Join'}
+        <span
+          className={`text-[11px] text-slate-500 dark:text-slate-400 min-w-0 ${
+            lang === 'ar' ? 'font-arabic' : 'font-mono'
+          }`}
+        >
+          {mode === 'bot' ? copy.statusBot : mode === 'local2p' ? copy.statusLocal : copy.statusOnline}
         </span>
       </div>
 
@@ -161,12 +144,10 @@ export function MultiplayerRoomBar({
                   type="button"
                   onClick={auth.onOpenSso}
                   data-testid="sso-login-create-room-btn"
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer text-left"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer text-start"
                 >
                   <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                  <span>
-                    {lang === 'id' ? 'Wajib Login SSO untuk Buat Room' : 'SSO Login Required to Host'}
-                  </span>
+                  <span>{copy.ssoRequired}</span>
                 </button>
               )}
 
@@ -180,16 +161,10 @@ export function MultiplayerRoomBar({
                 <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                 <span>
                   {connecting
-                    ? lang === 'id'
-                      ? 'Menghubungkan...'
-                      : 'Connecting...'
+                    ? copy.connecting
                     : auth.user.isAuthenticated
-                    ? lang === 'id'
-                      ? 'Buat Room Baru (Host SSO)'
-                      : 'Create Room (SSO Host)'
-                    : lang === 'id'
-                    ? 'Login SSO & Buat Room'
-                    : 'SSO Login & Create Room'}
+                    ? copy.createRoomSso
+                    : copy.loginAndCreate}
                 </span>
               </button>
             </div>
@@ -201,8 +176,8 @@ export function MultiplayerRoomBar({
                 value={playerName}
                 onChange={(e) => setPlayerName(e.target.value)}
                 maxLength={24}
-                placeholder={lang === 'id' ? 'Nama Panggilan' : 'Nickname'}
-                aria-label={lang === 'id' ? 'Nama pemain' : 'Player name'}
+                placeholder={copy.nicknamePlaceholder}
+                aria-label={copy.nicknamePlaceholder}
                 className="min-h-[40px] sm:min-h-0 flex-1 min-w-[115px] sm:flex-none sm:w-32 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-[#181C26] border border-slate-200 dark:border-[#2A3040] text-slate-900 dark:text-white"
               />
 
@@ -212,9 +187,10 @@ export function MultiplayerRoomBar({
                 onChange={(e) =>
                   setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))
                 }
-                placeholder={lang === 'id' ? 'KODE AKSES' : 'ACCESS CODE'}
-                aria-label={lang === 'id' ? 'Kode akses room' : 'Room access code'}
+                placeholder={copy.accessCodePlaceholder}
+                aria-label={copy.accessCodePlaceholder}
                 data-testid="join-room-input"
+                dir="ltr"
                 className="min-h-[40px] sm:min-h-0 flex-1 min-w-[115px] sm:flex-none sm:w-32 px-2.5 py-1.5 rounded-lg font-mono uppercase tracking-wider bg-slate-50 dark:bg-[#181C26] border border-slate-200 dark:border-[#2A3040] text-slate-900 dark:text-white"
               />
 
@@ -226,16 +202,12 @@ export function MultiplayerRoomBar({
                 className="min-h-[40px] sm:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 text-white font-semibold cursor-pointer disabled:opacity-45 whitespace-nowrap"
               >
                 <KeyRound className="w-3.5 h-3.5 shrink-0" />
-                <span>{lang === 'id' ? 'Gabung Kode Akses' : 'Join via Code'}</span>
+                <span>{copy.joinByCode}</span>
               </button>
             </div>
           </div>
 
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            {lang === 'id'
-              ? 'Aturan Room (seperti Undercover / Among Us): Pembuat room (Host) wajib login akun SSO, sedangkan teman yang bergabung cukup memasukkan Kode Akses 6 huruf (atau login SSO).'
-              : 'Room Rule (Undercover / Among Us style): Creating a room requires an SSO account, while friends can join directly with the 6-character Access Code (or via SSO).'}
-          </p>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">{copy.roomRuleHint}</p>
         </div>
       )}
 
@@ -246,13 +218,12 @@ export function MultiplayerRoomBar({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2.5">
-              <span className="text-slate-500 dark:text-slate-400">
-                {lang === 'id' ? 'Kode Akses Room:' : 'Room Access Code:'}
-              </span>
+              <span className="text-slate-500 dark:text-slate-400">{copy.roomCodeLabel}</span>
               <button
                 type="button"
                 onClick={handleCopy}
                 data-testid="room-code-display"
+                dir="ltr"
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 font-mono font-bold text-blue-700 dark:text-blue-300 tracking-widest cursor-pointer"
               >
                 <span>{roomCode}</span>
@@ -264,14 +235,8 @@ export function MultiplayerRoomBar({
               </button>
 
               <span className="font-mono text-slate-700 dark:text-slate-300">
-                {lang === 'id' ? `Anda: P${seat}` : `You: P${seat}`} · {players.length}/{maxPlayers}{' '}
-                {players.length < 2
-                  ? lang === 'id'
-                    ? '(Bagikan Kode Akses ke teman)'
-                    : '(Share Access Code with friends)'
-                  : lang === 'id'
-                  ? '(Siap Main!)'
-                  : '(Live Match!)'}
+                {copy.youLabel(seat || 1)} · {players.length}/{maxPlayers}{' '}
+                {players.length < 2 ? copy.shareCodeHint : copy.liveMatchHint}
               </span>
             </div>
 
@@ -282,7 +247,7 @@ export function MultiplayerRoomBar({
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-[#2A3040] text-slate-700 dark:text-slate-200 hover:border-blue-500 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>{lang === 'id' ? 'Main Lagi' : 'Rematch'}</span>
+                <span>{copy.rematch}</span>
               </button>
               <button
                 type="button"
@@ -290,7 +255,7 @@ export function MultiplayerRoomBar({
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                <span>{lang === 'id' ? 'Keluar' : 'Leave'}</span>
+                <span>{copy.leave}</span>
               </button>
             </div>
           </div>
@@ -313,7 +278,7 @@ export function MultiplayerRoomBar({
                         : 'text-amber-700 dark:text-amber-400'
                     }
                   >
-                    {p.isHost ? 'Host SSO' : p.authMode === 'sso' ? 'SSO' : 'Kode Akses'}
+                    {p.isHost ? copy.hostBadge : p.authMode === 'sso' ? 'SSO' : copy.codeBadge}
                   </span>
                 </span>
               ))}

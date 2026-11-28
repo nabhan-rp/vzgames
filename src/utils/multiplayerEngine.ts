@@ -48,8 +48,47 @@ import {
   type TerritoryConquestState,
   type WordChainState,
 } from './tripleModeEngines';
+import {
+  applyBastionAction,
+  applyFalakAnswer,
+  applyFiveTomePlay,
+  applyFiveTongueAnswer,
+  applyGamelanEchoSubmit,
+  applyGoldenScaleAction,
+  applyHarborBazaarAction,
+  applyLanternClaim,
+  applyMosaicPlacement,
+  applySilkCaravanMove,
+  applyTwoSeasVote,
+  createDesertBastionState,
+  createFalakQuizState,
+  createFiveTomeDeckState,
+  createFiveTongueBridgeState,
+  createGamelanOudState,
+  createGoldenScaleState,
+  createHarborBazaarState,
+  createLanternDashState,
+  createMosaicBatikState,
+  createSilkCaravanState,
+  createTwoSeasChronicleState,
+  type BastionCommand,
+  type BazaarActionCmd,
+  type CourtyardMotif,
+  type DesertBastionState,
+  type FalakQuizState,
+  type FiveTomeDeckState,
+  type FiveTongueBridgeState,
+  type GamelanOudState,
+  type GoldenScaleState,
+  type HarborBazaarState,
+  type LanternDashState,
+  type MosaicBatikState,
+  type SilkCaravanState,
+  type TwoSeasChronicleState,
+} from './culturalTripleEngines';
 
 export * from './tripleModeEngines';
+export * from './culturalTripleEngines';
 
 export type MultiplayerGameType =
   | 'tic-tac-toe-duel'
@@ -73,6 +112,17 @@ export type MultiplayerGameType =
   | 'duel-memori-pasangan'
   | 'bursa-rempah-niaga'
   | 'sidang-dewan-kerajaan'
+  | 'lentera-kilat'
+  | 'benteng-gurun-badai'
+  | 'kafilah-jalur-sutra'
+  | 'dek-hikayat-elemen'
+  | 'bintang-ilmu-falak'
+  | 'taman-mozaik-batik'
+  | 'neraca-timbangan-emas'
+  | 'jembatan-lima-bahasa'
+  | 'pola-gamelan-oud'
+  | 'bandar-rempah-kopi'
+  | 'hikayat-dua-samudra'
   | 'community-custom';
 
 export type PlayerSeat = 1 | 2;
@@ -178,6 +228,72 @@ export const MULTIPLAYER_GAME_CONFIG: Record<
     maxPlayers: 8,
     labelId: '2–8 Pemain Dewan',
     labelEn: '2–8P Council',
+  },
+  'lentera-kilat': {
+    minPlayers: 2,
+    maxPlayers: 4,
+    labelId: '2–4 Pemain Lentera',
+    labelEn: '2–4P Reflex',
+  },
+  'benteng-gurun-badai': {
+    minPlayers: 2,
+    maxPlayers: 4,
+    labelId: '2–4 Pemain Benteng',
+    labelEn: '2–4P Clash',
+  },
+  'kafilah-jalur-sutra': {
+    minPlayers: 2,
+    maxPlayers: 4,
+    labelId: '2–4 Pemain Kafilah',
+    labelEn: '2–4P Caravan',
+  },
+  'dek-hikayat-elemen': {
+    minPlayers: 2,
+    maxPlayers: 4,
+    labelId: '2–4 Pemain Kartu',
+    labelEn: '2–4P Tricks',
+  },
+  'bintang-ilmu-falak': {
+    minPlayers: 2,
+    maxPlayers: 6,
+    labelId: '2–6 Pemain Falak',
+    labelEn: '2–6P Falak',
+  },
+  'taman-mozaik-batik': {
+    minPlayers: 2,
+    maxPlayers: 4,
+    labelId: '2–4 Pemain Mozaik',
+    labelEn: '2–4P Mosaic',
+  },
+  'neraca-timbangan-emas': {
+    minPlayers: 2,
+    maxPlayers: 4,
+    labelId: '2–4 Pemain Neraca',
+    labelEn: '2–4P Logic',
+  },
+  'jembatan-lima-bahasa': {
+    minPlayers: 2,
+    maxPlayers: 6,
+    labelId: '2–6 Pemain 5 Bahasa',
+    labelEn: '2–6P 5-Lang',
+  },
+  'pola-gamelan-oud': {
+    minPlayers: 2,
+    maxPlayers: 4,
+    labelId: '2–4 Pemain Melodi',
+    labelEn: '2–4P Melody',
+  },
+  'bandar-rempah-kopi': {
+    minPlayers: 2,
+    maxPlayers: 6,
+    labelId: '2–6 Pemain Bandar',
+    labelEn: '2–6P Bazaar',
+  },
+  'hikayat-dua-samudra': {
+    minPlayers: 2,
+    maxPlayers: 8,
+    labelId: '2–8 Pemain Utusan',
+    labelEn: '2–8P Chronicle',
   },
   'community-custom': {
     minPlayers: 2,
@@ -1838,6 +1954,51 @@ export class MultiplayerRoomManager {
         return createRoyalCouncilState(
           playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Penasihat 2' }]
         );
+      case 'lentera-kilat':
+        return createLanternDashState(
+          playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Pemain 2' }],
+          Date.now()
+        );
+      case 'benteng-gurun-badai':
+        return createDesertBastionState(
+          playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Benteng 2' }],
+          Date.now()
+        );
+      case 'kafilah-jalur-sutra':
+        return createSilkCaravanState(
+          playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Kafilah 2' }]
+        );
+      case 'dek-hikayat-elemen':
+        return createFiveTomeDeckState(
+          playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Pemain 2' }],
+          Date.now()
+        );
+      case 'bintang-ilmu-falak':
+        return createFalakQuizState(playersList, Date.now());
+      case 'taman-mozaik-batik':
+        return createMosaicBatikState(
+          playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Perajin 2' }]
+        );
+      case 'neraca-timbangan-emas':
+        return createGoldenScaleState(
+          playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Pedagang 2' }],
+          Date.now()
+        );
+      case 'jembatan-lima-bahasa':
+        return createFiveTongueBridgeState(playersList, Date.now());
+      case 'pola-gamelan-oud':
+        return createGamelanOudState(
+          playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Pemusik 2' }],
+          Date.now()
+        );
+      case 'bandar-rempah-kopi':
+        return createHarborBazaarState(
+          playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Saudagar 2' }]
+        );
+      case 'hikayat-dua-samudra':
+        return createTwoSeasChronicleState(
+          playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Utusan 2' }]
+        );
       case 'community-custom': {
         const scores: Record<number, number> = {};
         const names: Record<number, string> = {};
@@ -1946,6 +2107,60 @@ export class MultiplayerRoomManager {
       room.state = createSpiceExchangeState(activePlayers);
     } else if (room.gameType === 'sidang-dewan-kerajaan') {
       room.state = createRoyalCouncilState(activePlayers);
+    } else if (room.gameType === 'lentera-kilat') {
+      room.state = createLanternDashState(activePlayers, Date.now());
+    } else if (room.gameType === 'benteng-gurun-badai') {
+      room.state = createDesertBastionState(activePlayers, Date.now());
+    } else if (room.gameType === 'kafilah-jalur-sutra') {
+      room.state = createSilkCaravanState(activePlayers);
+    } else if (room.gameType === 'dek-hikayat-elemen') {
+      room.state = createFiveTomeDeckState(activePlayers, Date.now());
+    } else if (room.gameType === 'bintang-ilmu-falak') {
+      const cur = room.state as FalakQuizState;
+      const scholars = { ...cur.scholars };
+      for (const p of activePlayers) {
+        if (!scholars[p.seat]) {
+          scholars[p.seat] = {
+            seat: p.seat,
+            name: p.name,
+            qIdx: 0,
+            score: 0,
+            streak: 0,
+            finished: false,
+          };
+        } else {
+          scholars[p.seat] = { ...scholars[p.seat], name: p.name };
+        }
+      }
+      room.state = { ...cur, scholars };
+    } else if (room.gameType === 'taman-mozaik-batik') {
+      room.state = createMosaicBatikState(activePlayers);
+    } else if (room.gameType === 'neraca-timbangan-emas') {
+      room.state = createGoldenScaleState(activePlayers, Date.now());
+    } else if (room.gameType === 'jembatan-lima-bahasa') {
+      const cur = room.state as FiveTongueBridgeState;
+      const players = { ...cur.players };
+      for (const p of activePlayers) {
+        if (!players[p.seat]) {
+          players[p.seat] = {
+            seat: p.seat,
+            name: p.name,
+            rIdx: 0,
+            score: 0,
+            streak: 0,
+            finished: false,
+          };
+        } else {
+          players[p.seat] = { ...players[p.seat], name: p.name };
+        }
+      }
+      room.state = { ...cur, players };
+    } else if (room.gameType === 'pola-gamelan-oud') {
+      room.state = createGamelanOudState(activePlayers, Date.now());
+    } else if (room.gameType === 'bandar-rempah-kopi') {
+      room.state = createHarborBazaarState(activePlayers);
+    } else if (room.gameType === 'hikayat-dua-samudra') {
+      room.state = createTwoSeasChronicleState(activePlayers);
     } else if (room.gameType === 'community-custom') {
       const cur = (room.state || {}) as {
         gameSlug?: string;
@@ -2218,6 +2433,74 @@ export class MultiplayerRoomManager {
     } else if (room.gameType === 'sidang-dewan-kerajaan') {
       nextState = applyRoyalCouncilVote(
         room.state as RoyalCouncilState,
+        seat,
+        Number(action.choiceIdx)
+      );
+    } else if (room.gameType === 'lentera-kilat') {
+      nextState = applyLanternClaim(room.state as LanternDashState, seat, Number(action.cellIdx));
+    } else if (room.gameType === 'benteng-gurun-badai') {
+      nextState = applyBastionAction(
+        room.state as DesertBastionState,
+        seat,
+        String(action.command || 'fire_arrow') as BastionCommand,
+        action.targetSeat ? Number(action.targetSeat) : undefined
+      );
+    } else if (room.gameType === 'kafilah-jalur-sutra') {
+      nextState = applySilkCaravanMove(room.state as SilkCaravanState, seat, Number(action.cellIdx));
+    } else if (room.gameType === 'dek-hikayat-elemen') {
+      nextState = applyFiveTomePlay(room.state as FiveTomeDeckState, seat, Number(action.cardIdx));
+    } else if (room.gameType === 'bintang-ilmu-falak') {
+      nextState = applyFalakAnswer(
+        room.state as FalakQuizState,
+        seat,
+        Number(action.choiceIdx),
+        room.players[seat]?.name
+      );
+    } else if (room.gameType === 'taman-mozaik-batik') {
+      nextState = applyMosaicPlacement(
+        room.state as MosaicBatikState,
+        seat,
+        Number(action.cellIdx),
+        String(action.motif || 'zellige_star') as CourtyardMotif
+      );
+    } else if (room.gameType === 'neraca-timbangan-emas') {
+      if (action.kind === 'declare' && Array.isArray(action.guess)) {
+        const g = (action.guess as number[]).slice(0, 4);
+        if (g.length === 4) {
+          nextState = applyGoldenScaleAction(room.state as GoldenScaleState, seat, {
+            kind: 'declare',
+            guess: [Number(g[0]), Number(g[1]), Number(g[2]), Number(g[3])],
+          });
+        }
+      } else {
+        nextState = applyGoldenScaleAction(room.state as GoldenScaleState, seat, {
+          kind: 'weigh',
+          leftJars: Array.isArray(action.leftJars) ? (action.leftJars as number[]).map(Number) : [0],
+          rightJars: Array.isArray(action.rightJars) ? (action.rightJars as number[]).map(Number) : [1],
+        });
+      }
+    } else if (room.gameType === 'jembatan-lima-bahasa') {
+      nextState = applyFiveTongueAnswer(
+        room.state as FiveTongueBridgeState,
+        seat,
+        Number(action.pickedWordIdx),
+        room.players[seat]?.name
+      );
+    } else if (room.gameType === 'pola-gamelan-oud') {
+      nextState = applyGamelanEchoSubmit(
+        room.state as GamelanOudState,
+        seat,
+        Array.isArray(action.notes) ? (action.notes as number[]).map(Number) : []
+      );
+    } else if (room.gameType === 'bandar-rempah-kopi') {
+      nextState = applyHarborBazaarAction(
+        room.state as HarborBazaarState,
+        seat,
+        String(action.cmd || 'harbor_toll') as BazaarActionCmd
+      );
+    } else if (room.gameType === 'hikayat-dua-samudra') {
+      nextState = applyTwoSeasVote(
+        room.state as TwoSeasChronicleState,
         seat,
         Number(action.choiceIdx)
       );

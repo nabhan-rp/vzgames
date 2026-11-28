@@ -2,6 +2,58 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { evaluateMobileViewport } from '../hooks/useMobileViewport';
 import {
+  CULTURAL_GAME_COPY,
+  CULTURAL_GAME_KEYS,
+  FALAK_QUIZ_BANK,
+  FIVE_TONGUE_WORD_BANK,
+  GAME_LANGUAGES,
+  GAME_LANGUAGE_META,
+  MULTIPLAYER_BAR_I18N,
+  TWO_SEAS_CHRONICLES,
+  getCommonUi,
+} from '../data/culturalGamesI18n';
+import { detectPwaPlatform } from './pwaPlatform';
+import {
+  buildBrandedPngIcon,
+  buildStandaloneHtmlExport,
+  buildStudioPwaFiles,
+  buildStudioPwaZip,
+  computeCrc32,
+  sanitizePwaShortName,
+} from './studioPwaExporter';
+import {
+  applyBastionAction,
+  applyFalakAnswer,
+  applyFiveTomePlay,
+  applyFiveTongueAnswer,
+  applyGamelanEchoSubmit,
+  applyGoldenScaleAction,
+  applyHarborBazaarAction,
+  applyLanternClaim,
+  applyMosaicPlacement,
+  applySilkCaravanMove,
+  applyTwoSeasVote,
+  chooseBastionBotAction,
+  chooseFiveTomeBotCard,
+  chooseGamelanBotEcho,
+  chooseLanternBotCell,
+  chooseMosaicBotMove,
+  chooseSilkCaravanBotCell,
+  chooseTwoSeasBotVote,
+  createDesertBastionState,
+  createFalakQuizState,
+  createFiveTomeDeckState,
+  createFiveTongueBridgeState,
+  createGamelanOudState,
+  createGoldenScaleState,
+  createHarborBazaarState,
+  createLanternDashState,
+  createMosaicBatikState,
+  createSilkCaravanState,
+  createTwoSeasChronicleState,
+  getPlayableTomeCardIndices,
+} from './culturalTripleEngines';
+import {
   buildSandboxedGameDocument,
   resolveGameDestination,
   resolveIncomingHost,
@@ -647,10 +699,10 @@ test('classicGameEngines: All 3 Crossword editions match grid intersections 100%
   }
 });
 
-test('catalog integrity: all 65 built-in mini-games across 11 genres are client-only mini routes retained below D1 community games', () => {
+test('catalog integrity: all 76 built-in mini-games across 11 genres are client-only mini routes retained below D1 community games', () => {
   const builtins = SEED_GAMES.filter((g) => Boolean(g.builtinKey));
-  assert.equal(builtins.length, 65);
-  assert.equal(ALLOWED_BUILTIN_KEYS.size, 65);
+  assert.equal(builtins.length, 76);
+  assert.equal(ALLOWED_BUILTIN_KEYS.size, 76);
   assert.equal(GAME_CATEGORY_LIST.length, 11);
 
   for (const game of builtins) {
@@ -678,17 +730,17 @@ test('catalog integrity: all 65 built-in mini-games across 11 genres are client-
     );
   }
 
-  // All 21 built-in online multiplayer games + 1 community-custom engine = 22 registered room types
-  assert.equal(builtins.filter((g) => g.multiplayer === 'online').length, 21);
-  assert.equal(ALLOWED_MULTIPLAYER_GAMES.size, 22);
-  assert.equal(builtins.filter((g) => (g.maxPlayers || 2) > 2).length, 15);
+  // All 32 built-in online multiplayer games + 1 community-custom engine = 33 registered room types
+  assert.equal(builtins.filter((g) => g.multiplayer === 'online').length, 32);
+  assert.equal(ALLOWED_MULTIPLAYER_GAMES.size, 33);
+  assert.equal(builtins.filter((g) => (g.maxPlayers || 2) > 2).length, 26);
 
   const merged = mergeCatalogWithSeeds(
     [{ id: 'd1-new', slug: 'karya-komunitas', title: 'Karya Komunitas', routing_kind: 'mini' }],
     SEED_GAMES,
   );
   assert.equal(merged[0].slug, 'karya-komunitas');
-  assert.equal(merged.filter((g) => Boolean(g.builtinKey)).length, 65);
+  assert.equal(merged.filter((g) => Boolean(g.builtinKey)).length, 76);
 });
 
 test('seoManager builds dynamic VideoGame JSON-LD and canonical URLs per route', () => {
@@ -1659,6 +1711,282 @@ test('audioPopoverPosition: clamps left/right edges, flips upward near bottom, a
   assert.ok(narrow.left >= 12);
   assert.ok(narrow.left + narrow.width <= 360 - 12);
 });
+
+test('culturalGamesI18n: all 11 new games cover all 11 categories and 5 complete languages with Arabic RTL', () => {
+  assert.equal(CULTURAL_GAME_KEYS.length, 11);
+  assert.deepEqual(GAME_LANGUAGES, ['id', 'en', 'jv', 'su', 'ar']);
+  assert.equal(GAME_LANGUAGE_META.ar.dir, 'rtl');
+  assert.equal(GAME_LANGUAGE_META.id.dir, 'ltr');
+
+  // Verify 1 new cultural game per category in SEED_GAMES
+  const culturalRecords = SEED_GAMES.filter(
+    (g) => g.builtinKey && (CULTURAL_GAME_KEYS as string[]).includes(g.builtinKey)
+  );
+  assert.equal(culturalRecords.length, 11);
+  const coveredCategories = new Set(culturalRecords.map((g) => g.category));
+  assert.equal(coveredCategories.size, GAME_CATEGORY_LIST.length);
+  for (const key of CULTURAL_GAME_KEYS) {
+    assert.ok(ALLOWED_BUILTIN_KEYS.has(key), `Missing builtin key ${key}`);
+  }
+
+  // Verify non-empty translations across all 5 languages
+  for (const lang of GAME_LANGUAGES) {
+    assert.ok(MULTIPLAYER_BAR_I18N[lang].vsBot.length > 0);
+    assert.ok(MULTIPLAYER_BAR_I18N[lang].joinByCode.length > 0);
+    assert.ok(getCommonUi(lang, 'casual').yourTurn.length > 0);
+    assert.ok(getCommonUi(lang, 'refined').yourTurn.length > 0);
+    for (const key of CULTURAL_GAME_KEYS) {
+      assert.ok(CULTURAL_GAME_COPY[key].title[lang].length > 0);
+      assert.ok(CULTURAL_GAME_COPY[key].ruleHint[lang].length > 0);
+    }
+    for (const q of FALAK_QUIZ_BANK) {
+      assert.ok(q.prompt[lang].length > 0);
+      assert.equal(q.options[lang].length, 4);
+    }
+    for (const w of FIVE_TONGUE_WORD_BANK) {
+      assert.ok(w.words[lang].length > 0);
+    }
+    for (const ch of TWO_SEAS_CHRONICLES) {
+      assert.ok(ch.title[lang].length > 0);
+      assert.ok(ch.dilemma[lang].length > 0);
+      assert.equal(ch.choices.length, 3);
+      for (const c of ch.choices) {
+        assert.ok(c.label[lang].length > 0);
+      }
+    }
+  }
+});
+
+test('culturalTripleEngines: all 11 deterministic engines and Bot AI execute valid moves', () => {
+  const roster = [
+    { seat: 1, name: 'Amina' },
+    { seat: 2, name: 'Bima' },
+  ];
+
+  // 1. Lentera Kilat
+  let lantern = createLanternDashState(roster, 101);
+  lantern = applyLanternClaim(lantern, 1, chooseLanternBotCell(lantern))!;
+  assert.equal(lantern.turnsTaken, 1);
+  assert.equal(lantern.turnSeat, 2);
+
+  // 2. Benteng Gurun & Badai
+  let bastion = createDesertBastionState(roster, 202);
+  bastion = applyBastionAction(bastion, 1, 'fire_arrow', 2)!;
+  assert.ok(bastion.units[2].hp < 100);
+  bastion = applyBastionAction(bastion, 2, chooseBastionBotAction(bastion), 1)!;
+  assert.equal(bastion.turnSeat, 1);
+
+  // 3. Kafilah Jalur Sutra
+  let silk = createSilkCaravanState(roster);
+  silk = applySilkCaravanMove(silk, 1, chooseSilkCaravanBotCell(silk))!;
+  assert.equal(silk.movesPlayed, 1);
+  assert.ok(silk.scores[1] > 0);
+
+  // 4. Dek Hikayat 5 Elemen (follow-suit + trick resolution)
+  let deck = createFiveTomeDeckState(roster, 404);
+  const p1Playable = getPlayableTomeCardIndices(deck, 1);
+  deck = applyFiveTomePlay(deck, 1, p1Playable[0])!;
+  assert.equal(deck.tableCards.length, 1);
+  deck = applyFiveTomePlay(deck, 2, chooseFiveTomeBotCard(deck))!;
+  assert.equal(deck.tableCards.length, 0);
+  assert.equal(deck.trick, 2);
+
+  // 5. Bintang Ilmu & Falak
+  let falak = createFalakQuizState(roster, 505);
+  const q0 = FALAK_QUIZ_BANK[falak.questionIndices[0]];
+  falak = applyFalakAnswer(falak, 1, q0.answerIdx)!;
+  assert.equal(falak.scholars[1].score, 120);
+  assert.equal(falak.scholars[1].streak, 1);
+
+  // 6. Taman Mozaik & Batik
+  let mosaic = createMosaicBatikState(roster);
+  const mMove = chooseMosaicBotMove(mosaic);
+  mosaic = applyMosaicPlacement(mosaic, 1, mMove.cellIdx, mMove.motif)!;
+  assert.equal(mosaic.placedCount, 1);
+  assert.ok(mosaic.scores[1] >= 20);
+
+  // 7. Neraca Timbangan Emas (weigh + exact declare solve)
+  let scale = createGoldenScaleState(roster, 707);
+  scale = applyGoldenScaleAction(scale, 1, { kind: 'weigh', leftJars: [0], rightJars: [1] })!;
+  assert.equal(scale.weighLogs.length, 1);
+  scale = applyGoldenScaleAction(scale, 2, { kind: 'declare', guess: scale.secretWeights })!;
+  assert.equal(scale.solvedBy, 2);
+  assert.equal(scale.winnerSeat, 2);
+
+  // 8. Jembatan 5 Bahasa
+  let bridge = createFiveTongueBridgeState(roster, 808);
+  bridge = applyFiveTongueAnswer(bridge, 1, bridge.rounds[0].targetIdx)!;
+  assert.equal(bridge.players[1].score, 110);
+
+  // 9. Pola Gamelan & Oud
+  let gamelan = createGamelanOudState(roster, 909);
+  gamelan = applyGamelanEchoSubmit(gamelan, 1, gamelan.sequences[0])!;
+  assert.equal(gamelan.scores[1], gamelan.sequences[0].length * 45);
+  gamelan = applyGamelanEchoSubmit(gamelan, 2, chooseGamelanBotEcho(gamelan))!;
+  assert.equal(gamelan.round, 2);
+
+  // 10. Bandar Rempah & Kopi
+  let bazaar = createHarborBazaarState(roster);
+  bazaar = applyHarborBazaarAction(bazaar, 1, 'buy_kopi')!;
+  assert.equal(bazaar.merchants[1].cargo.kopi, 2);
+  bazaar = applyHarborBazaarAction(bazaar, 2, 'harbor_toll')!;
+  assert.equal(bazaar.season, 2);
+
+  // 11. Hikayat Dua Samudra
+  let chronicle = createTwoSeasChronicleState(roster);
+  chronicle = applyTwoSeasVote(chronicle, 1, 0)!;
+  chronicle = applyTwoSeasVote(chronicle, 2, chooseTwoSeasBotVote(chronicle))!;
+  assert.equal(chronicle.chapterIdx, 1);
+});
+
+test('multiplayerEngine: all 11 new cultural games support online room creation, access-code join, and moves', () => {
+  const mgr = new MultiplayerRoomManager();
+  const sampleMoves: Record<string, Record<string, unknown>> = {
+    'lentera-kilat': { cellIdx: 0 },
+    'benteng-gurun-badai': { command: 'fire_arrow' },
+    'kafilah-jalur-sutra': { cellIdx: 0 },
+    'dek-hikayat-elemen': { cardIdx: 0 },
+    'bintang-ilmu-falak': { choiceIdx: 0 },
+    'taman-mozaik-batik': { cellIdx: 0, motif: 'zellige_star' },
+    'neraca-timbangan-emas': { kind: 'weigh', leftJars: [0], rightJars: [1] },
+    'jembatan-lima-bahasa': { pickedWordIdx: 0 },
+    'pola-gamelan-oud': { notes: [0, 1, 2] },
+    'bandar-rempah-kopi': { cmd: 'harbor_toll' },
+    'hikayat-dua-samudra': { choiceIdx: 0 },
+  };
+
+  for (const key of CULTURAL_GAME_KEYS) {
+    const room = mgr.createRoom(key, `host-${key}`, 'Host Nusantara', {
+      hostSub: 'auth0|host-1',
+      authMode: 'sso',
+    });
+    const join = mgr.joinRoom(room.code, key, `guest-${key}`, 'Tamu Gurun', {
+      authMode: 'access_code',
+    });
+    assert.equal(join.ok, true, `Failed to join room for ${key}`);
+    const mv = mgr.applyMove(room.code, `host-${key}`, sampleMoves[key]);
+    assert.equal(mv.ok, true, `Failed online move for ${key}`);
+  }
+});
+
+test('pwaPlatform: accurately detects Android, iPhone, modern iPadOS 13+, macOS Safari Add to Dock, Windows/Linux, and standalone mode', () => {
+  // Modern iPadOS 13+ reports Macintosh UA with maxTouchPoints > 1
+  const ipad = detectPwaPlatform({
+    userAgent:
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15',
+    maxTouchPoints: 5,
+    isStandalone: false,
+    hasDeferredPrompt: false,
+  });
+  assert.equal(ipad.platform, 'ipados-safari');
+  assert.equal(ipad.defaultGuideTab, 'ios');
+  assert.equal(ipad.isAppleTouchDevice, true);
+  assert.equal(ipad.isMacSafari, false);
+
+  // macOS Safari (touchPoints = 0) supports File -> Add to Dock
+  const macSafari = detectPwaPlatform({
+    userAgent:
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15',
+    maxTouchPoints: 0,
+    isStandalone: false,
+    hasDeferredPrompt: false,
+  });
+  assert.equal(macSafari.platform, 'macos-safari');
+  assert.equal(macSafari.defaultGuideTab, 'macos');
+  assert.equal(macSafari.isMacSafari, true);
+
+  // Chromium with beforeinstallprompt ready
+  const winPrompt = detectPwaPlatform({
+    userAgent:
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
+    maxTouchPoints: 0,
+    isStandalone: false,
+    hasDeferredPrompt: true,
+  });
+  assert.equal(winPrompt.platform, 'chromium-prompt');
+  assert.equal(winPrompt.defaultGuideTab, 'desktop');
+
+  // Android Chrome without prompt yet
+  const android = detectPwaPlatform({
+    userAgent:
+      'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36',
+    maxTouchPoints: 5,
+    isStandalone: false,
+    hasDeferredPrompt: false,
+  });
+  assert.equal(android.platform, 'android-browser');
+  assert.equal(android.defaultGuideTab, 'android');
+
+  // Standalone mode suppresses install UI
+  const installed = detectPwaPlatform({
+    userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/128.0.0.0',
+    isStandalone: true,
+  });
+  assert.equal(installed.isInstalled, true);
+});
+
+test('studioPwaExporter: builds valid standalone PWA ZIP archive with PNG icons, manifest.webmanifest, sw.js, and CRC-32 headers', () => {
+  assert.equal(sanitizePwaShortName('Petualangan Bintang Nusantara'), 'Petualangan');
+  assert.equal(computeCrc32(new TextEncoder().encode('123456789')), 0xcbf43926);
+
+  const png192 = buildBrandedPngIcon(192, '#2563EB', '#0B0D11');
+  assert.deepEqual(Array.from(png192.subarray(0, 8)), [137, 80, 78, 71, 13, 10, 26, 10]);
+  const pngView = new DataView(png192.buffer, png192.byteOffset, png192.byteLength);
+  assert.equal(pngView.getUint32(16, false), 192);
+  assert.equal(pngView.getUint32(20, false), 192);
+
+  const cfg = {
+    title: 'Balap Lentera Nusantara',
+    slug: 'balap-lentera',
+    description: 'Game arcade komunitas',
+    themeColor: '#2563EB',
+    backgroundColor: '#0B0D11',
+    orientation: 'landscape' as const,
+    html: '<main><h1>Balap Lentera</h1></main>',
+    css: 'body { background: #0B0D11; color: #fff; }',
+    js: 'console.log("ready");',
+  };
+
+  const files = buildStudioPwaFiles(cfg);
+  const paths = files.map((f) => f.path);
+  assert.deepEqual(paths, [
+    'index.html',
+    'manifest.webmanifest',
+    'sw.js',
+    'icon.svg',
+    'icon-192.png',
+    'icon-512.png',
+    'README.txt',
+  ]);
+
+  const manifestFile = files.find((f) => f.path === 'manifest.webmanifest')!;
+  const manifest = JSON.parse(manifestFile.content as string);
+  assert.equal(manifest.display, 'standalone');
+  assert.ok(manifest.short_name.length <= 12);
+  assert.equal(manifest.orientation, 'landscape');
+  assert.equal(manifest.launch_handler.client_mode, 'navigate-existing');
+  assert.ok(manifest.icons.some((i: { sizes: string; purpose: string }) => i.sizes === '192x192' && i.purpose === 'any'));
+  assert.ok(manifest.icons.some((i: { sizes: string; purpose: string }) => i.sizes === '512x512' && i.purpose === 'maskable'));
+
+  const indexFile = files.find((f) => f.path === 'index.html')!;
+  assert.match(indexFile.content as string, /manifest\.webmanifest/);
+  assert.match(indexFile.content as string, /serviceWorker\.register\('\.\/sw\.js'\)/);
+
+  const archive = buildStudioPwaZip(cfg);
+  assert.equal(archive.fileName, 'balap-lentera-pwa-app.zip');
+  // ZIP must begin with Local File Header PK\x03\x04 and end with EOCD PK\x05\x06 (22 bytes from end)
+  const zipView = new DataView(archive.bytes.buffer, archive.bytes.byteOffset, archive.bytes.byteLength);
+  assert.equal(zipView.getUint32(0, true), 0x04034b50);
+  const eocdOffset = archive.bytes.byteLength - 22;
+  assert.equal(zipView.getUint32(eocdOffset, true), 0x06054b50);
+  assert.equal(zipView.getUint16(eocdOffset + 10, true), 7);
+
+  const singleHtml = buildStandaloneHtmlExport(cfg);
+  assert.equal(singleHtml.fileName, 'balap-lentera-standalone.html');
+  assert.match(singleHtml.html, /Balap Lentera/);
+});
+
+
 
 
 
