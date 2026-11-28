@@ -234,6 +234,66 @@ const BandarRempahKopiGame = lazy(() =>
 const HikayatDuaSamudraGame = lazy(() =>
   import('./CulturalMultilingualGames').then((m) => ({ default: m.HikayatDuaSamudraGame })),
 );
+const LayangAnginSenjaGame = lazy(() =>
+  import('./CulturalWave2Games').then((m) => ({ default: m.LayangAnginSenjaGame })),
+);
+const PanahSuryaOasisGame = lazy(() =>
+  import('./CulturalWave2Games').then((m) => ({ default: m.PanahSuryaOasisGame })),
+);
+const KapalPinisiBadaiGame = lazy(() =>
+  import('./CulturalWave2Games').then((m) => ({ default: m.KapalPinisiBadaiGame })),
+);
+const CaturBentengKeratonGame = lazy(() =>
+  import('./CulturalWave2Games').then((m) => ({ default: m.CaturBentengKeratonGame })),
+);
+const KartuSultanPasarGame = lazy(() =>
+  import('./CulturalWave2Games').then((m) => ({ default: m.KartuSultanPasarGame })),
+);
+const DominoBintangLimaGame = lazy(() =>
+  import('./CulturalWave2Games').then((m) => ({ default: m.DominoBintangLimaGame })),
+);
+const JelajahHerbalRempahGame = lazy(() =>
+  import('./CulturalWave2Games').then((m) => ({ default: m.JelajahHerbalRempahGame })),
+);
+const HitungHisabKilatGame = lazy(() =>
+  import('./CulturalWave2Games').then((m) => ({ default: m.HitungHisabKilatGame })),
+);
+const RacikTehRempahGame = lazy(() =>
+  import('./CulturalWave2Games').then((m) => ({ default: m.RacikTehRempahGame })),
+);
+const KolamKoiTerataiGame = lazy(() =>
+  import('./CulturalWave2Games').then((m) => ({ default: m.KolamKoiTerataiGame })),
+);
+const GerbangSandiAstrolabGame = lazy(() =>
+  import('./CulturalWave2Games').then((m) => ({ default: m.GerbangSandiAstrolabGame })),
+);
+const LabirinCahayaCerminGame = lazy(() =>
+  import('./CulturalWave2Games').then((m) => ({ default: m.LabirinCahayaCerminGame })),
+);
+const PeribahasaLimaBasaGame = lazy(() =>
+  import('./CulturalWave2Games').then((m) => ({ default: m.PeribahasaLimaBasaGame })),
+);
+const SusunAksaraPasarGame = lazy(() =>
+  import('./CulturalWave2Games').then((m) => ({ default: m.SusunAksaraPasarGame })),
+);
+const PasanganMotifTenunGame = lazy(() =>
+  import('./CulturalWave2Games').then((m) => ({ default: m.PasanganMotifTenunGame })),
+);
+const JejakBintangPelautGame = lazy(() =>
+  import('./CulturalWave2Games').then((m) => ({ default: m.JejakBintangPelautGame })),
+);
+const KebunKurmaCengkehGame = lazy(() =>
+  import('./CulturalWave2Games').then((m) => ({ default: m.KebunKurmaCengkehGame })),
+);
+const BengkelBatikKeramikGame = lazy(() =>
+  import('./CulturalWave2Games').then((m) => ({ default: m.BengkelBatikKeramikGame })),
+);
+const MusafirSeribuKotaGame = lazy(() =>
+  import('./CulturalWave2Games').then((m) => ({ default: m.MusafirSeribuKotaGame })),
+);
+const SidangPenjagaPustakaGame = lazy(() =>
+  import('./CulturalWave2Games').then((m) => ({ default: m.SidangPenjagaPustakaGame })),
+);
 
 interface GameArenaViewProps {
   game: GameRecord;
@@ -282,15 +342,28 @@ export function GameArenaView({
   const isCulturalGame = culturalGameKey !== null;
   const isCulturalRtl = isCulturalGame && GAME_LANGUAGE_META[culturalLang].dir === 'rtl';
 
+  const activeArenaVoiceLang: GameLanguage = isCulturalGame ? culturalLang : lang;
+
   const handleSelectCulturalLang = useCallback((next: GameLanguage) => {
     soundEngine.playClick();
     setCulturalLang(next);
+    soundEngine.setContextLanguage(next);
+    soundEngine.speakCue('language_switched', {
+      lang: next,
+      priority: 'high',
+      forceMenuNarration: true,
+    });
     try {
       window.localStorage.setItem(CULTURAL_LANG_STORAGE_KEY, next);
     } catch {
       // ignore
     }
   }, []);
+
+  // Keep soundEngine context language synchronized with active game language
+  useEffect(() => {
+    soundEngine.setContextLanguage(activeArenaVoiceLang);
+  }, [activeArenaVoiceLang]);
 
   const communityMp = useMultiplayerRoom<Record<string, unknown>>(
     'community-custom',
@@ -306,12 +379,17 @@ export function GameArenaView({
     }, [])
   );
 
-  // Start genre-matched procedural BGM & transition whoosh for every game arena
+  // Start genre-matched procedural BGM, transition whoosh, and localized game-start narration
   useEffect(() => {
     soundEngine.playWhoosh();
     soundEngine.startBgm(moodForGameCategory(game.category));
+    soundEngine.speakGameCue('game_start', {
+      lang: activeArenaVoiceLang,
+      priority: 'normal',
+    });
     return () => {
       soundEngine.stopBgm();
+      soundEngine.stopVoiceover();
     };
   }, [game.slug, game.category]);
 
@@ -385,6 +463,10 @@ export function GameArenaView({
   const handleScoreSubmit = useCallback(
     (score: number, metricLabel: string) => {
       soundEngine.playSuccess();
+      soundEngine.speakGameCue('victory', {
+        lang: activeArenaVoiceLang,
+        priority: 'critical',
+      });
       setLastScoreBanner(
         lang === 'id'
           ? `Skor tersimpan: ${score} (${metricLabel})`
@@ -392,7 +474,7 @@ export function GameArenaView({
       );
       onRecordScore(game.slug, score, metricLabel);
     },
-    [game.slug, lang, onRecordScore]
+    [activeArenaVoiceLang, game.slug, lang, onRecordScore]
   );
 
   // Listen to postMessage score & community multiplayer bridge strictly from active sandboxed iframe
@@ -862,6 +944,66 @@ export function GameArenaView({
           )}
           {game.builtinKey === 'hikayat-dua-samudra' && (
             <HikayatDuaSamudraGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'layang-angin-senja' && (
+            <LayangAnginSenjaGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'panah-surya-oasis' && (
+            <PanahSuryaOasisGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'kapal-pinisi-badai' && (
+            <KapalPinisiBadaiGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'catur-benteng-keraton' && (
+            <CaturBentengKeratonGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'kartu-sultan-pasar' && (
+            <KartuSultanPasarGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'domino-bintang-lima' && (
+            <DominoBintangLimaGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'jelajah-herbal-rempah' && (
+            <JelajahHerbalRempahGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'hitung-hisab-kilat' && (
+            <HitungHisabKilatGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'racik-teh-rempah' && (
+            <RacikTehRempahGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'kolam-koi-teratai' && (
+            <KolamKoiTerataiGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'gerbang-sandi-astrolab' && (
+            <GerbangSandiAstrolabGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'labirin-cahaya-cermin' && (
+            <LabirinCahayaCerminGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'peribahasa-lima-basa' && (
+            <PeribahasaLimaBasaGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'susun-aksara-pasar' && (
+            <SusunAksaraPasarGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'pasangan-motif-tenun' && (
+            <PasanganMotifTenunGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'jejak-bintang-pelaut' && (
+            <JejakBintangPelautGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'kebun-kurma-cengkeh' && (
+            <KebunKurmaCengkehGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'bengkel-batik-keramik' && (
+            <BengkelBatikKeramikGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'musafir-seribu-kota' && (
+            <MusafirSeribuKotaGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+          )}
+          {game.builtinKey === 'sidang-penjaga-pustaka' && (
+            <SidangPenjagaPustakaGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
           )}
         </Suspense>
 

@@ -243,7 +243,7 @@ export function PWAInstallButton({ lang, variant = 'toolbar' }: PWAInstallButton
             <div className="grid grid-cols-2 gap-2 text-[11px]">
               <div className="flex items-center gap-2 rounded-lg border border-slate-200 dark:border-[#232732] bg-slate-50 dark:bg-[#181C26] px-2.5 py-2 text-slate-700 dark:text-slate-300">
                 <WifiOff className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <span>{lang === 'id' ? '76+ Game Offline' : '76+ Offline Games'}</span>
+                <span>{lang === 'id' ? '96+ Game Offline' : '96+ Offline Games'}</span>
               </div>
               <div className="flex items-center gap-2 rounded-lg border border-slate-200 dark:border-[#232732] bg-slate-50 dark:bg-[#181C26] px-2.5 py-2 text-slate-700 dark:text-slate-300">
                 <CheckCircle2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />

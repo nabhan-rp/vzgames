@@ -35,7 +35,6 @@ import type {
   GameRecord,
   GameRoutingKind,
   LegalTab,
-  ScoreEntry,
 } from './types/games';
 import {
   GAME_WILDCARD_BASE,
@@ -45,8 +44,12 @@ import {
 import {
   mergeCatalogWithSeeds,
   normalizeGameRecord,
-  normalizeScoreEntry,
 } from './utils/gameRecordMapper';
+import { deriveAccountPartitionKey } from './utils/leaderboardReconciler';
+import {
+  leaderboardSyncService,
+  type LeaderboardSyncState,
+} from './utils/leaderboardSyncService';
 import { applyDocumentSeo } from './utils/seoManager';
 import { soundEngine } from './utils/soundEngine';
 
@@ -116,19 +119,60 @@ export default function App() {
   const [manualFocusPlay, setManualFocusPlay] = useState(false);
 
   const [games, setGames] = useState<GameRecord[]>(SEED_GAMES);
-  const [scores, setScores] = useState<ScoreEntry[]>(SEED_SCORES);
+  const [syncState, setSyncState] = useState<LeaderboardSyncState>(() =>
+    leaderboardSyncService.getState()
+  );
+  const scores = syncState.scores.length > 0 ? syncState.scores : SEED_SCORES;
+
+  const accountPartition = useMemo(
+    () =>
+      deriveAccountPartitionKey({
+        isAuthenticated: auth.user.isAuthenticated,
+        sub: auth.user.sub,
+      }),
+    [auth.user.isAuthenticated, auth.user.sub]
+  );
 
   const dailyChallenge = useMemo(() => getDailyChallengeForToday(), []);
-  const dailyStorageKey = `vz_games_daily_done_${dailyChallenge.dateKey}`;
-  const [dailyCompleted, setDailyCompleted] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(dailyStorageKey) === 'true';
-    } catch {
-      return false;
-    }
-  });
+  // Partition daily completion state by unique SSO account ID (guests stay in unpartitioned 'guest' key)
+  const dailyStorageKey = `vz_games_daily_done_${dailyChallenge.dateKey}_${accountPartition.ownerKey}`;
+  const [dailyCompleted, setDailyCompleted] = useState<boolean>(false);
 
-  // Load persisted catalog & scores from backend API (defensively normalized & merged with built-in seeds)
+  useEffect(() => {
+    try {
+      setDailyCompleted(localStorage.getItem(dailyStorageKey) === 'true');
+    } catch {
+      setDailyCompleted(false);
+    }
+  }, [dailyStorageKey]);
+
+  // Keep soundEngine default portal language synced when outside a cultural game
+  useEffect(() => {
+    if (activeView !== 'play_mini') {
+      soundEngine.setContextLanguage(lang);
+    }
+  }, [activeView, lang]);
+
+  // Subscribe to local-first IndexedDB + WebSocket leaderboard synchronization service
+  useEffect(() => {
+    const unsub = leaderboardSyncService.subscribe((next) => {
+      setSyncState(next);
+    });
+    void leaderboardSyncService.start(SEED_SCORES);
+    return unsub;
+  }, []);
+
+  // Isolate pending offline score partitions strictly per authenticated SSO account (or guest)
+  useEffect(() => {
+    void leaderboardSyncService.setActiveActor({
+      isAuthenticated: auth.user.isAuthenticated,
+      sub: auth.user.sub,
+      name: auth.user.name,
+      getAccessToken: auth.getAccessToken,
+    });
+  }, [auth.user.isAuthenticated, auth.user.sub, auth.user.name, auth.getAccessToken]);
+
+  // Load persisted catalog from backend API (defensively normalized & merged with built-in seeds)
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -140,25 +184,11 @@ export default function App() {
             headers.Authorization = `Bearer ${token}`;
           }
         }
-        const [gamesRes, scoresRes] = await Promise.all([
-          fetch('/api/games', { headers }),
-          fetch('/api/scores'),
-        ]);
+        const gamesRes = await fetch('/api/games', { headers });
         if (!cancelled && gamesRes.ok) {
           const data = await gamesRes.json().catch(() => null);
           if (data && Array.isArray(data.games)) {
             setGames(mergeCatalogWithSeeds(data.games, SEED_GAMES));
-          }
-        }
-        if (!cancelled && scoresRes.ok) {
-          const data = await scoresRes.json().catch(() => null);
-          if (data && Array.isArray(data.scores) && data.scores.length > 0) {
-            const normalizedScores = data.scores
-              .map((entry: unknown) => normalizeScoreEntry(entry))
-              .filter((entry: ScoreEntry | null): entry is ScoreEntry => entry !== null);
-            if (normalizedScores.length > 0) {
-              setScores(normalizedScores);
-            }
           }
         }
       } catch {
@@ -259,6 +289,9 @@ export default function App() {
         changelog: '/changelog',
       };
       pushUrl(pathMap[targetView]);
+      if (targetView === 'hub') soundEngine.speakMenuCue('menu_hub');
+      else if (targetView === 'studio') soundEngine.speakMenuCue('menu_studio');
+      else if (targetView === 'routing_matrix') soundEngine.speakMenuCue('menu_routing');
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     },
     [auth.isAdminOwner, legalTab, pushUrl]
@@ -285,6 +318,7 @@ export default function App() {
 
   const handlePlayMiniGame = useCallback(
     (game: GameRecord) => {
+      soundEngine.speakMenuCue('menu_game_launch');
       setActiveSlug(game.slug);
       setActiveView('play_mini');
       setSimulatedHost(PORTAL_HOST);
@@ -342,40 +376,33 @@ export default function App() {
         }
       }
 
-      try {
-        const res = await fetch('/api/scores', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            gameSlug,
-            playerName,
-            score,
-            metricLabel,
-          }),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.entry) {
-            setScores((prev) => [data.entry, ...prev].slice(0, 60));
-            return;
-          }
-        }
-      } catch {
-        // Fallback to local state update
-      }
-
-      const fallbackEntry: ScoreEntry = {
-        id: `sc-${Date.now()}`,
+      const { queuedOffline } = await leaderboardSyncService.recordScore({
         gameSlug,
         playerName,
         score,
         metricLabel,
-        createdAt: new Date().toISOString(),
-      };
-      setScores((prev) => [fallbackEntry, ...prev].slice(0, 60));
+      });
+      if (queuedOffline) {
+        soundEngine.speakCue('score_saved_offline', { priority: 'normal' });
+      }
     },
-    [auth.user.isAuthenticated, auth.user.name, dailyChallenge.gameSlug, dailyChallenge.targetScore, dailyStorageKey, lang]
+    [
+      auth.user.isAuthenticated,
+      auth.user.name,
+      dailyChallenge.gameSlug,
+      dailyChallenge.targetScore,
+      dailyStorageKey,
+      lang,
+    ]
   );
+
+  const handleManualLeaderboardSync = useCallback(() => {
+    void leaderboardSyncService.syncNow().then((syncedAll) => {
+      if (syncedAll) {
+        soundEngine.speakCue('score_synced', { priority: 'normal' });
+      }
+    });
+  }, []);
 
   const handleSaveGame = useCallback(
     async (payload: {
@@ -523,6 +550,8 @@ export default function App() {
             onToggleSeniorMode={() => setSeniorMode((prev) => !prev)}
             games={games}
             scores={scores}
+            syncState={syncState}
+            onSyncNow={handleManualLeaderboardSync}
             dailyChallenge={dailyChallenge}
             dailyCompleted={dailyCompleted}
             simulatedHost={simulatedHost}
@@ -664,7 +693,12 @@ export default function App() {
         />
       )}
 
-      <OfflineIndicator lang={lang} hasBottomNav={showBottomNav} />
+      <OfflineIndicator
+        lang={lang}
+        hasBottomNav={showBottomNav}
+        syncState={syncState}
+        onSyncNow={handleManualLeaderboardSync}
+      />
       <PWAUpdateToast lang={lang} hasBottomNav={showBottomNav} />
 
       <Auth0Modal

@@ -1,24 +1,59 @@
 /**
- * Multi-Channel Web Audio Synthesizer & Backsound Sequencer for VZ Games.
+ * Multi-Channel Web Audio Synthesizer, Backsound Sequencer & 5-Language Voiceover Engine.
  * Supports independent volume & selective mute/unmute per channel:
  * - master: Global output gain & mute
  * - ui:     Button clicks, tab switches, hover/focus ticks
  * - sfx:    Gameplay actions, animations, pickups, hits, victory fanfares
- * - bgm:    Genre-adaptive procedural Web Audio background music loops
+ * - bgm:    Genre-adaptive procedural Web Audio background music loops (with auto voice ducking)
+ * - voice:  Localized 5-language (id, en, jv, su, ar) voiceover assets, TTS & tonal fallback
  */
+import {
+  VOICEOVER_CATALOG,
+  VOICEOVER_LANGUAGE_PROFILES,
+  isSafeVoiceAssetUrl,
+  normalizeGameLanguage,
+  type VoiceoverCategory,
+  type VoiceoverCueId,
+  type VoiceoverPriority,
+} from '../data/voiceoverCatalog';
+import type { GameLanguage } from '../types/games';
+import {
+  VoiceoverPriorityQueueManager,
+  type EnqueueResult,
+  type QueuedVoiceItem,
+} from './voiceoverQueue';
 
-export type AudioChannel = 'master' | 'ui' | 'sfx' | 'bgm';
+export type AudioChannel = 'master' | 'ui' | 'sfx' | 'bgm' | 'voice';
 
 export type BgmMood = 'arcade' | 'calm' | 'strategy' | 'action' | 'party' | 'studio';
+
+export type VoiceLanguagePreference = 'auto' | GameLanguage;
 
 export interface AudioMixerState {
   volumes: Record<AudioChannel, number>;
   muted: Record<AudioChannel, boolean>;
   bgmPlaying: boolean;
   bgmMood: BgmMood;
+  menuNarration: boolean;
+  bgmDucking: boolean;
+  voiceLang: VoiceLanguagePreference;
+  contextLang: GameLanguage;
+  voiceSpeaking: boolean;
+  activeVoiceLang: GameLanguage | null;
+}
+
+export interface SpeakVoiceOptions {
+  lang?: GameLanguage;
+  priority?: VoiceoverPriority;
+  category?: VoiceoverCategory;
+  overrideText?: string;
+  assetUrl?: string;
+  cooldownMs?: number;
+  forceMenuNarration?: boolean;
 }
 
 const STORAGE_KEY = 'vz_games_audio_mixer_v1';
+const BGM_DUCK_MULTIPLIER = 0.28;
 
 const DEFAULT_MIXER_STATE: AudioMixerState = {
   volumes: {
@@ -26,15 +61,23 @@ const DEFAULT_MIXER_STATE: AudioMixerState = {
     ui: 0.7,
     sfx: 0.85,
     bgm: 0.45,
+    voice: 0.9,
   },
   muted: {
     master: false,
     ui: false,
     sfx: false,
     bgm: false,
+    voice: false,
   },
   bgmPlaying: false,
   bgmMood: 'arcade',
+  menuNarration: false,
+  bgmDucking: true,
+  voiceLang: 'auto',
+  contextLang: 'id',
+  voiceSpeaking: false,
+  activeVoiceLang: null,
 };
 
 export function clampVolume(v: number): number {
@@ -43,11 +86,16 @@ export function clampVolume(v: number): number {
 }
 
 export function computeEffectiveGain(
-  state: Pick<AudioMixerState, 'volumes' | 'muted'>,
+  state: Pick<AudioMixerState, 'volumes' | 'muted'> &
+    Partial<Pick<AudioMixerState, 'voiceSpeaking' | 'bgmDucking'>>,
   channel: Exclude<AudioChannel, 'master'>
 ): number {
   if (state.muted.master || state.muted[channel]) return 0;
-  return clampVolume(state.volumes.master * state.volumes[channel]);
+  let gain = state.volumes.master * state.volumes[channel];
+  if (channel === 'bgm' && state.voiceSpeaking && state.bgmDucking !== false) {
+    gain *= BGM_DUCK_MULTIPLIER;
+  }
+  return clampVolume(gain);
 }
 
 export function moodForGameCategory(category?: string): BgmMood {
@@ -130,44 +178,67 @@ class GameSoundEngine {
   private bgmWanted = false;
   private activeCustomBgmEl: HTMLAudioElement | null = null;
 
+  // ---- Localized 5-Language Voiceover Subsystem ----
+  private voiceQueue = new VoiceoverPriorityQueueManager(6);
+  private voiceAssets = new Map<string, string>();
+  private activeVoiceAudio: HTMLAudioElement | null = null;
+  private activeVoiceTimer: ReturnType<typeof setTimeout> | null = null;
+  private voicePlaybackToken = 0;
+
   private loadInitialState(): AudioMixerState {
     if (typeof window === 'undefined') {
       return {
+        ...DEFAULT_MIXER_STATE,
         volumes: { ...DEFAULT_MIXER_STATE.volumes },
         muted: { ...DEFAULT_MIXER_STATE.muted },
-        bgmPlaying: false,
-        bgmMood: 'arcade',
       };
     }
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<AudioMixerState>;
+        const parsedVoiceLang: VoiceLanguagePreference =
+          parsed.voiceLang === 'auto' ||
+          parsed.voiceLang === 'id' ||
+          parsed.voiceLang === 'en' ||
+          parsed.voiceLang === 'jv' ||
+          parsed.voiceLang === 'su' ||
+          parsed.voiceLang === 'ar'
+            ? parsed.voiceLang
+            : DEFAULT_MIXER_STATE.voiceLang;
+
         return {
           volumes: {
             master: clampVolume(parsed.volumes?.master ?? DEFAULT_MIXER_STATE.volumes.master),
             ui: clampVolume(parsed.volumes?.ui ?? DEFAULT_MIXER_STATE.volumes.ui),
             sfx: clampVolume(parsed.volumes?.sfx ?? DEFAULT_MIXER_STATE.volumes.sfx),
             bgm: clampVolume(parsed.volumes?.bgm ?? DEFAULT_MIXER_STATE.volumes.bgm),
+            voice: clampVolume(parsed.volumes?.voice ?? DEFAULT_MIXER_STATE.volumes.voice),
           },
           muted: {
             master: Boolean(parsed.muted?.master),
             ui: Boolean(parsed.muted?.ui),
             sfx: Boolean(parsed.muted?.sfx),
             bgm: Boolean(parsed.muted?.bgm),
+            voice: Boolean(parsed.muted?.voice),
           },
           bgmPlaying: false,
           bgmMood: DEFAULT_MIXER_STATE.bgmMood,
+          menuNarration: Boolean(parsed.menuNarration ?? DEFAULT_MIXER_STATE.menuNarration),
+          bgmDucking: parsed.bgmDucking !== undefined ? Boolean(parsed.bgmDucking) : true,
+          voiceLang: parsedVoiceLang,
+          contextLang: DEFAULT_MIXER_STATE.contextLang,
+          voiceSpeaking: false,
+          activeVoiceLang: null,
         };
       }
     } catch {
       // ignore storage errors
     }
     return {
+      ...DEFAULT_MIXER_STATE,
       volumes: { ...DEFAULT_MIXER_STATE.volumes },
       muted: { ...DEFAULT_MIXER_STATE.muted },
-      bgmPlaying: false,
-      bgmMood: 'arcade',
     };
   }
 
@@ -179,6 +250,9 @@ class GameSoundEngine {
         JSON.stringify({
           volumes: this.state.volumes,
           muted: this.state.muted,
+          menuNarration: this.state.menuNarration,
+          bgmDucking: this.state.bgmDucking,
+          voiceLang: this.state.voiceLang,
         })
       );
     } catch {
@@ -196,6 +270,11 @@ class GameSoundEngine {
       this.activeCustomBgmEl.volume = gain;
       this.activeCustomBgmEl.muted = gain <= 0;
     }
+    if (this.activeVoiceAudio) {
+      const voiceGain = computeEffectiveGain(this.state, 'voice');
+      this.activeVoiceAudio.volume = voiceGain;
+      this.activeVoiceAudio.muted = voiceGain <= 0;
+    }
   }
 
   subscribe(listener: MixerListener): () => void {
@@ -207,10 +286,9 @@ class GameSoundEngine {
 
   getState(): AudioMixerState {
     return {
+      ...this.state,
       volumes: { ...this.state.volumes },
       muted: { ...this.state.muted },
-      bgmPlaying: this.state.bgmPlaying,
-      bgmMood: this.state.bgmMood,
     };
   }
 
@@ -262,6 +340,9 @@ class GameSoundEngine {
     } else if (this.bgmWanted && computeEffectiveGain(this.state, 'bgm') > 0 && !this.bgmTimer) {
       this.startBgmLoop();
     }
+    if ((channel === 'master' || channel === 'voice') && computeEffectiveGain(this.state, 'voice') <= 0) {
+      this.stopVoiceover();
+    }
     this.persist();
     this.emit();
   }
@@ -290,21 +371,408 @@ class GameSoundEngine {
     } else if (computeEffectiveGain(this.state, 'bgm') <= 0) {
       this.pauseBgmLoop(false);
     }
+    if ((channel === 'master' || channel === 'voice') && computeEffectiveGain(this.state, 'voice') <= 0) {
+      this.stopVoiceover();
+    }
     this.persist();
     this.emit();
   }
 
   resetMixer(): void {
+    this.stopVoiceover();
     this.state = {
       ...this.state,
       volumes: { ...DEFAULT_MIXER_STATE.volumes },
       muted: { ...DEFAULT_MIXER_STATE.muted },
+      menuNarration: DEFAULT_MIXER_STATE.menuNarration,
+      bgmDucking: DEFAULT_MIXER_STATE.bgmDucking,
+      voiceLang: DEFAULT_MIXER_STATE.voiceLang,
     };
     if (this.bgmWanted && !this.bgmTimer) {
       this.startBgmLoop();
     }
     this.persist();
     this.emit();
+  }
+
+  // ---- Localized Voiceover Controls & Asset Registry ----
+  setMenuNarration(enabled: boolean): void {
+    this.state = {
+      ...this.state,
+      menuNarration: Boolean(enabled),
+    };
+    this.persist();
+    this.emit();
+  }
+
+  setBgmDucking(enabled: boolean): void {
+    this.state = {
+      ...this.state,
+      bgmDucking: Boolean(enabled),
+    };
+    this.persist();
+    this.emit();
+  }
+
+  setVoiceLanguage(pref: VoiceLanguagePreference): void {
+    const nextPref: VoiceLanguagePreference =
+      pref === 'auto' ? 'auto' : normalizeGameLanguage(pref);
+    const resolved = nextPref === 'auto' ? this.state.contextLang : nextPref;
+    const switched = this.voiceQueue.switchLanguage(resolved);
+    if (switched.cancelledActive) {
+      this.cancelActiveVoicePlaybackOnly();
+    }
+    this.state = {
+      ...this.state,
+      voiceLang: nextPref,
+    };
+    this.persist();
+    this.emit();
+  }
+
+  setContextLanguage(lang: GameLanguage): void {
+    const normalized = normalizeGameLanguage(lang);
+    const prevResolved = this.getResolvedVoiceLanguage();
+    this.state = {
+      ...this.state,
+      contextLang: normalized,
+    };
+    const nextResolved = this.getResolvedVoiceLanguage();
+    if (prevResolved !== nextResolved) {
+      const switched = this.voiceQueue.switchLanguage(nextResolved);
+      if (switched.cancelledActive) {
+        this.cancelActiveVoicePlaybackOnly();
+      }
+      this.emit();
+    }
+  }
+
+  getResolvedVoiceLanguage(explicit?: GameLanguage): GameLanguage {
+    if (explicit) return normalizeGameLanguage(explicit);
+    if (this.state.voiceLang !== 'auto') return this.state.voiceLang;
+    return this.state.contextLang;
+  }
+
+  registerVoiceoverAsset(cueId: VoiceoverCueId, lang: GameLanguage, assetUrl: string): boolean {
+    if (!isSafeVoiceAssetUrl(assetUrl)) return false;
+    const normalizedLang = normalizeGameLanguage(lang);
+    this.voiceAssets.set(`${normalizedLang}:${cueId}`, assetUrl.trim());
+    return true;
+  }
+
+  registerVoiceoverPack(
+    pack: Partial<Record<GameLanguage, Partial<Record<VoiceoverCueId, string>>>>
+  ): number {
+    let count = 0;
+    for (const [lang, cues] of Object.entries(pack)) {
+      if (!cues) continue;
+      const normalizedLang = normalizeGameLanguage(lang);
+      for (const [cueId, url] of Object.entries(cues)) {
+        if (typeof url === 'string' && this.registerVoiceoverAsset(cueId as VoiceoverCueId, normalizedLang, url)) {
+          count += 1;
+        }
+      }
+    }
+    return count;
+  }
+
+  getVoiceoverAsset(cueId: VoiceoverCueId, lang: GameLanguage): string | undefined {
+    const normalizedLang = normalizeGameLanguage(lang);
+    return (
+      this.voiceAssets.get(`${normalizedLang}:${cueId}`) ||
+      VOICEOVER_CATALOG[cueId]?.assets?.[normalizedLang]
+    );
+  }
+
+  getVoiceQueueSnapshot(lang?: GameLanguage): QueuedVoiceItem[] {
+    return this.voiceQueue.getQueueSnapshot(lang);
+  }
+
+  speakCue(cueId: VoiceoverCueId, opts: SpeakVoiceOptions = {}): EnqueueResult {
+    const def = VOICEOVER_CATALOG[cueId];
+    const lang = this.getResolvedVoiceLanguage(opts.lang);
+    const category = opts.category ?? def.category;
+    const priority = opts.priority ?? def.priority;
+
+    if (category === 'menu' && !this.state.menuNarration && !opts.forceMenuNarration) {
+      return {
+        accepted: false,
+        reason: 'empty',
+        shouldPreemptActive: false,
+        flushedOtherLanguages: [],
+      };
+    }
+
+    if (computeEffectiveGain(this.state, 'voice') <= 0) {
+      return {
+        accepted: false,
+        reason: 'empty',
+        shouldPreemptActive: false,
+        flushedOtherLanguages: [],
+      };
+    }
+
+    const text = (opts.overrideText ?? def.text[lang] ?? def.text.id).trim();
+    const candidateAsset = opts.assetUrl ?? this.getVoiceoverAsset(cueId, lang);
+    const safeAsset = candidateAsset && isSafeVoiceAssetUrl(candidateAsset) ? candidateAsset : undefined;
+
+    const result = this.voiceQueue.enqueue({
+      cueId,
+      lang,
+      category,
+      priority,
+      text,
+      assetUrl: safeAsset,
+      cooldownMs: opts.cooldownMs ?? def.cooldownMs,
+    });
+
+    if (result.accepted) {
+      if (result.shouldPreemptActive) {
+        this.cancelActiveVoicePlaybackOnly();
+      }
+      if (!this.voiceQueue.getActiveItem()) {
+        this.pumpVoiceQueue();
+      }
+    }
+
+    return result;
+  }
+
+  speakGameCue(cueId: VoiceoverCueId, opts: SpeakVoiceOptions = {}): EnqueueResult {
+    return this.speakCue(cueId, { ...opts, category: 'narration' });
+  }
+
+  speakMenuCue(cueId: VoiceoverCueId, opts: SpeakVoiceOptions = {}): EnqueueResult {
+    return this.speakCue(cueId, { ...opts, category: 'menu', priority: opts.priority ?? 'low' });
+  }
+
+  speakCustomNarration(text: string, opts: SpeakVoiceOptions = {}): EnqueueResult {
+    const lang = this.getResolvedVoiceLanguage(opts.lang);
+    const category = opts.category ?? 'narration';
+    if (category === 'menu' && !this.state.menuNarration && !opts.forceMenuNarration) {
+      return {
+        accepted: false,
+        reason: 'empty',
+        shouldPreemptActive: false,
+        flushedOtherLanguages: [],
+      };
+    }
+    if (computeEffectiveGain(this.state, 'voice') <= 0) {
+      return {
+        accepted: false,
+        reason: 'empty',
+        shouldPreemptActive: false,
+        flushedOtherLanguages: [],
+      };
+    }
+    const safeAsset = opts.assetUrl && isSafeVoiceAssetUrl(opts.assetUrl) ? opts.assetUrl : undefined;
+    const result = this.voiceQueue.enqueue({
+      cueId: 'custom',
+      lang,
+      category,
+      priority: opts.priority ?? 'normal',
+      text,
+      assetUrl: safeAsset,
+      cooldownMs: opts.cooldownMs ?? 350,
+    });
+    if (result.accepted) {
+      if (result.shouldPreemptActive) {
+        this.cancelActiveVoicePlaybackOnly();
+      }
+      if (!this.voiceQueue.getActiveItem()) {
+        this.pumpVoiceQueue();
+      }
+    }
+    return result;
+  }
+
+  stopVoiceover(): void {
+    this.voiceQueue.clearAll();
+    this.cancelActiveVoicePlaybackOnly();
+    if (this.state.voiceSpeaking || this.state.activeVoiceLang !== null) {
+      this.state = {
+        ...this.state,
+        voiceSpeaking: false,
+        activeVoiceLang: null,
+      };
+      this.emit();
+    }
+  }
+
+  private cancelActiveVoicePlaybackOnly(): void {
+    this.voicePlaybackToken += 1;
+    if (this.activeVoiceTimer) {
+      clearTimeout(this.activeVoiceTimer);
+      this.activeVoiceTimer = null;
+    }
+    if (this.activeVoiceAudio) {
+      try {
+        this.activeVoiceAudio.pause();
+        this.activeVoiceAudio.src = '';
+      } catch {
+        // ignore
+      }
+      this.activeVoiceAudio = null;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  private pumpVoiceQueue(): void {
+    const next = this.voiceQueue.dequeueNext();
+    if (!next) {
+      if (this.state.voiceSpeaking || this.state.activeVoiceLang !== null) {
+        this.state = {
+          ...this.state,
+          voiceSpeaking: false,
+          activeVoiceLang: null,
+        };
+        this.emit();
+      }
+      return;
+    }
+
+    const voiceGain = computeEffectiveGain(this.state, 'voice');
+    if (voiceGain <= 0) {
+      this.voiceQueue.markActiveFinished(next.id);
+      this.stopVoiceover();
+      return;
+    }
+
+    const token = ++this.voicePlaybackToken;
+    this.state = {
+      ...this.state,
+      voiceSpeaking: true,
+      activeVoiceLang: next.lang,
+    };
+    this.emit();
+
+    const finishItem = () => {
+      if (token !== this.voicePlaybackToken) return;
+      if (this.activeVoiceTimer) {
+        clearTimeout(this.activeVoiceTimer);
+        this.activeVoiceTimer = null;
+      }
+      this.activeVoiceAudio = null;
+      this.voiceQueue.markActiveFinished(next.id);
+      this.pumpVoiceQueue();
+    };
+
+    // Tier 1: Registered audio asset URL / Data URL
+    if (next.assetUrl && typeof window !== 'undefined' && typeof Audio !== 'undefined') {
+      try {
+        const audio = new Audio(next.assetUrl);
+        audio.volume = voiceGain;
+        this.activeVoiceAudio = audio;
+        audio.onended = finishItem;
+        audio.onerror = () => {
+          if (token !== this.voicePlaybackToken) return;
+          this.activeVoiceAudio = null;
+          this.playTtsOrTonalFallback(next, voiceGain, token, finishItem);
+        };
+        this.activeVoiceTimer = setTimeout(finishItem, 12_000);
+        void audio.play().catch(() => {
+          if (token !== this.voicePlaybackToken) return;
+          this.activeVoiceAudio = null;
+          this.playTtsOrTonalFallback(next, voiceGain, token, finishItem);
+        });
+        return;
+      } catch {
+        // fall through to Tier 2/3
+      }
+    }
+
+    this.playTtsOrTonalFallback(next, voiceGain, token, finishItem);
+  }
+
+  private pickMatchingSpeechVoice(lang: GameLanguage): SpeechSynthesisVoice | null {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+    try {
+      const voices = window.speechSynthesis.getVoices();
+      if (!voices || voices.length === 0) return null;
+      const profile = VOICEOVER_LANGUAGE_PROFILES[lang];
+      const candidates = [profile.bcp47Primary, ...profile.bcp47Fallbacks].map((c) =>
+        c.toLowerCase()
+      );
+      for (const candidate of candidates) {
+        const exact = voices.find((v) => v.lang.toLowerCase() === candidate);
+        if (exact) return exact;
+        const prefix = candidate.split('-')[0];
+        const partial = voices.find((v) => v.lang.toLowerCase().startsWith(prefix));
+        if (partial) return partial;
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  }
+
+  private playTtsOrTonalFallback(
+    item: QueuedVoiceItem,
+    voiceGain: number,
+    token: number,
+    onDone: () => void
+  ): void {
+    const profile = VOICEOVER_LANGUAGE_PROFILES[item.lang];
+
+    // Tier 2: Web Speech API synthesis if supported & voice available
+    if (
+      typeof window !== 'undefined' &&
+      'speechSynthesis' in window &&
+      typeof SpeechSynthesisUtterance !== 'undefined' &&
+      item.text
+    ) {
+      const matchedVoice = this.pickMatchingSpeechVoice(item.lang);
+      if (matchedVoice) {
+        try {
+          const utterance = new SpeechSynthesisUtterance(item.text);
+          utterance.voice = matchedVoice;
+          utterance.lang = matchedVoice.lang || profile.bcp47Primary;
+          utterance.volume = voiceGain;
+          utterance.rate = profile.rate;
+          utterance.pitch =
+            item.priority === 'critical' ? Math.min(1.2, profile.pitch + 0.06) : profile.pitch;
+          utterance.onend = onDone;
+          utterance.onerror = () => {
+            if (token !== this.voicePlaybackToken) return;
+            this.playVoiceTonalCadence(item, onDone);
+          };
+          this.activeVoiceTimer = setTimeout(onDone, 6500);
+          window.speechSynthesis.speak(utterance);
+          return;
+        } catch {
+          // fall through to Tier 3
+        }
+      }
+    }
+
+    // Tier 3: Language-distinct warm melodic tonal fallback cadence
+    this.playVoiceTonalCadence(item, onDone);
+  }
+
+  private playVoiceTonalCadence(item: QueuedVoiceItem, onDone: () => void): void {
+    const profile = VOICEOVER_LANGUAGE_PROFILES[item.lang];
+    const notes =
+      item.priority === 'critical'
+        ? [...profile.cadenceHz, profile.cadenceHz[profile.cadenceHz.length - 1] * 1.25]
+        : item.priority === 'low'
+        ? profile.cadenceHz.slice(0, 2)
+        : profile.cadenceHz.slice(0, 3);
+
+    const stepMs = item.priority === 'low' ? 60 : 80;
+    notes.forEach((freq, idx) => {
+      setTimeout(() => {
+        this.playTone(freq, 0.14, profile.wave, 0.065, 'voice');
+      }, idx * stepMs);
+    });
+
+    const totalMs = Math.max(220, notes.length * stepMs + 160);
+    this.activeVoiceTimer = setTimeout(onDone, totalMs);
   }
 
   playTone(

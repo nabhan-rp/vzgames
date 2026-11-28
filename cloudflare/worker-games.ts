@@ -1023,6 +1023,81 @@ export default {
       return json({ ok: true, entry, score: entry }, 201);
     }
 
+    if (url.pathname === '/api/scores/sync' && request.method === 'POST') {
+      const body = (await request.json().catch(() => ({}))) as {
+        entries?: Array<Record<string, unknown>>;
+      };
+      const viewer = await verifyAuth0Bearer(request, auth0Domain);
+      const rawEntries = Array.isArray(body.entries) ? body.entries.slice(0, 50) : [];
+      const acks: Array<{ clientRunId: string; status: string; reason?: string }> = [];
+      let insertedCount = 0;
+
+      const runIdRegex = /^[a-zA-Z0-9_-]{8,64}$/;
+      for (const item of rawEntries) {
+        const rawRunId = String(item?.clientRunId || '').trim();
+        const clientRunId = runIdRegex.test(rawRunId)
+          ? rawRunId
+          : `run_${crypto.randomUUID().replace(/-/g, '')}`;
+        const gameSlug = normalizeSlug(String(item?.gameSlug || ''));
+        const rawScore = Number(item?.score);
+        if (!gameSlug || !Number.isFinite(rawScore) || rawScore < 0) {
+          acks.push({ clientRunId, status: 'rejected', reason: 'INVALID_PAYLOAD' });
+          continue;
+        }
+        const claimedSub = String(item?.ownerSub || '').trim().slice(0, 128) || undefined;
+        const claimsSso = item?.ownerType === 'sso' || Boolean(claimedSub);
+        if (claimsSso) {
+          if (!viewer) {
+            acks.push({ clientRunId, status: 'rejected', reason: 'AUTH_REQUIRED' });
+            continue;
+          }
+          if (claimedSub && viewer.sub !== claimedSub) {
+            acks.push({ clientRunId, status: 'rejected', reason: 'OWNERSHIP_MISMATCH' });
+            continue;
+          }
+        }
+
+        const authoritativeSub = claimsSso && viewer ? viewer.sub : null;
+        const score = Math.max(0, Math.min(10_000_000, Math.round(rawScore)));
+        const playerName =
+          authoritativeSub && viewer
+            ? viewer.name.trim().slice(0, 48) || 'VZ Player'
+            : String(item?.playerName || 'Pemain Tamu').trim().slice(0, 48) || 'Pemain Tamu';
+        const metricLabel = String(item?.metricLabel || 'Poin').trim().slice(0, 32) || 'Poin';
+        const createdAt = new Date().toISOString();
+        const id = `sc-${clientRunId}`;
+
+        if (env.GAMES_DB) {
+          try {
+            const existing = await env.GAMES_DB.prepare(
+              'SELECT id, player_sub FROM game_scores WHERE id = ? LIMIT 1'
+            )
+              .bind(id)
+              .first<{ id: string; player_sub: string | null }>();
+            if (existing) {
+              if ((existing.player_sub || null) !== authoritativeSub) {
+                acks.push({ clientRunId, status: 'rejected', reason: 'OWNERSHIP_CONFLICT' });
+                continue;
+              }
+              acks.push({ clientRunId, status: 'duplicate' });
+              continue;
+            }
+            await env.GAMES_DB.prepare(
+              'INSERT OR IGNORE INTO game_scores (id, game_slug, player_name, player_sub, score, metric_label, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+            )
+              .bind(id, gameSlug, playerName, authoritativeSub, score, metricLabel, createdAt)
+              .run();
+          } catch {
+            // graceful fallback
+          }
+        }
+        insertedCount += 1;
+        acks.push({ clientRunId, status: 'accepted' });
+      }
+
+      return json({ ok: true, insertedCount, acks }, 200);
+    }
+
     // 5. Legal Abuse / DMCA Report API (D1 persistence + Brevo email via imy.li)
     if (url.pathname === '/api/legal/abuse-report' && request.method === 'POST') {
       const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;

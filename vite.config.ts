@@ -23,10 +23,10 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'VZ Games — Portal 76+ Mini-Games & Studio',
+          name: 'VZ Games — Portal 96+ Mini-Games & Studio',
           short_name: 'VZ Games',
           description:
-            'Portal 76+ mini-games web lintas usia (5 bahasa & Triple Mode) serta Creator Studio HTML5 di games.vz.gay.',
+            'Portal 96+ mini-games web lintas usia (5 bahasa & Triple Mode) serta Creator Studio HTML5 di games.vz.gay.',
           theme_color: '#0B0D11',
           background_color: '#0B0D11',
           display: 'standalone',
@@ -67,7 +67,7 @@ export default defineConfig(() => {
               sizes: '1280x720',
               type: 'image/png',
               form_factor: 'wide',
-              label: 'VZ Games Desktop Portal — 76+ Mini-Games & Creator Studio',
+              label: 'VZ Games Desktop Portal — 96+ Mini-Games & Creator Studio',
             },
             {
               src: '/pwa-screenshot-mobile.png',

@@ -120,6 +120,26 @@ export const ALLOWED_BUILTIN_KEYS = new Set<BuiltinGameKey>([
   'pola-gamelan-oud',
   'bandar-rempah-kopi',
   'hikayat-dua-samudra',
+  'layang-angin-senja',
+  'panah-surya-oasis',
+  'kapal-pinisi-badai',
+  'catur-benteng-keraton',
+  'kartu-sultan-pasar',
+  'domino-bintang-lima',
+  'jelajah-herbal-rempah',
+  'hitung-hisab-kilat',
+  'racik-teh-rempah',
+  'kolam-koi-teratai',
+  'gerbang-sandi-astrolab',
+  'labirin-cahaya-cermin',
+  'peribahasa-lima-basa',
+  'susun-aksara-pasar',
+  'pasangan-motif-tenun',
+  'jejak-bintang-pelaut',
+  'kebun-kurma-cengkeh',
+  'bengkel-batik-keramik',
+  'musafir-seribu-kota',
+  'sidang-penjaga-pustaka',
 ]);
 
 export const ALLOWED_STATUSES = new Set<GamePublishStatus>(['published', 'draft', 'unlisted']);
@@ -349,13 +369,30 @@ export function normalizeScoreEntry(raw: unknown): ScoreEntry | null {
   const score =
     Number.isFinite(rawScore) && rawScore >= 0 ? Math.min(10_000_000, Math.round(rawScore)) : 0;
 
+  const clientRunId = asString(row.clientRunId ?? row.client_run_id).trim().slice(0, 64) || undefined;
+  const playerSub = asString(row.playerSub ?? row.player_sub).trim().slice(0, 128) || undefined;
+  const ownerTypeRaw = asString(row.ownerType ?? row.owner_type).trim();
+  const ownerType: 'sso' | 'guest' | undefined =
+    ownerTypeRaw === 'sso' || ownerTypeRaw === 'guest'
+      ? ownerTypeRaw
+      : playerSub
+      ? 'sso'
+      : undefined;
+  const syncStatusRaw = asString(row.syncStatus).trim();
+  const syncStatus: 'synced' | 'pending' | 'failed' =
+    syncStatusRaw === 'pending' || syncStatusRaw === 'failed' ? syncStatusRaw : 'synced';
+
   return {
     id: asString(row.id).trim() || `sc-${gameSlug}-${score}`,
+    clientRunId,
     gameSlug,
     playerName: asString(row.playerName ?? row.player_name, 'Pemain Tamu').trim().slice(0, 48) || 'Pemain Tamu',
+    playerSub,
+    ownerType,
     score,
     metricLabel: asString(row.metricLabel ?? row.metric_label, 'Poin').trim().slice(0, 32) || 'Poin',
     createdAt: asString(row.createdAt ?? row.created_at, new Date().toISOString()),
+    syncStatus,
   };
 }
 

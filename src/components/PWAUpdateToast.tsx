@@ -55,8 +55,8 @@ export function PWAUpdateToast({ lang, hasBottomNav }: PWAUpdateToastProps) {
                 ? 'Muat ulang saat jeda agar versi terbaru aktif.'
                 : 'Reload when ready to apply the latest version.'
               : lang === 'id'
-              ? '76 mini-game bawaan kini tersimpan di cache perangkat.'
-              : 'All 76 built-in mini-games are now cached on this device.'}
+              ? '96 mini-game bawaan kini tersimpan di cache perangkat.'
+              : 'All 96 built-in mini-games are now cached on this device.'}
           </p>
         </div>
       </div>

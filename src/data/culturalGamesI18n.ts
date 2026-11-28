@@ -1,6 +1,11 @@
 import type { BuiltinGameKey, GameLanguage } from '../types/games';
+import {
+  CULTURAL_WAVE2_COPY,
+  CULTURAL_WAVE2_KEYS,
+  type CulturalWave2GameKey,
+} from './culturalGamesWave2I18n';
 
-export type CulturalGameKey =
+export type CulturalWave1GameKey =
   | 'lentera-kilat'
   | 'benteng-gurun-badai'
   | 'kafilah-jalur-sutra'
@@ -12,6 +17,8 @@ export type CulturalGameKey =
   | 'pola-gamelan-oud'
   | 'bandar-rempah-kopi'
   | 'hikayat-dua-samudra';
+
+export type CulturalGameKey = CulturalWave1GameKey | CulturalWave2GameKey;
 
 export const CULTURAL_GAME_KEYS: CulturalGameKey[] = [
   'lentera-kilat',
@@ -25,6 +32,7 @@ export const CULTURAL_GAME_KEYS: CulturalGameKey[] = [
   'pola-gamelan-oud',
   'bandar-rempah-kopi',
   'hikayat-dua-samudra',
+  ...CULTURAL_WAVE2_KEYS,
 ];
 
 const CULTURAL_GAME_KEY_SET = new Set<string>(CULTURAL_GAME_KEYS);
@@ -604,6 +612,7 @@ export const CULTURAL_GAME_COPY: Record<CulturalGameKey, CulturalGameCopy> = {
       ar: 'قُد رحلة الدبلوماسية عبر البحرين في 4 فصول. وازن بين ركائز المملكة الأربع واجمع شرف المبعوث.',
     },
   },
+  ...CULTURAL_WAVE2_COPY,
 };
 
 // ============================================================================

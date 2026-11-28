@@ -12,6 +12,83 @@ import {
   TWO_SEAS_CHRONICLES,
   getCommonUi,
 } from '../data/culturalGamesI18n';
+import {
+  ANAGRAM_WORD_BANK,
+  CULTURAL_WAVE2_KEYS,
+  HERB_SPICE_QUIZ_BANK,
+  LIBRARY_CHAPTERS,
+  PROVERB_QUIZ_BANK,
+  TEA_RECIPES,
+  TRAVELER_CHAPTERS,
+  WEAVING_MOTIFS,
+} from '../data/culturalGamesWave2I18n';
+import {
+  VOICEOVER_CATALOG,
+  VOICEOVER_LANGUAGES,
+  VOICEOVER_LANGUAGE_PROFILES,
+  isSafeVoiceAssetUrl,
+} from '../data/voiceoverCatalog';
+import { VoiceoverPriorityQueueManager } from './voiceoverQueue';
+import {
+  deriveAccountPartitionKey,
+  mergeLocalAndServerScores,
+  reconcileScoreBatch,
+  type PendingScoreRecord,
+} from './leaderboardReconciler';
+import {
+  CONSTELLATION_PATTERNS,
+  HISAB_QUESTIONS,
+  applyAnagramSubmit,
+  applyAstrolabeGuess,
+  applyAtelierAction,
+  applyDominoMove,
+  applyHisabAnswer,
+  applyKiteDashClaim,
+  applyKoiPondPlace,
+  applyMirrorToggle,
+  applyOrchardAction,
+  applyPalaceKeepMove,
+  applyPinisiAction,
+  applyStarMemorySubmit,
+  applySultanBid,
+  applySunbowShot,
+  applyTeaBrewSubmit,
+  applyWave2NarrativeVote,
+  applyWave2QuizAnswer,
+  applyWeavingPairPick,
+  chooseAstrolabeBotGuess,
+  chooseAtelierBotAction,
+  chooseDominoBotMove,
+  chooseKiteDashBotCell,
+  chooseKoiPondBotMove,
+  chooseMirrorBotCell,
+  chooseOrchardBotAction,
+  choosePalaceKeepBotMove,
+  choosePinisiBotAction,
+  chooseSultanBotCard,
+  chooseSunbowBotPower,
+  chooseWeavingBotPair,
+  createAnagramDuelState,
+  createAstrolabeLockState,
+  createAtelierState,
+  createDominoStarState,
+  createHisabSprintState,
+  createKiteDashState,
+  createKoiPondState,
+  createMirrorGridState,
+  createOrchardState,
+  createPalaceKeepState,
+  createPinisiArmadaState,
+  createStarMemoryState,
+  createSultanAuctionState,
+  createSunbowOasisState,
+  createTeaBrewState,
+  createWave2NarrativeState,
+  createWave2QuizState,
+  createWeavingMemoryState,
+  isValidAnagramAnswer,
+  scrambleWordDeterministic,
+} from './culturalWave2Engines';
 import { detectPwaPlatform } from './pwaPlatform';
 import {
   buildBrandedPngIcon,
@@ -699,10 +776,10 @@ test('classicGameEngines: All 3 Crossword editions match grid intersections 100%
   }
 });
 
-test('catalog integrity: all 76 built-in mini-games across 11 genres are client-only mini routes retained below D1 community games', () => {
+test('catalog integrity: all 96 built-in mini-games across 11 genres are client-only mini routes retained below D1 community games', () => {
   const builtins = SEED_GAMES.filter((g) => Boolean(g.builtinKey));
-  assert.equal(builtins.length, 76);
-  assert.equal(ALLOWED_BUILTIN_KEYS.size, 76);
+  assert.equal(builtins.length, 96);
+  assert.equal(ALLOWED_BUILTIN_KEYS.size, 96);
   assert.equal(GAME_CATEGORY_LIST.length, 11);
 
   for (const game of builtins) {
@@ -730,17 +807,17 @@ test('catalog integrity: all 76 built-in mini-games across 11 genres are client-
     );
   }
 
-  // All 32 built-in online multiplayer games + 1 community-custom engine = 33 registered room types
-  assert.equal(builtins.filter((g) => g.multiplayer === 'online').length, 32);
-  assert.equal(ALLOWED_MULTIPLAYER_GAMES.size, 33);
-  assert.equal(builtins.filter((g) => (g.maxPlayers || 2) > 2).length, 26);
+  // All 52 built-in online multiplayer games + 1 community-custom engine = 53 registered room types
+  assert.equal(builtins.filter((g) => g.multiplayer === 'online').length, 52);
+  assert.equal(ALLOWED_MULTIPLAYER_GAMES.size, 53);
+  assert.equal(builtins.filter((g) => (g.maxPlayers || 2) > 2).length, 46);
 
   const merged = mergeCatalogWithSeeds(
     [{ id: 'd1-new', slug: 'karya-komunitas', title: 'Karya Komunitas', routing_kind: 'mini' }],
     SEED_GAMES,
   );
   assert.equal(merged[0].slug, 'karya-komunitas');
-  assert.equal(merged.filter((g) => Boolean(g.builtinKey)).length, 76);
+  assert.equal(merged.filter((g) => Boolean(g.builtinKey)).length, 96);
 });
 
 test('seoManager builds dynamic VideoGame JSON-LD and canonical URLs per route', () => {
@@ -1474,23 +1551,25 @@ test('soundEngine: supports per-channel volume clamping, independent channel mut
   assert.equal(clampVolume(-0.2), 0);
   assert.equal(clampVolume(Number.NaN), 0.5);
 
-  // Muting only BGM leaves SFX & UI audible
+  // Muting only BGM leaves SFX, UI & Voice audible
   const bgmMutedState = {
-    volumes: { master: 0.8, ui: 0.75, sfx: 0.9, bgm: 0.5 },
-    muted: { master: false, ui: false, sfx: false, bgm: true },
+    volumes: { master: 0.8, ui: 0.75, sfx: 0.9, bgm: 0.5, voice: 0.9 },
+    muted: { master: false, ui: false, sfx: false, bgm: true, voice: false },
   };
   assert.equal(computeEffectiveGain(bgmMutedState, 'bgm'), 0);
   assert.ok(computeEffectiveGain(bgmMutedState, 'sfx') > 0.7);
   assert.ok(computeEffectiveGain(bgmMutedState, 'ui') > 0.5);
+  assert.ok(computeEffectiveGain(bgmMutedState, 'voice') > 0.7);
 
   // Muting master silences all channels
   const masterMutedState = {
-    volumes: { master: 0.8, ui: 0.75, sfx: 0.9, bgm: 0.5 },
-    muted: { master: true, ui: false, sfx: false, bgm: false },
+    volumes: { master: 0.8, ui: 0.75, sfx: 0.9, bgm: 0.5, voice: 0.9 },
+    muted: { master: true, ui: false, sfx: false, bgm: false, voice: false },
   };
   assert.equal(computeEffectiveGain(masterMutedState, 'sfx'), 0);
   assert.equal(computeEffectiveGain(masterMutedState, 'ui'), 0);
   assert.equal(computeEffectiveGain(masterMutedState, 'bgm'), 0);
+  assert.equal(computeEffectiveGain(masterMutedState, 'voice'), 0);
 
   // Live soundEngine selective toggle verification
   soundEngine.resetMixer();
@@ -1712,19 +1791,31 @@ test('audioPopoverPosition: clamps left/right edges, flips upward near bottom, a
   assert.ok(narrow.left + narrow.width <= 360 - 12);
 });
 
-test('culturalGamesI18n: all 11 new games cover all 11 categories and 5 complete languages with Arabic RTL', () => {
-  assert.equal(CULTURAL_GAME_KEYS.length, 11);
+test('culturalGamesI18n: all 31 five-language games (Wave 1 + Wave 2) cover all 11 categories evenly with Arabic RTL', () => {
+  assert.equal(CULTURAL_GAME_KEYS.length, 31);
+  assert.equal(CULTURAL_WAVE2_KEYS.length, 20);
   assert.deepEqual(GAME_LANGUAGES, ['id', 'en', 'jv', 'su', 'ar']);
   assert.equal(GAME_LANGUAGE_META.ar.dir, 'rtl');
   assert.equal(GAME_LANGUAGE_META.id.dir, 'ltr');
 
-  // Verify 1 new cultural game per category in SEED_GAMES
+  // Verify all 31 multilingual cultural games exist in SEED_GAMES & cover all 11 categories
   const culturalRecords = SEED_GAMES.filter(
     (g) => g.builtinKey && (CULTURAL_GAME_KEYS as string[]).includes(g.builtinKey)
   );
-  assert.equal(culturalRecords.length, 11);
+  assert.equal(culturalRecords.length, 31);
   const coveredCategories = new Set(culturalRecords.map((g) => g.category));
   assert.equal(coveredCategories.size, GAME_CATEGORY_LIST.length);
+
+  // Verify the 20 Wave 2 games are evenly distributed across all 11 categories (1-2 each)
+  const wave2Records = SEED_GAMES.filter(
+    (g) => g.builtinKey && (CULTURAL_WAVE2_KEYS as string[]).includes(g.builtinKey)
+  );
+  assert.equal(wave2Records.length, 20);
+  for (const cat of GAME_CATEGORY_LIST) {
+    const count = wave2Records.filter((g) => g.category === cat).length;
+    assert.ok(count >= 1 && count <= 2, `Category ${cat} should have 1-2 Wave 2 games, got ${count}`);
+  }
+
   for (const key of CULTURAL_GAME_KEYS) {
     assert.ok(ALLOWED_BUILTIN_KEYS.has(key), `Missing builtin key ${key}`);
   }
@@ -1753,6 +1844,22 @@ test('culturalGamesI18n: all 11 new games cover all 11 categories and 5 complete
       for (const c of ch.choices) {
         assert.ok(c.label[lang].length > 0);
       }
+    }
+    for (const q of [...HERB_SPICE_QUIZ_BANK, ...PROVERB_QUIZ_BANK]) {
+      assert.ok(q.question[lang].length > 0);
+      assert.equal(q.options.length, 4);
+      for (const opt of q.options) assert.ok(opt[lang].length > 0);
+    }
+    for (const rec of TEA_RECIPES) assert.ok(rec.name[lang].length > 0);
+    for (const an of ANAGRAM_WORD_BANK) {
+      assert.ok(an.hint[lang].length > 0);
+      assert.ok(an.word[lang].length > 0);
+    }
+    for (const motif of WEAVING_MOTIFS) assert.ok(motif.name[lang].length > 0);
+    for (const ch of [...TRAVELER_CHAPTERS, ...LIBRARY_CHAPTERS]) {
+      assert.ok(ch.title[lang].length > 0);
+      assert.ok(ch.story[lang].length > 0);
+      assert.equal(ch.choices.length, 3);
     }
   }
 });
@@ -1839,7 +1946,7 @@ test('culturalTripleEngines: all 11 deterministic engines and Bot AI execute val
   assert.equal(chronicle.chapterIdx, 1);
 });
 
-test('multiplayerEngine: all 11 new cultural games support online room creation, access-code join, and moves', () => {
+test('multiplayerEngine: all 31 five-language cultural games support online room creation, access-code join, and moves', () => {
   const mgr = new MultiplayerRoomManager();
   const sampleMoves: Record<string, Record<string, unknown>> = {
     'lentera-kilat': { cellIdx: 0 },
@@ -1853,6 +1960,26 @@ test('multiplayerEngine: all 11 new cultural games support online room creation,
     'pola-gamelan-oud': { notes: [0, 1, 2] },
     'bandar-rempah-kopi': { cmd: 'harbor_toll' },
     'hikayat-dua-samudra': { choiceIdx: 0 },
+    'layang-angin-senja': { cellIdx: 0 },
+    'panah-surya-oasis': { power: 'mid' },
+    'kapal-pinisi-badai': { action: 'broadside' },
+    'catur-benteng-keraton': { cellIdx: 0, piece: 'knight' },
+    'kartu-sultan-pasar': { cardValue: 5 },
+    'domino-bintang-lima': { kind: 'play', tileIdx: 0, side: 'right' },
+    'jelajah-herbal-rempah': { choiceIdx: 0 },
+    'hitung-hisab-kilat': { value: HISAB_QUESTIONS[0].answer },
+    'racik-teh-rempah': { ingredients: ['coffee', 'cardamom', 'saffron'] },
+    'kolam-koi-teratai': { cellIdx: 0, item: 'lantern' },
+    'gerbang-sandi-astrolab': { rings: [1, 2, 3] },
+    'labirin-cahaya-cermin': { cellIdx: 1 },
+    'peribahasa-lima-basa': { choiceIdx: 0 },
+    'susun-aksara-pasar': { isCorrect: true },
+    'pasangan-motif-tenun': { idxA: 0, idxB: 1 },
+    'jejak-bintang-pelaut': { cells: CONSTELLATION_PATTERNS[0] },
+    'kebun-kurma-cengkeh': { action: 'irrigate' },
+    'bengkel-batik-keramik': { action: 'craft_batik' },
+    'musafir-seribu-kota': { choiceIdx: 0 },
+    'sidang-penjaga-pustaka': { choiceIdx: 0 },
   };
 
   for (const key of CULTURAL_GAME_KEYS) {
@@ -1985,6 +2112,433 @@ test('studioPwaExporter: builds valid standalone PWA ZIP archive with PNG icons,
   assert.equal(singleHtml.fileName, 'balap-lentera-standalone.html');
   assert.match(singleHtml.html, /Balap Lentera/);
 });
+
+test('culturalWave2Engines: all 20 new deterministic engines and Bot AI execute valid moves cleanly', () => {
+  const roster = [
+    { seat: 1, name: 'Tariq' },
+    { seat: 2, name: 'Sinta' },
+  ];
+
+  // 1. Layang Angin Senja
+  let kite = createKiteDashState(roster, 21);
+  kite = applyKiteDashClaim(kite, 1, chooseKiteDashBotCell(kite))!;
+  assert.equal(kite.claimedCount, 1);
+  assert.equal(kite.turnSeat, 2);
+
+  // 2. Panah Surya Oasis
+  let bow = createSunbowOasisState(roster);
+  bow = applySunbowShot(bow, 1, chooseSunbowBotPower(bow))!;
+  bow = applySunbowShot(bow, 2, 'low')!;
+  assert.equal(bow.round, 2);
+  assert.equal(bow.players[0].score, 50);
+
+  // 3. Pinisi Pelintas Badai
+  let pinisi = createPinisiArmadaState(roster);
+  pinisi = applyPinisiAction(pinisi, 1, 'broadside')!;
+  assert.equal(pinisi.players[1].hp, 74);
+  pinisi = applyPinisiAction(pinisi, 2, choosePinisiBotAction(pinisi, 2))!;
+  assert.equal(pinisi.turnSeat, 1);
+
+  // 4. Pion Keraton & Qasr
+  let palace = createPalaceKeepState(roster);
+  const pMv = choosePalaceKeepBotMove(palace, 1);
+  palace = applyPalaceKeepMove(palace, 1, pMv.cellIdx, pMv.piece)!;
+  assert.equal(palace.movesPlayed, 1);
+  assert.ok(palace.players[0].score > 0);
+
+  // 5. Lelang Kartu Sultan
+  let auction = createSultanAuctionState(roster);
+  auction = applySultanBid(auction, 1, 9)!;
+  auction = applySultanBid(auction, 2, chooseSultanBotCard(auction, 2))!;
+  assert.equal(auction.round, 2);
+  assert.equal(auction.players[0].score, 25);
+
+  // 6. Domino Bintang Timur
+  let domino = createDominoStarState(roster);
+  domino = applyDominoMove(domino, 1, { kind: 'play', tileIdx: 0, side: 'right' })!;
+  assert.equal(domino.chain.length, 1);
+  domino = applyDominoMove(domino, 2, chooseDominoBotMove(domino, 2))!;
+  assert.equal(domino.turnSeat, 1);
+
+  // 7 & 13. Herbal & Peribahasa 5-Language Quizzes
+  let herbQ = createWave2QuizState(roster, 'herbs');
+  herbQ = applyWave2QuizAnswer(herbQ, 1, HERB_SPICE_QUIZ_BANK[0].correctIdx)!;
+  herbQ = applyWave2QuizAnswer(herbQ, 2, 0)!;
+  assert.equal(herbQ.questionIdx, 1);
+  assert.equal(herbQ.players[0].score, 40);
+
+  let provQ = createWave2QuizState(roster, 'proverbs');
+  provQ = applyWave2QuizAnswer(provQ, 1, PROVERB_QUIZ_BANK[0].correctIdx)!;
+  provQ = applyWave2QuizAnswer(provQ, 2, 1)!;
+  assert.equal(provQ.questionIdx, 1);
+
+  // 8. Hisab & Aritmetika Cepat
+  let hisab = createHisabSprintState(roster);
+  hisab = applyHisabAnswer(hisab, 1, HISAB_QUESTIONS[0].answer)!;
+  hisab = applyHisabAnswer(hisab, 2, HISAB_QUESTIONS[0].options[0])!;
+  assert.equal(hisab.round, 1);
+  assert.equal(hisab.players[0].score, 40);
+
+  // 9. Kedai Teh & Qahwa
+  let tea = createTeaBrewState(roster);
+  tea = applyTeaBrewSubmit(tea, 1, [...TEA_RECIPES[0].ingredients])!;
+  tea = applyTeaBrewSubmit(tea, 2, ['tea', 'mint', 'palm'])!;
+  assert.equal(tea.orderIdx, 1);
+  assert.equal(tea.players[0].score, TEA_RECIPES[0].points);
+
+  // 10. Kolam Koi & Teratai
+  let koi = createKoiPondState(roster);
+  const kMv = chooseKoiPondBotMove(koi, 1);
+  koi = applyKoiPondPlace(koi, 1, kMv.cellIdx, kMv.item)!;
+  assert.equal(koi.placedCount, 1);
+  assert.ok(koi.players[0].score >= 35);
+
+  // 11. Sandi Astrolab Kuno
+  let astro = createAstrolabeLockState(roster, 7);
+  astro = applyAstrolabeGuess(astro, 1, chooseAstrolabeBotGuess(astro))!;
+  assert.equal(astro.attempts.length, 1);
+  astro = applyAstrolabeGuess(astro, 2, astro.target)!;
+  assert.equal(astro.winnerSeat, 2);
+
+  // 12. Cermin Cahaya Menara (2 mirrors solve through prism!)
+  let mirror = createMirrorGridState(roster);
+  mirror = applyMirrorToggle(mirror, 1, chooseMirrorBotCell(mirror))!;
+  assert.equal(mirror.hitPrism, true);
+  mirror = applyMirrorToggle(mirror, 2, chooseMirrorBotCell(mirror))!;
+  assert.equal(mirror.hitTarget, true);
+  assert.equal(mirror.winnerSeat, 2);
+
+  // 14. Susun Kata Rempah (supports Arabic & Latin words)
+  let anagram = createAnagramDuelState(roster);
+  const scrambledAr = scrambleWordDeterministic(ANAGRAM_WORD_BANK[0].word.ar, 3);
+  assert.equal(scrambledAr.length, Array.from(ANAGRAM_WORD_BANK[0].word.ar).length);
+  assert.equal(isValidAnagramAnswer(0, ANAGRAM_WORD_BANK[0].word.ar), true);
+  assert.equal(isValidAnagramAnswer(0, ANAGRAM_WORD_BANK[0].word.id), true);
+  anagram = applyAnagramSubmit(anagram, 1, true)!;
+  anagram = applyAnagramSubmit(anagram, 2, false)!;
+  assert.equal(anagram.round, 1);
+  assert.equal(anagram.players[0].score, 40);
+
+  // 15. Pasangan Motif Tenun
+  let weave = createWeavingMemoryState(roster, 9);
+  const [a, b] = chooseWeavingBotPair(weave);
+  weave = applyWeavingPairPick(weave, 1, a, b)!;
+  assert.ok(weave.revealedPair !== null);
+
+  // 16. Peta Bintang Pelaut
+  let stars = createStarMemoryState(roster);
+  stars = applyStarMemorySubmit(stars, 1, CONSTELLATION_PATTERNS[0])!;
+  stars = applyStarMemorySubmit(stars, 2, [0, 1])!;
+  assert.equal(stars.round, 1);
+  assert.equal(stars.players[0].score, 55);
+
+  // 17. Kebun Kurma & Cengkeh
+  let orchard = createOrchardState(roster);
+  orchard = applyOrchardAction(orchard, 1, 'plant_date')!;
+  orchard = applyOrchardAction(orchard, 2, chooseOrchardBotAction(orchard, 2))!;
+  assert.equal(orchard.season, 2);
+  assert.equal(orchard.players[0].dates, 3);
+
+  // 18. Sanggar Batik & Keramik
+  let atelier = createAtelierState(roster);
+  atelier = applyAtelierAction(atelier, 1, 'craft_batik')!;
+  atelier = applyAtelierAction(atelier, 2, chooseAtelierBotAction(atelier, 2))!;
+  assert.equal(atelier.round, 2);
+  assert.equal(atelier.players[0].batikWorks, 3);
+
+  // 19 & 20. Musafir Seribu Kota & Penjaga Pustaka Agung
+  let traveler = createWave2NarrativeState(roster, 'traveler');
+  traveler = applyWave2NarrativeVote(traveler, 1, 2)!;
+  traveler = applyWave2NarrativeVote(traveler, 2, 2)!;
+  assert.equal(traveler.chapterIdx, 1);
+  assert.ok(traveler.players[0].honor > 0);
+
+  let library = createWave2NarrativeState(roster, 'library');
+  library = applyWave2NarrativeVote(library, 1, 0)!;
+  library = applyWave2NarrativeVote(library, 2, 1)!;
+  assert.equal(library.chapterIdx, 1);
+});
+
+test('voiceoverCatalog & voiceoverQueue: covers 5 languages, validates safe asset URLs, and enforces language-isolated priority queues', () => {
+  // All 5 languages (id, en, jv, su, ar) have complete catalog scripts & tonal profiles
+  assert.deepEqual(VOICEOVER_LANGUAGES, ['id', 'en', 'jv', 'su', 'ar']);
+  for (const cue of Object.values(VOICEOVER_CATALOG)) {
+    for (const lang of VOICEOVER_LANGUAGES) {
+      assert.ok(cue.text[lang] && cue.text[lang].trim().length > 0, `Missing ${lang} script for ${cue.cueId}`);
+      assert.ok(VOICEOVER_LANGUAGE_PROFILES[lang].cadenceHz.length >= 3);
+    }
+  }
+
+  // Strict asset URL safety validation
+  assert.equal(isSafeVoiceAssetUrl('/audio/vo/id/victory.mp3'), true);
+  assert.equal(isSafeVoiceAssetUrl('https://cdn.vz.gay/vo/ar/start.ogg'), true);
+  assert.equal(isSafeVoiceAssetUrl('data:audio/mpeg;base64,SUQzAw=='), true);
+  assert.equal(isSafeVoiceAssetUrl('javascript:alert(1)'), false);
+  assert.equal(isSafeVoiceAssetUrl('data:text/html;base64,PHNjcmlwdD4='), false);
+  assert.equal(isSafeVoiceAssetUrl('//evil.example/a.mp3'), false);
+
+  // Language-isolated priority queues & preemption rules
+  const qm = new VoiceoverPriorityQueueManager(4);
+  const rLow = qm.enqueue({
+    cueId: 'menu_hub',
+    lang: 'id',
+    category: 'menu',
+    priority: 'low',
+    text: 'Katalog Game',
+    now: 1000,
+  });
+  assert.equal(rLow.accepted, true);
+  const activeLow = qm.dequeueNext();
+  assert.equal(activeLow?.cueId, 'menu_hub');
+
+  // High-priority gameplay narration preempts active low-priority menu narration
+  const rHigh = qm.enqueue({
+    cueId: 'game_start',
+    lang: 'id',
+    category: 'narration',
+    priority: 'high',
+    text: 'Permainan dimulai',
+    now: 1200,
+  });
+  assert.equal(rHigh.accepted, true);
+  assert.equal(rHigh.shouldPreemptActive, true);
+  const activeHigh = qm.dequeueNext();
+  assert.equal(activeHigh?.cueId, 'game_start');
+
+  // Low-priority menu click while high-priority narration is active drops cleanly
+  const rDroppedMenu = qm.enqueue({
+    cueId: 'menu_filter_genre',
+    lang: 'id',
+    category: 'menu',
+    priority: 'low',
+    text: 'Filter kategori',
+    now: 1300,
+  });
+  assert.equal(rDroppedMenu.accepted, false);
+  assert.equal(rDroppedMenu.reason, 'lower_than_active_low_menu');
+
+  // Critical victory interrupts active high-priority narration
+  const rCrit = qm.enqueue({
+    cueId: 'victory',
+    lang: 'id',
+    category: 'narration',
+    priority: 'critical',
+    text: 'Menang!',
+    now: 1400,
+  });
+  assert.equal(rCrit.accepted, true);
+  assert.equal(rCrit.shouldPreemptActive, true);
+
+  // Switching to Arabic flushes stale Indonesian queued items cleanly
+  const rAr = qm.enqueue({
+    cueId: 'language_switched',
+    lang: 'ar',
+    category: 'system',
+    priority: 'high',
+    text: 'تم تفعيل الصوت باللغة العربية.',
+    now: 1500,
+  });
+  assert.equal(rAr.accepted, true);
+  assert.equal(qm.getActiveLanguage(), 'ar');
+  assert.equal(qm.getQueueSnapshot('id').length, 0);
+  assert.equal(qm.getQueueSnapshot('ar').length, 1);
+});
+
+test('soundEngine voiceover extension: supports voice channel, BGM auto-ducking, asset registry, and menu narration gate', () => {
+  soundEngine.resetMixer();
+
+  // BGM ducking reduces effective BGM gain while voice is speaking
+  const normalBgm = computeEffectiveGain(
+    {
+      volumes: { master: 1, ui: 0.7, sfx: 0.8, bgm: 0.5, voice: 0.9 },
+      muted: { master: false, ui: false, sfx: false, bgm: false, voice: false },
+      voiceSpeaking: false,
+      bgmDucking: true,
+    },
+    'bgm'
+  );
+  const duckedBgm = computeEffectiveGain(
+    {
+      volumes: { master: 1, ui: 0.7, sfx: 0.8, bgm: 0.5, voice: 0.9 },
+      muted: { master: false, ui: false, sfx: false, bgm: false, voice: false },
+      voiceSpeaking: true,
+      bgmDucking: true,
+    },
+    'bgm'
+  );
+  assert.equal(normalBgm, 0.5);
+  assert.ok(duckedBgm > 0 && duckedBgm < normalBgm * 0.4);
+
+  // Safe asset registration accepts audio URLs and rejects unsafe schemes
+  assert.equal(soundEngine.registerVoiceoverAsset('victory', 'jv', '/audio/jv/victory.mp3'), true);
+  assert.equal(soundEngine.getVoiceoverAsset('victory', 'jv'), '/audio/jv/victory.mp3');
+  assert.equal(soundEngine.registerVoiceoverAsset('victory', 'su', 'javascript:void(0)'), false);
+
+  // Menu narration toggle gates menu cues
+  soundEngine.setMenuNarration(false);
+  const blockedMenu = soundEngine.speakMenuCue('menu_hub');
+  assert.equal(blockedMenu.accepted, false);
+
+  soundEngine.setVoiceLanguage('su');
+  assert.equal(soundEngine.getResolvedVoiceLanguage(), 'su');
+  soundEngine.setMenuNarration(true);
+  const allowedMenu = soundEngine.speakMenuCue('menu_hub');
+  assert.equal(allowedMenu.accepted, true);
+  assert.equal(allowedMenu.item?.lang, 'su');
+
+  soundEngine.stopVoiceover();
+  soundEngine.resetMixer();
+});
+
+test('leaderboardReconciler: enforces per-SSO account cache partitioning, strict ownership verification, and idempotent run-ID deduplication', () => {
+  // Unique partition IDs per SSO account; guests remain unpartitioned ('guest')
+  const alicePart = deriveAccountPartitionKey({ isAuthenticated: true, sub: 'auth0|alice-001' });
+  const bobPart = deriveAccountPartitionKey({ isAuthenticated: true, sub: 'auth0|bob-002' });
+  const guestPart = deriveAccountPartitionKey({ isAuthenticated: false, sub: 'guest' });
+
+  assert.equal(alicePart.ownerType, 'sso');
+  assert.equal(bobPart.ownerType, 'sso');
+  assert.notEqual(alicePart.ownerKey, bobPart.ownerKey);
+  assert.equal(guestPart.ownerKey, 'guest');
+  assert.equal(guestPart.ownerType, 'guest');
+
+  // 1. Alice syncs 2 unique offline runs with valid SSO actor -> both preserved
+  const runA1 = 'run_alice_offline_001';
+  const runA2 = 'run_alice_offline_002';
+  const step1 = reconcileScoreBatch(
+    [],
+    [
+      {
+        clientRunId: runA1,
+        ownerType: 'sso',
+        ownerSub: 'auth0|alice-001',
+        gameSlug: 'kata-nusantara',
+        playerName: 'Spoofed Name Ignored',
+        score: 480,
+        metricLabel: 'Tebak 3/6',
+        createdAt: '2026-11-27T10:00:00.000Z',
+      },
+      {
+        clientRunId: runA2,
+        ownerType: 'sso',
+        ownerSub: 'auth0|alice-001',
+        gameSlug: 'kata-nusantara',
+        playerName: 'Alice',
+        score: 620,
+        metricLabel: 'Tebak 2/6',
+        createdAt: '2026-11-27T10:05:00.000Z',
+      },
+    ],
+    { sub: 'auth0|alice-001', name: 'Alice Verified' }
+  );
+  assert.equal(step1.insertedCount, 2);
+  assert.equal(step1.nextScores.length, 2);
+  // Server enforces authoritative verified SSO display name & sub
+  assert.equal(step1.nextScores[0].playerName, 'Alice Verified');
+  assert.equal(step1.nextScores[0].playerSub, 'auth0|alice-001');
+
+  // 2. Reconnect retry with duplicate runA1 from Alice -> idempotent duplicate ack, zero duplicate rows
+  const step2 = reconcileScoreBatch(
+    step1.nextScores,
+    [
+      {
+        clientRunId: runA1,
+        ownerType: 'sso',
+        ownerSub: 'auth0|alice-001',
+        gameSlug: 'kata-nusantara',
+        playerName: 'Alice Verified',
+        score: 999999, // Cannot overwrite existing score!
+        metricLabel: 'Tampered',
+      },
+    ],
+    { sub: 'auth0|alice-001', name: 'Alice Verified' }
+  );
+  assert.equal(step2.insertedCount, 0);
+  assert.equal(step2.acks[0].status, 'duplicate');
+  assert.equal(step2.acks[0].entry?.score, 480);
+
+  // 3. Cybersecurity check: Bob (or unauthenticated guest) CANNOT sync Alice's SSO run or hijack Alice's runId
+  const bobHijack = reconcileScoreBatch(
+    step1.nextScores,
+    [
+      {
+        clientRunId: 'run_alice_offline_003',
+        ownerType: 'sso',
+        ownerSub: 'auth0|alice-001',
+        gameSlug: 'taktik-2048',
+        playerName: 'Bob',
+        score: 1200,
+        metricLabel: 'Ubin 256',
+      },
+      {
+        clientRunId: runA1,
+        ownerType: 'sso',
+        ownerSub: 'auth0|bob-002',
+        gameSlug: 'kata-nusantara',
+        playerName: 'Bob',
+        score: 9000,
+        metricLabel: 'Hijack',
+      },
+    ],
+    { sub: 'auth0|bob-002', name: 'Bob Verified' }
+  );
+  assert.equal(bobHijack.insertedCount, 0);
+  assert.equal(bobHijack.acks[0].status, 'rejected');
+  assert.equal(bobHijack.acks[0].reason, 'OWNERSHIP_MISMATCH');
+  assert.equal(bobHijack.acks[1].status, 'rejected');
+  assert.equal(bobHijack.acks[1].reason, 'OWNERSHIP_CONFLICT');
+
+  // 4. Unauthenticated SSO claim is rejected with AUTH_REQUIRED, while guest score syncs freely
+  const mixedGuest = reconcileScoreBatch(
+    step1.nextScores,
+    [
+      {
+        clientRunId: 'run_sso_no_token_001',
+        ownerType: 'sso',
+        ownerSub: 'auth0|alice-001',
+        gameSlug: 'neon-orbit',
+        score: 500,
+      },
+      {
+        clientRunId: 'run_guest_free_001',
+        ownerType: 'guest',
+        gameSlug: 'neon-orbit',
+        playerName: 'Pemain Tamu',
+        score: 750,
+        metricLabel: 'Poin',
+        createdAt: '2026-11-27T10:30:00.000Z',
+      },
+    ],
+    null
+  );
+  assert.equal(mixedGuest.insertedCount, 1);
+  assert.equal(mixedGuest.acks[0].reason, 'AUTH_REQUIRED');
+  assert.equal(mixedGuest.acks[1].status, 'accepted');
+  assert.equal(mixedGuest.acks[1].entry?.ownerType, 'guest');
+
+  // 5. Merging local pending scores strictly scoped to active owner preserves pending status
+  const bobPending: PendingScoreRecord[] = [
+    {
+      storageKey: `${bobPart.ownerKey}::run_bob_pending_01`,
+      clientRunId: 'run_bob_pending_01',
+      ownerKey: bobPart.ownerKey,
+      ownerType: 'sso',
+      ownerSub: bobPart.ownerSub,
+      gameSlug: 'racik-teh-rempah',
+      playerName: 'Bob Verified',
+      score: 340,
+      metricLabel: 'Skor',
+      createdAt: '2026-11-27T11:00:00.000Z',
+      attempts: 0,
+    },
+  ];
+  const mergedForBob = mergeLocalAndServerScores(mixedGuest.nextScores, bobPending);
+  assert.equal(mergedForBob[0].clientRunId, 'run_bob_pending_01');
+  assert.equal(mergedForBob[0].syncStatus, 'pending');
+  assert.equal(mergedForBob.length, 4);
+});
+
+
 
 
 

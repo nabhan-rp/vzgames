@@ -3,12 +3,15 @@ import {
   ArrowRight,
   ChevronLeft,
   ChevronRight,
+  CloudOff,
+  CloudUpload,
   ExternalLink,
   Eye,
   Globe,
   Moon,
   Play,
   Plus,
+  RefreshCw,
   Search,
   Sun,
   Trophy,
@@ -30,7 +33,9 @@ import {
   type CatalogPageSize,
 } from '../utils/catalogPagination';
 import { GAME_CATEGORY_LIST } from '../utils/gameRecordMapper';
+import type { LeaderboardSyncState } from '../utils/leaderboardSyncService';
 import { resolveGameDestination } from '../utils/routingEngine';
+import { soundEngine } from '../utils/soundEngine';
 import { AudioMixerControl } from './AudioMixerControl';
 import { GameIcon } from './GameIcon';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -50,6 +55,8 @@ interface PortalHubViewProps {
   onToggleSeniorMode: () => void;
   games: GameRecord[];
   scores: ScoreEntry[];
+  syncState?: LeaderboardSyncState;
+  onSyncNow?: () => void;
   dailyChallenge: DailyChallenge;
   dailyCompleted: boolean;
   simulatedHost: string;
@@ -78,6 +85,8 @@ export function PortalHubView({
   onToggleSeniorMode,
   games,
   scores,
+  syncState,
+  onSyncNow,
   dailyChallenge,
   dailyCompleted,
   simulatedHost,
@@ -444,7 +453,10 @@ export function PortalHubView({
         >
           <button
             type="button"
-            onClick={() => setCategoryFilter('all')}
+            onClick={() => {
+              setCategoryFilter('all');
+              soundEngine.speakMenuCue('menu_filter_genre');
+            }}
             aria-pressed={categoryFilter === 'all'}
             className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               categoryFilter === 'all'
@@ -460,7 +472,10 @@ export function PortalHubView({
               <button
                 key={cat}
                 type="button"
-                onClick={() => setCategoryFilter(cat)}
+                onClick={() => {
+                  setCategoryFilter(cat);
+                  soundEngine.speakMenuCue('menu_filter_genre');
+                }}
                 aria-pressed={active}
                 className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   active
@@ -704,16 +719,68 @@ export function PortalHubView({
         )}
       </section>
 
-      {/* Compact Recent Scores Table */}
+      {/* Compact Recent Scores Table with Local-First Sync Status */}
       <section aria-label={t.hub.leaderboardTitle} className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <Trophy className="w-4 h-4 text-blue-600 dark:text-blue-400" />
             <span>{t.hub.leaderboardTitle}</span>
           </h2>
-          <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
-            games.vz.gay · D1 Leaderboard
-          </span>
+
+          <div
+            data-testid="leaderboard-sync-status"
+            className="flex flex-wrap items-center gap-2.5 text-xs text-slate-500 dark:text-slate-400"
+          >
+            {syncState?.connectionState === 'offline' ? (
+              <span className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-300 font-medium">
+                <CloudOff className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {lang === 'id' ? 'Mode Offline' : 'Offline Cache'}
+                  {syncState.pendingCount > 0
+                    ? ` · ${syncState.pendingCount} ${lang === 'id' ? 'menunggu sinkron' : 'pending'}`
+                    : ''}
+                </span>
+              </span>
+            ) : syncState?.isSyncing ? (
+              <span className="inline-flex items-center gap-1.5 text-blue-600 dark:text-blue-400 font-medium">
+                <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                <span>{lang === 'id' ? 'Menyinkronkan...' : 'Syncing...'}</span>
+              </span>
+            ) : syncState && syncState.pendingCount > 0 ? (
+              <span className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-300 font-medium font-mono tabular-nums">
+                <CloudUpload className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {lang === 'id'
+                    ? `${syncState.pendingCount} menunggu sinkron`
+                    : `${syncState.pendingCount} pending sync`}
+                </span>
+              </span>
+            ) : (
+              <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
+                games.vz.gay ·{' '}
+                {syncState?.connectionState === 'online'
+                  ? lang === 'id'
+                    ? 'Tersinkron (WebSocket)'
+                    : 'Synced (WebSocket)'
+                  : 'D1 Leaderboard'}
+              </span>
+            )}
+
+            {onSyncNow &&
+              syncState &&
+              (syncState.pendingCount > 0 || Boolean(syncState.lastError)) && (
+                <button
+                  type="button"
+                  data-testid="leaderboard-sync-now-btn"
+                  disabled={syncState.isSyncing || syncState.connectionState === 'offline'}
+                  onClick={onSyncNow}
+                  className="min-h-[34px] px-2.5 py-1 rounded-lg border border-slate-200 dark:border-[#2A3040] bg-white dark:bg-[#13161C] text-xs font-semibold text-slate-800 dark:text-slate-100 hover:border-blue-500 disabled:opacity-45 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>{lang === 'id' ? 'Sinkronkan' : 'Sync Now'}</span>
+                </button>
+              )}
+          </div>
         </div>
 
         <div className="rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] overflow-x-auto">
@@ -741,7 +808,17 @@ export function PortalHubView({
                       {matched ? matched.title : sc.gameSlug}
                     </td>
                     <td className="py-2.5 px-4 text-xs text-slate-500 dark:text-slate-400">
-                      {sc.metricLabel}
+                      <span>{sc.metricLabel}</span>
+                      {sc.syncStatus === 'pending' && (
+                        <span className="ml-1.5 text-amber-700 dark:text-amber-300 font-medium">
+                          · {lang === 'id' ? 'Menunggu sinkron' : 'Pending sync'}
+                        </span>
+                      )}
+                      {sc.syncStatus === 'failed' && (
+                        <span className="ml-1.5 text-rose-600 dark:text-rose-400 font-medium">
+                          · {lang === 'id' ? 'Perlu sinkron ulang' : 'Retry needed'}
+                        </span>
+                      )}
                     </td>
                     <td className="py-2.5 px-4 text-right font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
                       {sc.score.toLocaleString(lang === 'id' ? 'id-ID' : 'en-US')}

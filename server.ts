@@ -29,6 +29,10 @@ import {
   resolveSenderConfig,
   sendBrevoAbuseEmails,
 } from './src/utils/brevoAbuseMailer';
+import {
+  reconcileScoreBatch,
+  type IncomingScoreSyncItem,
+} from './src/utils/leaderboardReconciler';
 
 const PORT = Number(process.env.PORT) || 3000;
 const AUTH0_DOMAIN = process.env.AUTH0_DOMAIN || 'accounts.vz.gay';
@@ -628,38 +632,86 @@ async function startServer() {
   });
 
   // -------------------------------------------------------------------------
-  // Scores API
+  // Scores API & Local-First Batch Sync (Idempotent + SSO Ownership Enforced)
   // -------------------------------------------------------------------------
+  const leaderboardSockets = new Set<WebSocket>();
+  const broadcastLeaderboardUpdate = () => {
+    if (leaderboardSockets.size === 0) return;
+    const frame = JSON.stringify({
+      type: 'leaderboard:update',
+      scores: store.scores.slice(0, 40),
+    });
+    for (const sock of leaderboardSockets) {
+      if (sock.readyState === WebSocket.OPEN) {
+        sock.send(frame);
+      }
+    }
+  };
+
   app.get('/api/scores', (req, res) => {
     const slug = req.query.gameSlug ? normalizeSlug(String(req.query.gameSlug)) : null;
     const filtered = slug ? store.scores.filter((s) => s.gameSlug === slug) : store.scores;
-    res.json({ scores: filtered.slice(0, 30) });
+    res.json({ scores: filtered.slice(0, 40) });
   });
 
-  app.post('/api/scores', (req, res) => {
-    const body = req.body || {};
-    const gameSlug = normalizeSlug(String(body.gameSlug || ''));
-    const playerName = String(body.playerName || 'Pemain Tamu').trim().slice(0, 48) || 'Pemain Tamu';
-    const score = Math.max(0, Math.min(10000000, Math.round(Number(body.score) || 0)));
-    const metricLabel = String(body.metricLabel || 'Poin').trim().slice(0, 32) || 'Poin';
-
-    if (!gameSlug) {
-      res.status(400).json({ error: 'gameSlug wajib diisi.' });
+  app.post('/api/scores', async (req, res) => {
+    const body = (req.body || {}) as IncomingScoreSyncItem;
+    const actor = await resolveActor(req);
+    const result = reconcileScoreBatch(
+      store.scores,
+      [body],
+      actor ? { sub: actor.sub, name: actor.name } : null,
+      { idFactory: () => `sc-${crypto.randomUUID().slice(0, 10)}` }
+    );
+    const ack = result.acks[0];
+    if (!ack || ack.status === 'rejected') {
+      const status =
+        ack?.reason === 'AUTH_REQUIRED'
+          ? 401
+          : ack?.reason === 'OWNERSHIP_MISMATCH'
+          ? 403
+          : ack?.reason === 'OWNERSHIP_CONFLICT'
+          ? 409
+          : 400;
+      res.status(status).json({ error: ack?.reason || 'Data skor tidak valid.' });
       return;
     }
 
-    const entry: ScoreEntry = {
-      id: `sc-${crypto.randomUUID().slice(0, 10)}`,
-      gameSlug,
-      playerName,
-      score,
-      metricLabel,
-      createdAt: new Date().toISOString(),
-    };
-    store.scores.unshift(entry);
-    store.scores = store.scores.slice(0, 100);
-    saveStore(store);
-    res.status(201).json({ ok: true, entry, score: entry });
+    if (result.insertedCount > 0) {
+      store.scores = result.nextScores;
+      saveStore(store);
+      broadcastLeaderboardUpdate();
+    }
+    res.status(ack.status === 'duplicate' ? 200 : 201).json({
+      ok: true,
+      duplicate: ack.status === 'duplicate',
+      entry: ack.entry,
+      score: ack.entry,
+    });
+  });
+
+  app.post('/api/scores/sync', async (req, res) => {
+    const entries = Array.isArray(req.body?.entries)
+      ? (req.body.entries as IncomingScoreSyncItem[])
+      : [];
+    const actor = await resolveActor(req);
+    const result = reconcileScoreBatch(
+      store.scores,
+      entries,
+      actor ? { sub: actor.sub, name: actor.name } : null,
+      { idFactory: () => `sc-${crypto.randomUUID().slice(0, 10)}` }
+    );
+    if (result.insertedCount > 0) {
+      store.scores = result.nextScores;
+      saveStore(store);
+      broadcastLeaderboardUpdate();
+    }
+    res.json({
+      ok: true,
+      insertedCount: result.insertedCount,
+      acks: result.acks,
+      scores: store.scores.slice(0, 40),
+    });
   });
 
   // -------------------------------------------------------------------------
@@ -983,12 +1035,88 @@ async function startServer() {
     });
   });
 
+  // -------------------------------------------------------------------------
+  // Real-Time Local-First Leaderboard Sync WebSocket Server (/ws/leaderboard)
+  // Automatically reconciles queued offline runs on reconnect with SSO ownership checks
+  // -------------------------------------------------------------------------
+  const leaderboardWss = new WebSocketServer({ noServer: true });
+  leaderboardWss.on('connection', (ws) => {
+    leaderboardSockets.add(ws);
+
+    ws.on('message', (raw) => {
+      void (async () => {
+        try {
+          const text = String(raw || '{}');
+          if (text.length > 65_536) return;
+          const msg = JSON.parse(text) as {
+            type?: string;
+            ownerKey?: string;
+            authToken?: string;
+            entries?: IncomingScoreSyncItem[];
+          };
+
+          if (msg.type === 'leaderboard:hello') {
+            ws.send(
+              JSON.stringify({
+                type: 'leaderboard:snapshot',
+                scores: store.scores.slice(0, 40),
+              })
+            );
+            return;
+          }
+
+          if (msg.type === 'leaderboard:ping') {
+            ws.send(JSON.stringify({ type: 'leaderboard:pong', ts: Date.now() }));
+            return;
+          }
+
+          if (msg.type === 'leaderboard:sync_batch') {
+            const entries = Array.isArray(msg.entries) ? msg.entries : [];
+            const actor = await resolveWsTokenActor(msg.authToken);
+            const result = reconcileScoreBatch(
+              store.scores,
+              entries,
+              actor ? { sub: actor.sub, name: actor.name } : null,
+              { idFactory: () => `sc-${crypto.randomUUID().slice(0, 10)}` }
+            );
+            if (result.insertedCount > 0) {
+              store.scores = result.nextScores;
+              saveStore(store);
+              broadcastLeaderboardUpdate();
+            }
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(
+                JSON.stringify({
+                  type: 'leaderboard:sync_ack',
+                  ownerKey: typeof msg.ownerKey === 'string' ? msg.ownerKey.slice(0, 140) : undefined,
+                  insertedCount: result.insertedCount,
+                  acks: result.acks,
+                  scores: store.scores.slice(0, 40),
+                })
+              );
+            }
+          }
+        } catch {
+          // Ignore malformed leaderboard sync frames
+        }
+      })();
+    });
+
+    ws.on('close', () => {
+      leaderboardSockets.delete(ws);
+    });
+  });
+
   httpServer.on('upgrade', (req, socket, head) => {
     try {
       const reqUrl = new URL(req.url || '/', 'http://localhost');
       if (reqUrl.pathname === '/ws/multiplayer') {
         wss.handleUpgrade(req, socket, head, (ws) => {
           wss.emit('connection', ws, req);
+        });
+      } else if (reqUrl.pathname === '/ws/leaderboard') {
+        leaderboardWss.handleUpgrade(req, socket, head, (ws) => {
+          leaderboardWss.emit('connection', ws, req);
         });
       }
     } catch {

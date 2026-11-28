@@ -104,7 +104,27 @@ export type BuiltinGameKey =
   | 'jembatan-lima-bahasa'
   | 'pola-gamelan-oud'
   | 'bandar-rempah-kopi'
-  | 'hikayat-dua-samudra';
+  | 'hikayat-dua-samudra'
+  | 'layang-angin-senja'
+  | 'panah-surya-oasis'
+  | 'kapal-pinisi-badai'
+  | 'catur-benteng-keraton'
+  | 'kartu-sultan-pasar'
+  | 'domino-bintang-lima'
+  | 'jelajah-herbal-rempah'
+  | 'hitung-hisab-kilat'
+  | 'racik-teh-rempah'
+  | 'kolam-koi-teratai'
+  | 'gerbang-sandi-astrolab'
+  | 'labirin-cahaya-cermin'
+  | 'peribahasa-lima-basa'
+  | 'susun-aksara-pasar'
+  | 'pasangan-motif-tenun'
+  | 'jejak-bintang-pelaut'
+  | 'kebun-kurma-cengkeh'
+  | 'bengkel-batik-keramik'
+  | 'musafir-seribu-kota'
+  | 'sidang-penjaga-pustaka';
 
 export interface GameRecord {
   id: string;
@@ -144,12 +164,16 @@ export interface GameRecord {
 
 export interface ScoreEntry {
   id: string;
+  clientRunId?: string;
   gameSlug: string;
   playerName: string;
   playerSub?: string;
+  ownerType?: 'sso' | 'guest';
+  ownerKey?: string;
   score: number;
   metricLabel: string;
   createdAt: string;
+  syncStatus?: 'synced' | 'pending' | 'failed';
 }
 
 export interface DailyChallenge {

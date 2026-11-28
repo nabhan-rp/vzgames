@@ -86,9 +86,72 @@ import {
   type SilkCaravanState,
   type TwoSeasChronicleState,
 } from './culturalTripleEngines';
+import {
+  applyAnagramSubmit,
+  applyAstrolabeGuess,
+  applyAtelierAction,
+  applyDominoMove,
+  applyHisabAnswer,
+  applyKiteDashClaim,
+  applyKoiPondPlace,
+  applyMirrorToggle,
+  applyOrchardAction,
+  applyPalaceKeepMove,
+  applyPinisiAction,
+  applyStarMemorySubmit,
+  applySultanBid,
+  applySunbowShot,
+  applyTeaBrewSubmit,
+  applyWave2NarrativeVote,
+  applyWave2QuizAnswer,
+  applyWeavingPairPick,
+  createAnagramDuelState,
+  createAstrolabeLockState,
+  createAtelierState,
+  createDominoStarState,
+  createHisabSprintState,
+  createKiteDashState,
+  createKoiPondState,
+  createMirrorGridState,
+  createOrchardState,
+  createPalaceKeepState,
+  createPinisiArmadaState,
+  createStarMemoryState,
+  createSultanAuctionState,
+  createSunbowOasisState,
+  createTeaBrewState,
+  createWave2NarrativeState,
+  createWave2QuizState,
+  createWeavingMemoryState,
+  type AnagramDuelState,
+  type AstrolabeLockState,
+  type AtelierAction,
+  type AtelierState,
+  type BowPower,
+  type DominoStarState,
+  type HisabSprintState,
+  type KiteDashState,
+  type KoiPondState,
+  type MirrorGridState,
+  type OrchardAction,
+  type OrchardState,
+  type PalaceKeepState,
+  type PalacePieceKind,
+  type PinisiAction,
+  type PinisiArmadaState,
+  type PondItemKind,
+  type StarMemoryState,
+  type SultanAuctionState,
+  type SunbowOasisState,
+  type TeaBrewState,
+  type Wave2NarrativeState,
+  type Wave2QuizState,
+  type WeavingMemoryState,
+} from './culturalWave2Engines';
 
 export * from './tripleModeEngines';
 export * from './culturalTripleEngines';
+export * from './culturalWave2Engines';
 
 export type MultiplayerGameType =
   | 'tic-tac-toe-duel'
@@ -123,6 +186,26 @@ export type MultiplayerGameType =
   | 'pola-gamelan-oud'
   | 'bandar-rempah-kopi'
   | 'hikayat-dua-samudra'
+  | 'layang-angin-senja'
+  | 'panah-surya-oasis'
+  | 'kapal-pinisi-badai'
+  | 'catur-benteng-keraton'
+  | 'kartu-sultan-pasar'
+  | 'domino-bintang-lima'
+  | 'jelajah-herbal-rempah'
+  | 'hitung-hisab-kilat'
+  | 'racik-teh-rempah'
+  | 'kolam-koi-teratai'
+  | 'gerbang-sandi-astrolab'
+  | 'labirin-cahaya-cermin'
+  | 'peribahasa-lima-basa'
+  | 'susun-aksara-pasar'
+  | 'pasangan-motif-tenun'
+  | 'jejak-bintang-pelaut'
+  | 'kebun-kurma-cengkeh'
+  | 'bengkel-batik-keramik'
+  | 'musafir-seribu-kota'
+  | 'sidang-penjaga-pustaka'
   | 'community-custom';
 
 export type PlayerSeat = 1 | 2;
@@ -294,6 +377,126 @@ export const MULTIPLAYER_GAME_CONFIG: Record<
     maxPlayers: 8,
     labelId: '2–8 Pemain Utusan',
     labelEn: '2–8P Chronicle',
+  },
+  'layang-angin-senja': {
+    minPlayers: 2,
+    maxPlayers: 4,
+    labelId: '2–4 Pemain Layang',
+    labelEn: '2–4P Kite Dash',
+  },
+  'panah-surya-oasis': {
+    minPlayers: 2,
+    maxPlayers: 4,
+    labelId: '2–4 Pemain Panah',
+    labelEn: '2–4P Archery',
+  },
+  'kapal-pinisi-badai': {
+    minPlayers: 2,
+    maxPlayers: 4,
+    labelId: '2–4 Pemain Pinisi',
+    labelEn: '2–4P Armada',
+  },
+  'catur-benteng-keraton': {
+    minPlayers: 2,
+    maxPlayers: 4,
+    labelId: '2–4 Pemain Keraton',
+    labelEn: '2–4P Palace',
+  },
+  'kartu-sultan-pasar': {
+    minPlayers: 2,
+    maxPlayers: 4,
+    labelId: '2–4 Pemain Lelang',
+    labelEn: '2–4P Auction',
+  },
+  'domino-bintang-lima': {
+    minPlayers: 2,
+    maxPlayers: 4,
+    labelId: '2–4 Pemain Domino',
+    labelEn: '2–4P Dominoes',
+  },
+  'jelajah-herbal-rempah': {
+    minPlayers: 2,
+    maxPlayers: 6,
+    labelId: '2–6 Pemain Rempah',
+    labelEn: '2–6P Botanical',
+  },
+  'hitung-hisab-kilat': {
+    minPlayers: 2,
+    maxPlayers: 6,
+    labelId: '2–6 Pemain Hisab',
+    labelEn: '2–6P Al-Jabr',
+  },
+  'racik-teh-rempah': {
+    minPlayers: 2,
+    maxPlayers: 4,
+    labelId: '2–4 Pemain Kedai',
+    labelEn: '2–4P Tea House',
+  },
+  'kolam-koi-teratai': {
+    minPlayers: 2,
+    maxPlayers: 4,
+    labelId: '2–4 Pemain Kolam',
+    labelEn: '2–4P Zen Pond',
+  },
+  'gerbang-sandi-astrolab': {
+    minPlayers: 2,
+    maxPlayers: 4,
+    labelId: '2–4 Pemain Astrolab',
+    labelEn: '2–4P Astrolabe',
+  },
+  'labirin-cahaya-cermin': {
+    minPlayers: 2,
+    maxPlayers: 4,
+    labelId: '2–4 Pemain Cermin',
+    labelEn: '2–4P Mirrors',
+  },
+  'peribahasa-lima-basa': {
+    minPlayers: 2,
+    maxPlayers: 6,
+    labelId: '2–6 Pemain Peribahasa',
+    labelEn: '2–6P Proverbs',
+  },
+  'susun-aksara-pasar': {
+    minPlayers: 2,
+    maxPlayers: 6,
+    labelId: '2–6 Pemain Anagram',
+    labelEn: '2–6P Anagrams',
+  },
+  'pasangan-motif-tenun': {
+    minPlayers: 2,
+    maxPlayers: 4,
+    labelId: '2–4 Pemain Tenun',
+    labelEn: '2–4P Motifs',
+  },
+  'jejak-bintang-pelaut': {
+    minPlayers: 2,
+    maxPlayers: 4,
+    labelId: '2–4 Pemain Bintang',
+    labelEn: '2–4P Stars',
+  },
+  'kebun-kurma-cengkeh': {
+    minPlayers: 2,
+    maxPlayers: 6,
+    labelId: '2–6 Pemain Kebun',
+    labelEn: '2–6P Orchard',
+  },
+  'bengkel-batik-keramik': {
+    minPlayers: 2,
+    maxPlayers: 6,
+    labelId: '2–6 Pemain Sanggar',
+    labelEn: '2–6P Atelier',
+  },
+  'musafir-seribu-kota': {
+    minPlayers: 2,
+    maxPlayers: 8,
+    labelId: '2–8 Pemain Musafir',
+    labelEn: '2–8P Caravan',
+  },
+  'sidang-penjaga-pustaka': {
+    minPlayers: 2,
+    maxPlayers: 8,
+    labelId: '2–8 Pemain Pustaka',
+    labelEn: '2–8P Library',
   },
   'community-custom': {
     minPlayers: 2,
@@ -1999,6 +2202,93 @@ export class MultiplayerRoomManager {
         return createTwoSeasChronicleState(
           playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Utusan 2' }]
         );
+      case 'layang-angin-senja':
+        return createKiteDashState(
+          playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Pelayang 2' }],
+          Date.now()
+        );
+      case 'panah-surya-oasis':
+        return createSunbowOasisState(
+          playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Pemanah 2' }]
+        );
+      case 'kapal-pinisi-badai':
+        return createPinisiArmadaState(
+          playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Nakhoda 2' }]
+        );
+      case 'catur-benteng-keraton':
+        return createPalaceKeepState(
+          playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Panglima 2' }]
+        );
+      case 'kartu-sultan-pasar':
+        return createSultanAuctionState(
+          playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Saudagar 2' }]
+        );
+      case 'domino-bintang-lima':
+        return createDominoStarState(
+          playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Pemain 2' }]
+        );
+      case 'jelajah-herbal-rempah':
+        return createWave2QuizState(
+          playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Cendekia 2' }],
+          'herbs'
+        );
+      case 'hitung-hisab-kilat':
+        return createHisabSprintState(
+          playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Ahli Hisab 2' }]
+        );
+      case 'racik-teh-rempah':
+        return createTeaBrewState(
+          playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Peracik 2' }]
+        );
+      case 'kolam-koi-teratai':
+        return createKoiPondState(
+          playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Penata 2' }]
+        );
+      case 'gerbang-sandi-astrolab':
+        return createAstrolabeLockState(
+          playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Pengamat 2' }],
+          Date.now()
+        );
+      case 'labirin-cahaya-cermin':
+        return createMirrorGridState(
+          playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Penjaga 2' }]
+        );
+      case 'peribahasa-lima-basa':
+        return createWave2QuizState(
+          playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Pujangga 2' }],
+          'proverbs'
+        );
+      case 'susun-aksara-pasar':
+        return createAnagramDuelState(
+          playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Aksara 2' }]
+        );
+      case 'pasangan-motif-tenun':
+        return createWeavingMemoryState(
+          playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Penenun 2' }],
+          Date.now()
+        );
+      case 'jejak-bintang-pelaut':
+        return createStarMemoryState(
+          playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Pelaut 2' }]
+        );
+      case 'kebun-kurma-cengkeh':
+        return createOrchardState(
+          playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Pekebun 2' }]
+        );
+      case 'bengkel-batik-keramik':
+        return createAtelierState(
+          playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Perajin 2' }]
+        );
+      case 'musafir-seribu-kota':
+        return createWave2NarrativeState(
+          playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Musafir 2' }],
+          'traveler'
+        );
+      case 'sidang-penjaga-pustaka':
+        return createWave2NarrativeState(
+          playersList.length >= 2 ? playersList : [...playersList, { seat: 2, name: 'Penjaga 2' }],
+          'library'
+        );
       case 'community-custom': {
         const scores: Record<number, number> = {};
         const names: Record<number, string> = {};
@@ -2161,6 +2451,46 @@ export class MultiplayerRoomManager {
       room.state = createHarborBazaarState(activePlayers);
     } else if (room.gameType === 'hikayat-dua-samudra') {
       room.state = createTwoSeasChronicleState(activePlayers);
+    } else if (room.gameType === 'layang-angin-senja') {
+      room.state = createKiteDashState(activePlayers, Date.now());
+    } else if (room.gameType === 'panah-surya-oasis') {
+      room.state = createSunbowOasisState(activePlayers);
+    } else if (room.gameType === 'kapal-pinisi-badai') {
+      room.state = createPinisiArmadaState(activePlayers);
+    } else if (room.gameType === 'catur-benteng-keraton') {
+      room.state = createPalaceKeepState(activePlayers);
+    } else if (room.gameType === 'kartu-sultan-pasar') {
+      room.state = createSultanAuctionState(activePlayers);
+    } else if (room.gameType === 'domino-bintang-lima') {
+      room.state = createDominoStarState(activePlayers);
+    } else if (room.gameType === 'jelajah-herbal-rempah') {
+      room.state = createWave2QuizState(activePlayers, 'herbs');
+    } else if (room.gameType === 'hitung-hisab-kilat') {
+      room.state = createHisabSprintState(activePlayers);
+    } else if (room.gameType === 'racik-teh-rempah') {
+      room.state = createTeaBrewState(activePlayers);
+    } else if (room.gameType === 'kolam-koi-teratai') {
+      room.state = createKoiPondState(activePlayers);
+    } else if (room.gameType === 'gerbang-sandi-astrolab') {
+      room.state = createAstrolabeLockState(activePlayers, Date.now());
+    } else if (room.gameType === 'labirin-cahaya-cermin') {
+      room.state = createMirrorGridState(activePlayers);
+    } else if (room.gameType === 'peribahasa-lima-basa') {
+      room.state = createWave2QuizState(activePlayers, 'proverbs');
+    } else if (room.gameType === 'susun-aksara-pasar') {
+      room.state = createAnagramDuelState(activePlayers);
+    } else if (room.gameType === 'pasangan-motif-tenun') {
+      room.state = createWeavingMemoryState(activePlayers, Date.now());
+    } else if (room.gameType === 'jejak-bintang-pelaut') {
+      room.state = createStarMemoryState(activePlayers);
+    } else if (room.gameType === 'kebun-kurma-cengkeh') {
+      room.state = createOrchardState(activePlayers);
+    } else if (room.gameType === 'bengkel-batik-keramik') {
+      room.state = createAtelierState(activePlayers);
+    } else if (room.gameType === 'musafir-seribu-kota') {
+      room.state = createWave2NarrativeState(activePlayers, 'traveler');
+    } else if (room.gameType === 'sidang-penjaga-pustaka') {
+      room.state = createWave2NarrativeState(activePlayers, 'library');
     } else if (room.gameType === 'community-custom') {
       const cur = (room.state || {}) as {
         gameSlug?: string;
@@ -2501,6 +2831,91 @@ export class MultiplayerRoomManager {
     } else if (room.gameType === 'hikayat-dua-samudra') {
       nextState = applyTwoSeasVote(
         room.state as TwoSeasChronicleState,
+        seat,
+        Number(action.choiceIdx)
+      );
+    } else if (room.gameType === 'layang-angin-senja') {
+      nextState = applyKiteDashClaim(room.state as KiteDashState, seat, Number(action.cellIdx));
+    } else if (room.gameType === 'panah-surya-oasis') {
+      const pwr: BowPower =
+        action.power === 'low' || action.power === 'high' ? action.power : 'mid';
+      nextState = applySunbowShot(room.state as SunbowOasisState, seat, pwr);
+    } else if (room.gameType === 'kapal-pinisi-badai') {
+      const cmd = String(action.action || 'broadside') as PinisiAction;
+      nextState = applyPinisiAction(room.state as PinisiArmadaState, seat, cmd);
+    } else if (room.gameType === 'catur-benteng-keraton') {
+      const piece = String(action.piece || 'sentry') as PalacePieceKind;
+      nextState = applyPalaceKeepMove(
+        room.state as PalaceKeepState,
+        seat,
+        Number(action.cellIdx),
+        piece
+      );
+    } else if (room.gameType === 'kartu-sultan-pasar') {
+      nextState = applySultanBid(room.state as SultanAuctionState, seat, Number(action.cardValue));
+    } else if (room.gameType === 'domino-bintang-lima') {
+      if (action.kind === 'draw_pass') {
+        nextState = applyDominoMove(room.state as DominoStarState, seat, { kind: 'draw_pass' });
+      } else {
+        const side = action.side === 'left' ? 'left' : 'right';
+        nextState = applyDominoMove(room.state as DominoStarState, seat, {
+          kind: 'play',
+          tileIdx: Number(action.tileIdx),
+          side,
+        });
+      }
+    } else if (
+      room.gameType === 'jelajah-herbal-rempah' ||
+      room.gameType === 'peribahasa-lima-basa'
+    ) {
+      nextState = applyWave2QuizAnswer(room.state as Wave2QuizState, seat, Number(action.choiceIdx));
+    } else if (room.gameType === 'hitung-hisab-kilat') {
+      nextState = applyHisabAnswer(room.state as HisabSprintState, seat, Number(action.value));
+    } else if (room.gameType === 'racik-teh-rempah') {
+      const ings = Array.isArray(action.ingredients)
+        ? (action.ingredients as unknown[]).map(String)
+        : [];
+      nextState = applyTeaBrewSubmit(room.state as TeaBrewState, seat, ings);
+    } else if (room.gameType === 'kolam-koi-teratai') {
+      const item = String(action.item || 'lotus') as PondItemKind;
+      nextState = applyKoiPondPlace(room.state as KoiPondState, seat, Number(action.cellIdx), item);
+    } else if (room.gameType === 'gerbang-sandi-astrolab') {
+      const arr = Array.isArray(action.rings) ? (action.rings as number[]).map(Number) : [0, 0, 0];
+      nextState = applyAstrolabeGuess(room.state as AstrolabeLockState, seat, [
+        arr[0] ?? 0,
+        arr[1] ?? 0,
+        arr[2] ?? 0,
+      ]);
+    } else if (room.gameType === 'labirin-cahaya-cermin') {
+      nextState = applyMirrorToggle(room.state as MirrorGridState, seat, Number(action.cellIdx));
+    } else if (room.gameType === 'susun-aksara-pasar') {
+      nextState = applyAnagramSubmit(
+        room.state as AnagramDuelState,
+        seat,
+        Boolean(action.isCorrect)
+      );
+    } else if (room.gameType === 'pasangan-motif-tenun') {
+      nextState = applyWeavingPairPick(
+        room.state as WeavingMemoryState,
+        seat,
+        Number(action.idxA),
+        Number(action.idxB)
+      );
+    } else if (room.gameType === 'jejak-bintang-pelaut') {
+      const cells = Array.isArray(action.cells) ? (action.cells as unknown[]).map(Number) : [];
+      nextState = applyStarMemorySubmit(room.state as StarMemoryState, seat, cells);
+    } else if (room.gameType === 'kebun-kurma-cengkeh') {
+      const act = String(action.action || 'harvest') as OrchardAction;
+      nextState = applyOrchardAction(room.state as OrchardState, seat, act);
+    } else if (room.gameType === 'bengkel-batik-keramik') {
+      const act = String(action.action || 'royal_showcase') as AtelierAction;
+      nextState = applyAtelierAction(room.state as AtelierState, seat, act);
+    } else if (
+      room.gameType === 'musafir-seribu-kota' ||
+      room.gameType === 'sidang-penjaga-pustaka'
+    ) {
+      nextState = applyWave2NarrativeVote(
+        room.state as Wave2NarrativeState,
         seat,
         Number(action.choiceIdx)
       );

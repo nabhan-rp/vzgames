@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  Languages,
+  Mic,
   MousePointerClick,
   Music,
   RotateCcw,
@@ -10,6 +12,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { VOICEOVER_LANGUAGES, VOICEOVER_LANGUAGE_PROFILES } from '../data/voiceoverCatalog';
 import type { Language } from '../types/games';
 import {
   computeAudioPopoverPosition,
@@ -19,6 +22,7 @@ import {
   soundEngine,
   type AudioChannel,
   type AudioMixerState,
+  type VoiceLanguagePreference,
 } from '../utils/soundEngine';
 
 interface AudioMixerControlProps {
@@ -168,6 +172,18 @@ export function AudioMixerControl({
       },
     },
     {
+      key: 'voice',
+      labelId: 'Voiceover & Narasi (5 Bahasa)',
+      labelEn: 'Localized Voiceover (5 Langs)',
+      descId: 'Narasi game & menu (ID, EN, JV, SU, AR)',
+      descEn: 'In-game & menu speech (ID, EN, JV, SU, AR)',
+      icon: Mic,
+      onTest: () => {
+        soundEngine.unlock();
+        soundEngine.speakCue('menu_audio_test', { priority: 'high', forceMenuNarration: true });
+      },
+    },
+    {
       key: 'ui',
       labelId: 'Suara Klik Tombol (UI)',
       labelEn: 'Button Click SFX (UI)',
@@ -183,7 +199,7 @@ export function AudioMixerControl({
 
   const allSilent =
     mixer.muted.master ||
-    (mixer.muted.bgm && mixer.muted.sfx && mixer.muted.ui);
+    (mixer.muted.bgm && mixer.muted.sfx && mixer.muted.ui && mixer.muted.voice);
 
   const mixerBody = (
     <>
@@ -282,6 +298,7 @@ export function AudioMixerControl({
                   {ch.onTest && (
                     <button
                       type="button"
+                      data-testid={`audio-test-${ch.key}`}
                       onClick={ch.onTest}
                       disabled={effectivelyOff}
                       className="min-h-[32px] sm:min-h-[24px] px-2.5 sm:px-2 py-0.5 rounded-md border border-slate-200 dark:border-[#2A3040] text-[11px] sm:text-[10px] font-semibold text-slate-600 dark:text-slate-300 hover:border-blue-500 disabled:opacity-40 cursor-pointer"
@@ -312,6 +329,122 @@ export function AudioMixerControl({
             </div>
           );
         })}
+      </div>
+
+      {/* Localized Voiceover Controls: Language Override, Menu Narration & BGM Ducking */}
+      <div className="pt-3 border-t border-slate-100 dark:border-[#1E232F] space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <label
+            htmlFor="audio-voice-lang-select"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap"
+          >
+            <Languages className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+            <span>{lang === 'id' ? 'Bahasa Voiceover' : 'Voice Language'}</span>
+          </label>
+          <select
+            id="audio-voice-lang-select"
+            data-testid="audio-voice-lang-select"
+            value={mixer.voiceLang}
+            onChange={(e) => {
+              const next = e.target.value as VoiceLanguagePreference;
+              soundEngine.unlock();
+              soundEngine.setVoiceLanguage(next);
+              soundEngine.speakCue('language_switched', { priority: 'high', forceMenuNarration: true });
+            }}
+            className="min-h-[34px] sm:min-h-[28px] px-2 py-1 rounded-lg bg-slate-50 dark:bg-[#171B24] border border-slate-200 dark:border-[#2A3040] text-xs font-medium text-slate-800 dark:text-slate-100 cursor-pointer"
+          >
+            <option value="auto">
+              {lang === 'id'
+                ? `Otomatis (${VOICEOVER_LANGUAGE_PROFILES[mixer.contextLang].shortLabel})`
+                : `Auto (${VOICEOVER_LANGUAGE_PROFILES[mixer.contextLang].shortLabel})`}
+            </option>
+            {VOICEOVER_LANGUAGES.map((code) => (
+              <option key={code} value={code}>
+                {VOICEOVER_LANGUAGE_PROFILES[code].label} ({VOICEOVER_LANGUAGE_PROFILES[code].shortLabel})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
+              {lang === 'id' ? 'Narasi Interaksi Menu' : 'Menu Interaction Narration'}
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              {lang === 'id'
+                ? 'Ucapkan tab, filter & tombol menu'
+                : 'Speak navigation tabs, filters & launches'}
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={mixer.menuNarration}
+            data-testid="audio-menu-narration-toggle"
+            onClick={() => {
+              soundEngine.unlock();
+              const next = !mixer.menuNarration;
+              soundEngine.setMenuNarration(next);
+              if (next) {
+                soundEngine.speakCue('menu_narration_enabled', {
+                  priority: 'high',
+                  forceMenuNarration: true,
+                });
+              }
+            }}
+            className={`min-h-[36px] sm:min-h-[28px] px-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              mixer.menuNarration
+                ? 'bg-blue-600 border-blue-600 text-white'
+                : 'bg-slate-50 dark:bg-[#171B24] border-slate-200 dark:border-[#2A3040] text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            {mixer.menuNarration
+              ? lang === 'id'
+                ? 'Aktif'
+                : 'On'
+              : lang === 'id'
+              ? 'Nonaktif'
+              : 'Off'}
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
+              {lang === 'id' ? 'Auto Ducking BGM' : 'Auto BGM Ducking'}
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              {lang === 'id'
+                ? 'Kecilkan musik latar saat narasi berbicara'
+                : 'Lower background music during voiceover'}
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={mixer.bgmDucking}
+            data-testid="audio-bgm-ducking-toggle"
+            onClick={() => {
+              soundEngine.unlock();
+              soundEngine.setBgmDucking(!mixer.bgmDucking);
+              soundEngine.playToggle(!mixer.bgmDucking);
+            }}
+            className={`min-h-[36px] sm:min-h-[28px] px-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              mixer.bgmDucking
+                ? 'bg-slate-900 dark:bg-blue-600 border-slate-900 dark:border-blue-600 text-white'
+                : 'bg-slate-50 dark:bg-[#171B24] border-slate-200 dark:border-[#2A3040] text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            {mixer.bgmDucking
+              ? lang === 'id'
+                ? 'Aktif'
+                : 'On'
+              : lang === 'id'
+              ? 'Nonaktif'
+              : 'Off'}
+          </button>
+        </div>
       </div>
     </>
   );
