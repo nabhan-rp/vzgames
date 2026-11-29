@@ -118,7 +118,9 @@ export function validateGameSlug(
  * - mini       -> https://games.vz.gay/play/<slug> (stays inside portal subdomain)
  * - standalone -> https://<slug>.game.vz.gay (routes to dedicated *.game.vz.gay sub-subdomain)
  */
-export function resolveGameDestination(game: Pick<GameRecord, 'slug' | 'routingKind' | 'externalSubdomainUrl'>): {
+export function resolveGameDestination(
+  game: Pick<GameRecord, 'slug' | 'routingKind' | 'externalSubdomainUrl' | 'standaloneApproved'>
+): {
   displayHost: string;
   productionUrl: string;
   leavesPortalSubdomain: boolean;
@@ -126,7 +128,7 @@ export function resolveGameDestination(game: Pick<GameRecord, 'slug' | 'routingK
   routeLabelEn: string;
 } {
   const slug = normalizeSlug(game.slug);
-  if (game.routingKind === 'mini') {
+  if (game.routingKind === 'mini' || game.standaloneApproved === false) {
     return {
       displayHost: `${PORTAL_HOST}/play/${slug}`,
       productionUrl: `https://${PORTAL_HOST}/play/${slug}`,

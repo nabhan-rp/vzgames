@@ -276,7 +276,13 @@ import {
   placeMinesSafely,
   revealMinesweeperCell,
 } from './classicGameEngines';
-import { SEED_GAMES, SEED_SCORES } from '../data/seedGames';
+import { CREATOR_STARTER_TEMPLATES, SEED_GAMES, SEED_SCORES } from '../data/seedGames';
+import {
+  applyStandalonePolicyToGame,
+  evaluateStandalonePublishPermission,
+  isValidStandaloneTicketId,
+} from './standalonePolicy';
+import { buildBrevoStandaloneRequestPayloads } from './brevoAbuseMailer';
 import {
   APP_CURRENT_CHANNEL,
   APP_CURRENT_VERSION,
@@ -2882,6 +2888,161 @@ test('offlineCachePolicy: 4 sync profiles, 1500-community-game quota cap, adapti
   );
   assert.deepEqual(newlyAdded, ['community-game-0', 'community-game-1']);
 });
+
+test('standalonePolicy: locks community publishing to /play/$slug by default, enforces admin/whitelist gating, redirects legacy community standalone games, and sanitizes Brevo payloads', () => {
+  // 1. Starter template defaults to safe portal route ('mini') instead of 4th-level *.game.vz.gay
+  assert.equal(CREATOR_STARTER_TEMPLATES[0].routingKind, 'mini');
+
+  const whitelist = [
+    {
+      email: 'partner@vz-community.example',
+      note: 'Advanced Cloudflare SSL configured',
+      approvedAt: '2026-11-29T00:00:00.000Z',
+      approvedBy: ADMIN_OWNER_EMAIL,
+    },
+  ];
+
+  // 2. Permission evaluation: Admin Owner (Auth0), Whitelisted Creator, vs regular community user
+  const adminAllowed = evaluateStandalonePublishPermission(
+    {
+      email: ADMIN_OWNER_EMAIL,
+      sub: 'auth0|owner-1',
+      provider: 'auth0',
+    },
+    ADMIN_OWNER_EMAIL,
+    whitelist,
+    { requireAuth0ForAdmin: true }
+  );
+  assert.equal(adminAllowed.allowed, true);
+  assert.equal(adminAllowed.source, 'admin');
+
+  // Local preview spoofing admin email is blocked when Auth0 is strictly required
+  const spoofedAdmin = evaluateStandalonePublishPermission(
+    {
+      email: ADMIN_OWNER_EMAIL,
+      sub: 'local-preview|spoof',
+      provider: 'local-preview',
+    },
+    ADMIN_OWNER_EMAIL,
+    whitelist,
+    { requireAuth0ForAdmin: true }
+  );
+  assert.equal(spoofedAdmin.allowed, false);
+  assert.equal(spoofedAdmin.source, 'none');
+
+  const whitelistedAllowed = evaluateStandalonePublishPermission(
+    {
+      email: 'PARTNER@vz-community.example',
+      sub: 'auth0|partner-1',
+      provider: 'auth0',
+    },
+    ADMIN_OWNER_EMAIL,
+    whitelist,
+    { requireAuth0ForAdmin: true }
+  );
+  assert.equal(whitelistedAllowed.allowed, true);
+  assert.equal(whitelistedAllowed.source, 'whitelist');
+
+  const communityDenied = evaluateStandalonePublishPermission(
+    {
+      email: 'tk-padu@example.com',
+      sub: 'auth0|community-99',
+      provider: 'auth0',
+    },
+    ADMIN_OWNER_EMAIL,
+    whitelist,
+    { requireAuth0ForAdmin: true }
+  );
+  assert.equal(communityDenied.allowed, false);
+  assert.equal(communityDenied.source, 'none');
+
+  // 3. Legacy unapproved community standalone game is safely redirected to /play/$slug
+  const legacyCommunityGame = {
+    ...SEED_GAMES[0],
+    id: 'game-legacy-comm',
+    slug: 'arena-komunitas-vz',
+    title: 'Arena Komunitas VZ',
+    routingKind: 'standalone' as const,
+    externalSubdomainUrl: 'https://arena-komunitas-vz.game.vz.gay',
+    authorId: 'auth0|community-99',
+    authorName: 'TK Padu Harapan Kita',
+    authorEmail: 'tk-padu@example.com',
+    builtinKey: undefined,
+  };
+  const hardenedLegacy = applyStandalonePolicyToGame(
+    legacyCommunityGame,
+    ADMIN_OWNER_EMAIL,
+    whitelist
+  );
+  assert.equal(hardenedLegacy.routingKind, 'mini');
+  assert.equal(hardenedLegacy.externalSubdomainUrl, undefined);
+  assert.equal(hardenedLegacy.standaloneApproved, false);
+  assert.equal(hardenedLegacy.legacyStandaloneRedirected, true);
+
+  // Destination resolver honors standaloneApproved: false even if caller passes a legacy object
+  const destRedirect = resolveGameDestination({
+    slug: 'arena-komunitas-vz',
+    routingKind: 'standalone',
+    standaloneApproved: false,
+  });
+  assert.equal(destRedirect.leavesPortalSubdomain, false);
+  assert.equal(destRedirect.productionUrl, 'https://games.vz.gay/play/arena-komunitas-vz');
+
+  // 4. First-party official standalone games & whitelisted community games stay standalone
+  const firstPartyStandalone = SEED_GAMES.find((g) => g.routingKind === 'standalone')!;
+  const keptOfficial = applyStandalonePolicyToGame(
+    firstPartyStandalone,
+    ADMIN_OWNER_EMAIL,
+    whitelist
+  );
+  assert.equal(keptOfficial.routingKind, 'standalone');
+  assert.equal(keptOfficial.standaloneApproved, true);
+  assert.equal(keptOfficial.legacyStandaloneRedirected, false);
+
+  const whitelistedStandalone = applyStandalonePolicyToGame(
+    {
+      ...legacyCommunityGame,
+      authorId: 'auth0|partner-1',
+      authorEmail: 'partner@vz-community.example',
+    },
+    ADMIN_OWNER_EMAIL,
+    whitelist
+  );
+  assert.equal(whitelistedStandalone.routingKind, 'standalone');
+  assert.equal(whitelistedStandalone.standaloneApproved, true);
+  assert.equal(whitelistedStandalone.legacyStandaloneRedirected, false);
+
+  // 5. Ticket ID validator & Brevo Standalone Request email sanitization
+  assert.equal(isValidStandaloneTicketId('VZS-2026-AB12CD'), true);
+  assert.equal(isValidStandaloneTicketId('VZS-2026-../../etc'), false);
+  assert.equal(isValidStandaloneTicketId('VZA-2026-AB12CD'), false);
+
+  const brevoPayloads = buildBrevoStandaloneRequestPayloads(
+    {
+      ticketId: 'VZS-2026-AB12CD',
+      gameSlug: 'arena-komunitas-vz',
+      gameTitle: 'Arena <script>alert(1)</script>\r\nInjected',
+      requesterName: 'TK <b>Padu</b>',
+      requesterEmail: 'tk-padu@example.com',
+      reason: 'Butuh subdomain khusus untuk turnamen sekolah <img src=x onerror=alert(1)>',
+      status: 'pending',
+      submittedAt: '2026-11-29T01:00:00.000Z',
+    },
+    {
+      apiKey: 'xkeysib-test',
+      senderEmail: 'noreply@imy.li',
+      senderName: 'VZ Games Studio',
+      moderationRecipients: 'abuse@imy.li,legal@vz.gay',
+    }
+  );
+  assert.equal(brevoPayloads.adminPayload.subject.includes('\r'), false);
+  assert.equal(brevoPayloads.adminPayload.subject.includes('\n'), false);
+  assert.equal(brevoPayloads.adminPayload.htmlContent.includes('<script>'), false);
+  assert.equal(brevoPayloads.adminPayload.htmlContent.includes('&lt;script&gt;'), true);
+  assert.equal(brevoPayloads.requesterPayload.to[0].email, 'tk-padu@example.com');
+  assert.ok(brevoPayloads.adminPayload.to.some((t) => t.email === 'abuse@imy.li'));
+});
+
 
 
 

@@ -351,6 +351,12 @@ export function normalizeGameRecord(
     playsCount,
     avgMinutes,
     featured,
+    standaloneApproved:
+      typeof row.standaloneApproved === 'boolean' ? row.standaloneApproved : undefined,
+    legacyStandaloneRedirected:
+      typeof row.legacyStandaloneRedirected === 'boolean'
+        ? row.legacyStandaloneRedirected
+        : undefined,
     createdAt: asString(row.createdAt ?? row.created_at, nowIso) || nowIso,
     updatedAt: asString(row.updatedAt ?? row.updated_at, nowIso) || nowIso,
   };

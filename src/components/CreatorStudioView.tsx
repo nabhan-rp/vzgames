@@ -14,6 +14,7 @@ import {
   Gamepad2,
   Globe,
   Layers,
+  Lock,
   Monitor,
   Music,
   Package,
@@ -25,6 +26,7 @@ import {
   RefreshCw,
   Repeat,
   Save,
+  Send,
   Settings,
   ShieldCheck,
   Smartphone,
@@ -45,6 +47,8 @@ import type {
   GameRecord,
   GameRoutingKind,
   Language,
+  StandaloneAccessRequestRecord,
+  StandaloneAccessStatus,
 } from '../types/games';
 import {
   MAX_GAME_BUNDLE_BYTES,
@@ -87,12 +91,14 @@ import {
 import { AudioMixerControl } from './AudioMixerControl';
 import { StudioVisualCanvas } from './studio/StudioVisualCanvas';
 import { StudioLogicBlocks } from './studio/StudioLogicBlocks';
+import { StandaloneRequestModal } from './studio/StandaloneRequestModal';
 
 interface CreatorStudioViewProps {
   lang: Language;
   user: AuthUser;
   isAdminOwner?: boolean;
   games: GameRecord[];
+  getAccessToken: () => Promise<string | null>;
   onOpenSso: () => void;
   onSaveGame: (
     payload: {
@@ -174,6 +180,7 @@ export function CreatorStudioView({
   user,
   isAdminOwner = false,
   games,
+  getAccessToken,
   onOpenSso,
   onSaveGame,
   onDeleteGame,
@@ -210,12 +217,12 @@ export function CreatorStudioView({
     createDefaultStudioProject('triple')
   );
 
-  // Metadata Form State
+  // Metadata Form State — ALWAYS defaults to 'mini' (/play/$slug) for Cloudflare SSL safety
   const [title, setTitle] = useState('Arena Komunitas VZ');
   const [slug, setSlug] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [description, setDescription] = useState('');
-  const [routingKind, setRoutingKind] = useState<GameRoutingKind>('standalone');
+  const [routingKind, setRoutingKind] = useState<GameRoutingKind>('mini');
   const [category, setCategory] = useState<GameCategory>('arcade_reflex');
   const [audiences, setAudiences] = useState<AudienceSegment[]>(['all_ages', 'kids', 'teens', 'adults', 'seniors']);
   const [seniorFriendly, setSeniorFriendly] = useState(false);
@@ -223,6 +230,75 @@ export function CreatorStudioView({
   const [externalSubdomainUrl, setExternalSubdomainUrl] = useState('');
   const [coverTheme, setCoverTheme] = useState<GameRecord['coverTheme']>('cobalt');
   const [version, setVersion] = useState('1.0.0');
+
+  // Standalone Access Policy State (Admin Owner + Whitelist)
+  const [standaloneAccess, setStandaloneAccess] = useState<StandaloneAccessStatus>({
+    canPublishStandalone: isAdminOwner,
+    source: isAdminOwner ? 'admin' : 'none',
+    myRequests: [],
+  });
+  const [standaloneModalTarget, setStandaloneModalTarget] = useState<{
+    gameId?: string;
+    gameTitle: string;
+    gameSlug: string;
+  } | null>(null);
+
+  const canPublishStandalone = isAdminOwner || standaloneAccess.canPublishStandalone;
+
+  useEffect(() => {
+    let active = true;
+    if (!user.isAuthenticated) {
+      setStandaloneAccess({
+        canPublishStandalone: false,
+        source: 'none',
+        myRequests: [],
+      });
+      return;
+    }
+
+    const loadAccess = async () => {
+      try {
+        const token = await getAccessToken();
+        if (!token || !active) return;
+        const res = await fetch('/api/standalone-access', {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok || !active) return;
+        const data = (await res.json().catch(() => ({}))) as Partial<StandaloneAccessStatus>;
+        if (!active) return;
+        setStandaloneAccess({
+          canPublishStandalone: Boolean(data.canPublishStandalone) || isAdminOwner,
+          source:
+            data.source === 'admin' || data.source === 'whitelist'
+              ? data.source
+              : isAdminOwner
+              ? 'admin'
+              : 'none',
+          myRequests: Array.isArray(data.myRequests) ? data.myRequests : [],
+        });
+      } catch {
+        if (!active) return;
+        setStandaloneAccess((prev) => ({
+          ...prev,
+          canPublishStandalone: isAdminOwner || prev.canPublishStandalone,
+          source: isAdminOwner ? 'admin' : prev.source,
+        }));
+      }
+    };
+
+    void loadAccess();
+    return () => {
+      active = false;
+    };
+  }, [user.isAuthenticated, user.sub, isAdminOwner, getAccessToken]);
+
+  // Enforce safe fallback in editor state if permission is revoked or unavailable
+  useEffect(() => {
+    if (!canPublishStandalone && routingKind === 'standalone') {
+      setRoutingKind('mini');
+      setExternalSubdomainUrl('');
+    }
+  }, [canPublishStandalone, routingKind]);
 
   // Source Code Buffers
   const initialCompiled = useMemo(
@@ -249,6 +325,12 @@ export function CreatorStudioView({
   const [pwaBgColor, setPwaBgColor] = useState('#0B0D11');
   const [pwaOrientation, setPwaOrientation] = useState<StudioPwaOrientation>('any');
   const [pwaExportNotice, setPwaExportNotice] = useState('');
+
+  const findLatestRequestForSlug = (targetSlug: string): StandaloneAccessRequestRecord | undefined => {
+    const norm = normalizeSlug(targetSlug);
+    if (!norm) return undefined;
+    return standaloneAccess.myRequests.find((r) => normalizeSlug(r.gameSlug) === norm);
+  };
 
   const existingSlugs = useMemo(() => games.map((g) => g.slug), [games]);
   const currentEditingGame = useMemo(
@@ -405,7 +487,7 @@ export function CreatorStudioView({
     setSlug('');
     setSubtitle('');
     setDescription('');
-    setRoutingKind('standalone');
+    setRoutingKind('mini');
     setCategory('arcade_reflex');
     setAudiences(['all_ages', 'kids', 'teens', 'adults', 'seniors']);
     setSeniorFriendly(false);
@@ -450,12 +532,16 @@ export function CreatorStudioView({
     setSlug(g.slug);
     setSubtitle(g.subtitle);
     setDescription(g.description);
-    setRoutingKind(g.routingKind === 'standalone' ? 'standalone' : 'mini');
+    setRoutingKind(
+      g.routingKind === 'standalone' && canPublishStandalone ? 'standalone' : 'mini'
+    );
     setCategory(g.category);
     setAudiences(normalizeAudiences(g.audiences));
     setSeniorFriendly(Boolean(g.seniorFriendly));
     setStatus(g.status);
-    setExternalSubdomainUrl(g.externalSubdomainUrl || '');
+    setExternalSubdomainUrl(
+      g.routingKind === 'standalone' && canPublishStandalone ? g.externalSubdomainUrl || '' : ''
+    );
     setCoverTheme(g.coverTheme);
     setVersion(g.version);
     setSourceHtml(g.sourceHtml || CREATOR_STARTER_TEMPLATES[0].html);
@@ -904,6 +990,8 @@ export function CreatorStudioView({
     setSaving(true);
     try {
       const jsWithManifest = embedStudioProjectManifest(effectiveBundle.js, project);
+      const effectiveRoutingKind: GameRoutingKind =
+        routingKind === 'standalone' && canPublishStandalone ? 'standalone' : 'mini';
       const saved = await onSaveGame({
         id: editingId,
         title: title.trim(),
@@ -914,13 +1002,13 @@ export function CreatorStudioView({
             ? `Game ${PLAY_MODE_META.find((m) => m.id === project.playMode)?.labelId || 'Interaktif'} komunitas VZ Games`
             : 'Community interactive web game on VZ Games'),
         description: description.trim() || subtitle.trim(),
-        routingKind,
+        routingKind: effectiveRoutingKind,
         category,
         audiences,
         seniorFriendly,
         status,
         externalSubdomainUrl:
-          routingKind === 'standalone'
+          effectiveRoutingKind === 'standalone'
             ? externalSubdomainUrl.trim() || undefined
             : undefined,
         sourceHtml: effectiveBundle.html,
@@ -1057,6 +1145,13 @@ export function CreatorStudioView({
                         ? `Lokal (${g.maxPlayers || 2}P)`
                         : 'Solo';
 
+                    const existingReq = canManage ? findLatestRequestForSlug(g.slug) : undefined;
+                    const showStandaloneReqBtn =
+                      canManage &&
+                      !g.builtinKey &&
+                      g.routingKind === 'mini' &&
+                      !canPublishStandalone;
+
                     return (
                       <tr
                         key={g.id}
@@ -1066,8 +1161,15 @@ export function CreatorStudioView({
                           <div className="font-semibold text-slate-900 dark:text-white">
                             {g.title}
                           </div>
-                          <div className="text-xs text-slate-500 dark:text-slate-400 font-mono">
-                            v{g.version} · {g.routingKind === 'mini' ? 'Mini-Game' : 'Standalone'}
+                          <div className="text-xs text-slate-500 dark:text-slate-400 font-mono flex flex-wrap items-center gap-1.5">
+                            <span>
+                              v{g.version} · {g.routingKind === 'mini' ? 'Mini-Game' : 'Standalone'}
+                            </span>
+                            {g.legacyStandaloneRedirected && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 text-[10px] font-sans font-semibold">
+                                {lang === 'id' ? 'Aman di /play' : 'Safe /play redirect'}
+                              </span>
+                            )}
                           </div>
                         </td>
                         <td className="py-3 px-4 font-mono text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
@@ -1090,6 +1192,35 @@ export function CreatorStudioView({
                         </td>
                         <td className="py-3 px-4">
                           <div className="flex items-center justify-end gap-2">
+                            {showStandaloneReqBtn && (
+                              existingReq?.status === 'pending' ? (
+                                <span
+                                  data-testid={`studio-row-standalone-pending-${g.slug}`}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-amber-800 dark:text-amber-300 text-[11px] font-semibold whitespace-nowrap"
+                                >
+                                  <Lock className="w-3 h-3" />
+                                  <span>{lang === 'id' ? 'Menunggu Review' : 'Pending Review'}</span>
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  data-testid={`studio-row-request-standalone-${g.slug}`}
+                                  onClick={() =>
+                                    setStandaloneModalTarget({
+                                      gameId: g.id,
+                                      gameTitle: g.title,
+                                      gameSlug: g.slug,
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-300 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/25 hover:border-amber-500 text-amber-800 dark:text-amber-300 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                                >
+                                  <Send className="w-3 h-3" />
+                                  <span>
+                                    {lang === 'id' ? 'Request Standalone' : 'Request Standalone'}
+                                  </span>
+                                </button>
+                              )
+                            )}
                             <button
                               type="button"
                               onClick={() => onLaunchGame(g)}
@@ -1928,36 +2059,108 @@ export function CreatorStudioView({
                     </div>
                   </div>
 
-                  {/* Routing Kind */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => setRoutingKind('mini')}
-                      className={`text-left p-3 rounded-xl border transition-colors cursor-pointer ${
-                        routingKind === 'mini'
-                          ? 'bg-blue-50 dark:bg-blue-950/35 border-blue-600 text-slate-900 dark:text-white'
-                          : 'bg-[#FAFAFA] dark:bg-[#0B0D11] border-slate-200 dark:border-[#252B39] text-slate-700 dark:text-slate-300'
-                      }`}
-                    >
-                      <div className="font-semibold text-xs">Mini-Game (Portal)</div>
-                      <div className="mt-0.5 font-mono text-[11px] text-blue-600 dark:text-blue-400">
-                        games.vz.gay/play/{slugValidation.normalized || 'slug'}
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setRoutingKind('standalone')}
-                      className={`text-left p-3 rounded-xl border transition-colors cursor-pointer ${
-                        routingKind === 'standalone'
-                          ? 'bg-blue-50 dark:bg-blue-950/35 border-blue-600 text-slate-900 dark:text-white'
-                          : 'bg-[#FAFAFA] dark:bg-[#0B0D11] border-slate-200 dark:border-[#252B39] text-slate-700 dark:text-slate-300'
-                      }`}
-                    >
-                      <div className="font-semibold text-xs">Standalone (*.game.vz.gay)</div>
-                      <div className="mt-0.5 font-mono text-[11px] text-emerald-600 dark:text-emerald-400">
-                        {slugValidation.normalized || 'slug'}.game.vz.gay
-                      </div>
-                    </button>
+                  {/* Routing Kind — Community locked to /play/$slug; Standalone only for Admin Owner & Whitelist */}
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        data-testid="studio-routing-mini"
+                        onClick={() => setRoutingKind('mini')}
+                        className={`text-left p-3 rounded-xl border transition-colors cursor-pointer ${
+                          routingKind === 'mini'
+                            ? 'bg-blue-50 dark:bg-blue-950/35 border-blue-600 text-slate-900 dark:text-white'
+                            : 'bg-[#FAFAFA] dark:bg-[#0B0D11] border-slate-200 dark:border-[#252B39] text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-xs">Mini-Game (Portal)</span>
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300">
+                            {lang === 'id' ? 'SSL Otomatis' : 'Auto SSL'}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 font-mono text-[11px] text-blue-600 dark:text-blue-400">
+                          games.vz.gay/play/{slugValidation.normalized || 'slug'}
+                        </div>
+                      </button>
+
+                      {canPublishStandalone ? (
+                        <button
+                          type="button"
+                          data-testid="studio-routing-standalone"
+                          onClick={() => setRoutingKind('standalone')}
+                          className={`text-left p-3 rounded-xl border transition-colors cursor-pointer ${
+                            routingKind === 'standalone'
+                              ? 'bg-emerald-50 dark:bg-emerald-950/35 border-emerald-600 text-slate-900 dark:text-white'
+                              : 'bg-[#FAFAFA] dark:bg-[#0B0D11] border-slate-200 dark:border-[#252B39] text-slate-700 dark:text-slate-300'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-xs">Standalone (*.game.vz.gay)</span>
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300">
+                              {standaloneAccess.source === 'admin'
+                                ? 'Admin Owner'
+                                : lang === 'id'
+                                ? 'Whitelist Aktif'
+                                : 'Whitelisted'}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 font-mono text-[11px] text-emerald-600 dark:text-emerald-400">
+                            {slugValidation.normalized || 'slug'}.game.vz.gay
+                          </div>
+                        </button>
+                      ) : (
+                        <div
+                          data-testid="studio-routing-standalone-locked"
+                          className="text-left p-3 rounded-xl border border-dashed border-amber-300 dark:border-amber-800/70 bg-amber-50/40 dark:bg-amber-950/15 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 font-semibold text-xs text-slate-800 dark:text-slate-200">
+                              <Lock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                              <span>Standalone (*.game.vz.gay)</span>
+                            </span>
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-300">
+                              {lang === 'id' ? 'Terkunci' : 'Locked'}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-snug">
+                            {lang === 'id'
+                              ? 'Subdomain tingkat ke-4 memerlukan sertifikat SSL khusus Cloudflare. Publikasi otomatis dikunci ke /play/$slug.'
+                              : '4th-level subdomains require manual Cloudflare SSL provisioning. Auto-publishing is locked to /play/$slug.'}
+                          </p>
+                          {findLatestRequestForSlug(slugValidation.normalized || slug || title)?.status ===
+                          'pending' ? (
+                            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-900/40 text-amber-900 dark:text-amber-200 text-[11px] font-semibold">
+                              <Lock className="w-3 h-3" />
+                              <span>
+                                {lang === 'id'
+                                  ? 'Permintaan Akses Sedang Ditinjau'
+                                  : 'Access Request Pending Review'}
+                              </span>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              data-testid="studio-settings-request-standalone-btn"
+                              onClick={() =>
+                                setStandaloneModalTarget({
+                                  gameId: editingId,
+                                  gameTitle: title.trim() || 'Game Baru',
+                                  gameSlug: slugValidation.normalized || slug || title,
+                                })
+                              }
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold cursor-pointer"
+                            >
+                              <Send className="w-3 h-3" />
+                              <span>
+                                {lang === 'id'
+                                  ? 'Ajukan Akses Standalone URL'
+                                  : 'Request Standalone URL'}
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   <div>
@@ -2481,6 +2684,29 @@ export function CreatorStudioView({
           </div>
         </div>
       )}
+
+      <StandaloneRequestModal
+        isOpen={Boolean(standaloneModalTarget)}
+        lang={lang}
+        user={user}
+        initialGameId={standaloneModalTarget?.gameId}
+        initialGameTitle={standaloneModalTarget?.gameTitle || title}
+        initialGameSlug={standaloneModalTarget?.gameSlug || slugValidation.normalized || slug}
+        getAccessToken={getAccessToken}
+        onOpenSso={onOpenSso}
+        onSubmitted={(record) => {
+          setStandaloneAccess((prev) => ({
+            ...prev,
+            myRequests: [record, ...prev.myRequests.filter((r) => r.ticketId !== record.ticketId)],
+          }));
+          setSuccessMsg(
+            lang === 'id'
+              ? `Permintaan akses Standalone (${record.gameSlug}.game.vz.gay) tercatat dengan tiket ${record.ticketId}.`
+              : `Standalone URL access request (${record.gameSlug}.game.vz.gay) submitted under ticket ${record.ticketId}.`
+          );
+        }}
+        onClose={() => setStandaloneModalTarget(null)}
+      />
     </div>
   );
 }

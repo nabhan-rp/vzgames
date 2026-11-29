@@ -54,3 +54,30 @@ CREATE TABLE IF NOT EXISTS abuse_reports (
   details TEXT NOT NULL,
   submitted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS standalone_requests (
+  ticket_id TEXT PRIMARY KEY,
+  game_id TEXT DEFAULT NULL,
+  game_slug TEXT NOT NULL,
+  game_title TEXT NOT NULL,
+  requester_sub TEXT DEFAULT NULL,
+  requester_name TEXT NOT NULL,
+  requester_email TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  cloudflare_notes TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected')) DEFAULT 'pending',
+  admin_note TEXT NOT NULL DEFAULT '',
+  submitted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  reviewed_at TEXT DEFAULT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_standalone_requests_status ON standalone_requests (status, submitted_at DESC);
+CREATE INDEX IF NOT EXISTS idx_standalone_requests_email ON standalone_requests (requester_email);
+
+CREATE TABLE IF NOT EXISTS standalone_whitelist (
+  email TEXT PRIMARY KEY,
+  user_sub TEXT DEFAULT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  approved_by TEXT NOT NULL,
+  approved_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

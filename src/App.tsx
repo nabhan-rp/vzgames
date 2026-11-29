@@ -357,6 +357,10 @@ export default function App() {
 
   const handleOpenStandalonePreview = useCallback(
     (game: GameRecord) => {
+      if (game.routingKind === 'mini' || game.standaloneApproved === false) {
+        handlePlayMiniGame(game);
+        return;
+      }
       const host = `${game.slug}.${GAME_WILDCARD_BASE}`;
       setActiveSlug(game.slug);
       setSimulatedHost(host);
@@ -365,7 +369,7 @@ export default function App() {
       incrementPlayCount(game.slug);
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     },
-    [incrementPlayCount, pushUrl]
+    [handlePlayMiniGame, incrementPlayCount, pushUrl]
   );
 
   const handleSelectSimulatedHost = useCallback(
@@ -635,11 +639,12 @@ export default function App() {
             user={auth.user}
             isAdminOwner={auth.isAdminOwner}
             games={games}
+            getAccessToken={auth.getAccessToken}
             onOpenSso={() => setSsoModalOpen(true)}
             onSaveGame={handleSaveGame}
             onDeleteGame={handleDeleteGame}
             onLaunchGame={(game) =>
-              game.routingKind === 'mini'
+              game.routingKind === 'mini' || game.standaloneApproved === false
                 ? handlePlayMiniGame(game)
                 : handleOpenStandalonePreview(game)
             }
@@ -683,6 +688,23 @@ export default function App() {
               lang={lang}
               adminEmail={auth.user.email}
               getAccessToken={auth.getAccessToken}
+              onRefreshCatalog={() => {
+                void (async () => {
+                  try {
+                    const token = await auth.getAccessToken();
+                    const res = await fetch('/api/games', {
+                      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+                    });
+                    if (!res.ok) return;
+                    const data = await res.json().catch(() => ({}));
+                    if (Array.isArray(data.games)) {
+                      setGames(mergeCatalogWithSeeds(data.games, SEED_GAMES));
+                    }
+                  } catch {
+                    // Ignore transient reload failures
+                  }
+                })();
+              }}
             />
           </Suspense>
         )}

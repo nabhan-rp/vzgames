@@ -158,6 +158,10 @@ export interface GameRecord {
   playsCount: number;
   avgMinutes: number;
   featured?: boolean;
+  /** True when the game's author is officially approved (Core Studio, Admin Owner, or Whitelisted) for *.game.vz.gay */
+  standaloneApproved?: boolean;
+  /** True when a legacy community game previously stored as standalone is safely redirected to /play/:slug */
+  legacyStandaloneRedirected?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -232,4 +236,39 @@ export interface AbuseEmailDeliveryStatus {
   configured: boolean;
   moderationNotified: boolean;
   reporterConfirmed: boolean;
+}
+
+export type StandaloneRequestStatus = 'pending' | 'approved' | 'rejected';
+
+export interface StandaloneAccessRequestPayload {
+  gameId?: string;
+  gameSlug: string;
+  gameTitle: string;
+  requesterName: string;
+  requesterEmail: string;
+  reason: string;
+  cloudflareNotes?: string;
+}
+
+export interface StandaloneAccessRequestRecord extends StandaloneAccessRequestPayload {
+  ticketId: string;
+  requesterSub?: string;
+  status: StandaloneRequestStatus;
+  adminNote?: string;
+  submittedAt: string;
+  reviewedAt?: string;
+}
+
+export interface StandaloneWhitelistEntry {
+  email: string;
+  userSub?: string;
+  note?: string;
+  approvedBy: string;
+  approvedAt: string;
+}
+
+export interface StandaloneAccessStatus {
+  canPublishStandalone: boolean;
+  source: 'admin' | 'whitelist' | 'none';
+  myRequests: StandaloneAccessRequestRecord[];
 }

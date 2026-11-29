@@ -19,7 +19,7 @@ export const CREATOR_STARTER_TEMPLATES: StarterTemplate[] = [
     labelEn: '2D Canvas Arcade',
     summaryId: 'Template arena refleks berbasis HTML5 Canvas dengan skor langsung ke VZ Games.',
     summaryEn: 'Reflex arena template built with HTML5 Canvas and live score bridge to VZ Games.',
-    routingKind: 'standalone',
+    routingKind: 'mini',
     html: `<main class="stage">
   <header class="hud">
     <div><span>SKOR</span><strong id="score">0</strong></div>

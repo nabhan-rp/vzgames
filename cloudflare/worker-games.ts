@@ -15,13 +15,32 @@ import {
   normalizeGameRecord,
   normalizeScoreEntry,
 } from '../src/utils/gameRecordMapper';
-import type { AbuseReportPayload, AbuseReportRecord, BuiltinGameKey, GameRecord } from '../src/types/games';
+import type {
+  AbuseReportPayload,
+  AbuseReportRecord,
+  BuiltinGameKey,
+  GameRecord,
+  StandaloneAccessRequestRecord,
+  StandaloneWhitelistEntry,
+} from '../src/types/games';
 import {
   isValidTicketId,
   parseRecipientList,
   resolveSenderConfig,
   sendBrevoAbuseEmails,
+  sendBrevoStandaloneDecisionEmail,
+  sendBrevoStandaloneRequestEmails,
 } from '../src/utils/brevoAbuseMailer';
+import {
+  applyStandalonePolicyToGame,
+  evaluateStandalonePublishPermission,
+  isGameAuthorStandaloneApproved,
+  isValidStandaloneEmail,
+  isValidStandaloneTicketId,
+  normalizeStandaloneEmail,
+  normalizeStandaloneRequestRecord,
+  normalizeStandaloneWhitelistEntry,
+} from '../src/utils/standalonePolicy';
 import {
   MAX_GAME_BUNDLE_BYTES,
   buildSandboxedGameDocument,
@@ -243,6 +262,68 @@ async function hydrateR2SourceIfNeeded(
   }
 }
 
+async function ensureStandaloneTables(db: D1Database): Promise<void> {
+  try {
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS standalone_requests (
+          ticket_id TEXT PRIMARY KEY,
+          game_id TEXT DEFAULT NULL,
+          game_slug TEXT NOT NULL,
+          game_title TEXT NOT NULL,
+          requester_sub TEXT DEFAULT NULL,
+          requester_name TEXT NOT NULL,
+          requester_email TEXT NOT NULL,
+          reason TEXT NOT NULL,
+          cloudflare_notes TEXT NOT NULL DEFAULT '',
+          status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected')) DEFAULT 'pending',
+          admin_note TEXT NOT NULL DEFAULT '',
+          submitted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          reviewed_at TEXT DEFAULT NULL
+        )`
+      )
+      .run();
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS standalone_whitelist (
+          email TEXT PRIMARY KEY,
+          user_sub TEXT DEFAULT NULL,
+          note TEXT NOT NULL DEFAULT '',
+          approved_by TEXT NOT NULL,
+          approved_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )`
+      )
+      .run();
+  } catch {
+    // Ignore if tables already exist or D1 is read-only
+  }
+}
+
+async function loadStandaloneWhitelist(env: WorkerEnv): Promise<StandaloneWhitelistEntry[]> {
+  if (!env.GAMES_DB) return [];
+  try {
+    const res = await env.GAMES_DB.prepare(
+      'SELECT email, user_sub, note, approved_by, approved_at FROM standalone_whitelist ORDER BY approved_at DESC LIMIT 300'
+    ).all<Record<string, unknown>>();
+    return res.results
+      .map((row) => normalizeStandaloneWhitelistEntry(row))
+      .filter((entry): entry is StandaloneWhitelistEntry => entry !== null);
+  } catch {
+    return [];
+  }
+}
+
+function sanitizePublicWorkerGame(
+  row: Record<string, unknown>,
+  env: WorkerEnv,
+  whitelist: StandaloneWhitelistEntry[]
+): GameRecord | null {
+  const normalized = normalizeGameRecord(row, { includePrivateEmail: true });
+  if (!normalized) return null;
+  const enforced = applyStandalonePolicyToGame(normalized, getAdminOwnerEmail(env), whitelist);
+  return { ...enforced, authorEmail: '' };
+}
+
 export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
@@ -398,6 +479,341 @@ export default {
       }
     }
 
+    // 1d. Standalone URL Access Policy, Creator Requests & Admin Whitelist API
+    if (url.pathname === '/api/standalone-access' && request.method === 'GET') {
+      const user = await verifyAuth0Bearer(request, auth0Domain);
+      if (!user) {
+        return json({ canPublishStandalone: false, source: 'none', myRequests: [] });
+      }
+      const whitelist = await loadStandaloneWhitelist(env);
+      const perm = evaluateStandalonePublishPermission(user, getAdminOwnerEmail(env), whitelist);
+      let myRequests: StandaloneAccessRequestRecord[] = [];
+      if (env.GAMES_DB) {
+        try {
+          await ensureStandaloneTables(env.GAMES_DB);
+          const rows = await env.GAMES_DB.prepare(
+            'SELECT * FROM standalone_requests WHERE requester_sub = ? OR LOWER(requester_email) = ? ORDER BY submitted_at DESC LIMIT 50'
+          )
+            .bind(user.sub, normalizeStandaloneEmail(user.email))
+            .all<Record<string, unknown>>();
+          myRequests = rows.results
+            .map((r) => normalizeStandaloneRequestRecord(r))
+            .filter((r): r is StandaloneAccessRequestRecord => r !== null);
+        } catch {
+          myRequests = [];
+        }
+      }
+      return json({
+        canPublishStandalone: perm.allowed,
+        source: perm.source,
+        myRequests,
+      });
+    }
+
+    if (url.pathname === '/api/standalone-requests' && request.method === 'POST') {
+      const user = await verifyAuth0Bearer(request, auth0Domain);
+      if (!user) {
+        return json(
+          { error: 'Silakan masuk menggunakan Auth0 SSO terlebih dahulu untuk mengajukan akses Standalone URL.' },
+          401
+        );
+      }
+
+      const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+      const gameTitle = String(body.gameTitle || '').trim().slice(0, 80);
+      const slugCheck = validateGameSlug(String(body.gameSlug || gameTitle));
+      const requesterName = String(body.requesterName || user.name || 'VZ Creator').trim().slice(0, 80);
+      const requesterEmail = normalizeStandaloneEmail(String(body.requesterEmail || user.email || ''));
+      const reason = String(body.reason || '').trim();
+      const cloudflareNotes = String(body.cloudflareNotes || '').trim().slice(0, 800);
+      const gameId = String(body.gameId || '').trim().slice(0, 64) || undefined;
+
+      if (gameTitle.length < 2) {
+        return json({ error: 'Judul game minimal 2 karakter.' }, 400);
+      }
+      if (!slugCheck.valid) {
+        return json({ error: slugCheck.errorId || 'Slug subdomain tidak valid.' }, 400);
+      }
+      if (!isValidStandaloneEmail(requesterEmail)) {
+        return json({ error: 'Alamat email pemohon tidak valid.' }, 400);
+      }
+      if (reason.length < 20) {
+        return json({ error: 'Jelaskan alasan kebutuhan subdomain mandiri minimal 20 karakter.' }, 400);
+      }
+
+      const ticketId = `VZS-${new Date().getUTCFullYear()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
+      const submittedAt = new Date().toISOString();
+      const record: StandaloneAccessRequestRecord = {
+        ticketId,
+        gameId,
+        gameSlug: slugCheck.normalized,
+        gameTitle,
+        requesterSub: user.sub,
+        requesterName: requesterName || user.name || 'VZ Creator',
+        requesterEmail,
+        reason: reason.slice(0, 2000),
+        cloudflareNotes: cloudflareNotes || undefined,
+        status: 'pending',
+        submittedAt,
+      };
+
+      if (env.GAMES_DB) {
+        await ensureStandaloneTables(env.GAMES_DB);
+        await env.GAMES_DB.prepare(
+          `INSERT INTO standalone_requests (
+            ticket_id, game_id, game_slug, game_title, requester_sub, requester_name, requester_email,
+            reason, cloudflare_notes, status, admin_note, submitted_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', ?)`
+        )
+          .bind(
+            ticketId,
+            gameId || null,
+            record.gameSlug,
+            record.gameTitle,
+            user.sub,
+            record.requesterName,
+            record.requesterEmail,
+            record.reason,
+            cloudflareNotes,
+            submittedAt
+          )
+          .run();
+      }
+
+      const emailDelivery = await sendBrevoStandaloneRequestEmails(record, {
+        apiKey: env.BREVO_API_KEY,
+        senderEmail: env.BREVO_SENDER_EMAIL,
+        senderName: env.BREVO_SENDER_NAME,
+        moderationRecipients: env.BREVO_MODERATION_RECIPIENTS,
+        adminOwnerEmail: getAdminOwnerEmail(env),
+        portalDomain: env.APP_DOMAIN || 'games.vz.gay',
+      });
+
+      return json({ ok: true, request: record, emailDelivery }, 201);
+    }
+
+    if (url.pathname === '/api/admin/standalone-requests' && request.method === 'GET') {
+      const authHeader = request.headers.get('authorization') || '';
+      if (!authHeader.toLowerCase().startsWith('bearer ')) return json({ error: 'Unauthorized' }, 401);
+      const verified = await verifyAuth0Bearer(request, auth0Domain);
+      if (!isAdminUser(verified, env)) return json({ error: 'Forbidden' }, 403);
+
+      const brevoConfigured = Boolean((env.BREVO_API_KEY || '').trim());
+      if (!env.GAMES_DB) {
+        return json({
+          requests: [],
+          whitelist: [],
+          total: 0,
+          pendingCount: 0,
+          verifiedAdmin: verified!.email,
+          brevoConfigured,
+          source: 'no-d1',
+        });
+      }
+
+      try {
+        await ensureStandaloneTables(env.GAMES_DB);
+        const reqRows = await env.GAMES_DB.prepare(
+          'SELECT * FROM standalone_requests ORDER BY submitted_at DESC LIMIT 200'
+        ).all<Record<string, unknown>>();
+        const requests = reqRows.results
+          .map((r) => normalizeStandaloneRequestRecord(r))
+          .filter((r): r is StandaloneAccessRequestRecord => r !== null);
+        const whitelist = await loadStandaloneWhitelist(env);
+        const pendingCount = requests.filter((r) => r.status === 'pending').length;
+
+        return json({
+          requests,
+          whitelist,
+          total: requests.length,
+          pendingCount,
+          verifiedAdmin: verified!.email,
+          brevoConfigured,
+          source: 'd1',
+        });
+      } catch {
+        return json({ error: 'Gagal membaca permintaan Standalone dari D1.' }, 500);
+      }
+    }
+
+    if (url.pathname.startsWith('/api/admin/standalone-requests/') && request.method === 'PATCH') {
+      const authHeader = request.headers.get('authorization') || '';
+      if (!authHeader.toLowerCase().startsWith('bearer ')) return json({ error: 'Unauthorized' }, 401);
+      const verified = await verifyAuth0Bearer(request, auth0Domain);
+      if (!isAdminUser(verified, env)) return json({ error: 'Forbidden' }, 403);
+      if (!env.GAMES_DB) return json({ error: 'D1 binding GAMES_DB tidak tersedia.' }, 503);
+
+      const ticketId = decodeURIComponent(
+        url.pathname.slice('/api/admin/standalone-requests/'.length)
+      ).trim();
+      if (!isValidStandaloneTicketId(ticketId)) {
+        return json({ error: 'Format nomor tiket permintaan tidak valid.' }, 400);
+      }
+
+      await ensureStandaloneTables(env.GAMES_DB);
+      const existingRow = await env.GAMES_DB.prepare(
+        'SELECT * FROM standalone_requests WHERE ticket_id = ? LIMIT 1'
+      )
+        .bind(ticketId)
+        .first<Record<string, unknown>>();
+      const existing = normalizeStandaloneRequestRecord(existingRow);
+      if (!existing) return json({ error: 'Tiket permintaan tidak ditemukan.' }, 404);
+
+      const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+      const decision = String(body.decision || '').trim().toLowerCase();
+      if (decision !== 'approved' && decision !== 'rejected') {
+        return json({ error: 'Keputusan harus berupa approved atau rejected.' }, 400);
+      }
+
+      const adminNote = String(body.adminNote || '').trim().slice(0, 500);
+      const promoteGame = Boolean(body.promoteGame);
+      const now = new Date().toISOString();
+
+      await env.GAMES_DB.prepare(
+        'UPDATE standalone_requests SET status = ?, admin_note = ?, reviewed_at = ? WHERE ticket_id = ?'
+      )
+        .bind(decision, adminNote, now, ticketId)
+        .run();
+
+      const updated: StandaloneAccessRequestRecord = {
+        ...existing,
+        status: decision,
+        adminNote: adminNote || undefined,
+        reviewedAt: now,
+      };
+
+      let promotedGameSlug: string | null = null;
+      if (decision === 'approved') {
+        const targetEmail = normalizeStandaloneEmail(updated.requesterEmail);
+        const wlNote =
+          adminNote || `Disetujui via tiket ${ticketId} (${updated.gameSlug}.game.vz.gay)`;
+        await env.GAMES_DB.prepare(
+          `INSERT INTO standalone_whitelist (email, user_sub, note, approved_by, approved_at)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(email) DO UPDATE SET user_sub = excluded.user_sub, note = excluded.note, approved_by = excluded.approved_by, approved_at = excluded.approved_at`
+        )
+          .bind(targetEmail, updated.requesterSub || null, wlNote, verified!.email, now)
+          .run();
+
+        if (promoteGame) {
+          const targetGame = updated.gameId
+            ? await env.GAMES_DB.prepare(
+                'SELECT id, slug FROM games WHERE (id = ? OR slug = ?) AND builtin_key IS NULL LIMIT 1'
+              )
+                .bind(updated.gameId, updated.gameSlug)
+                .first<{ id: string; slug: string }>()
+            : await env.GAMES_DB.prepare(
+                'SELECT id, slug FROM games WHERE slug = ? AND builtin_key IS NULL LIMIT 1'
+              )
+                .bind(updated.gameSlug)
+                .first<{ id: string; slug: string }>();
+
+          if (targetGame) {
+            await env.GAMES_DB.prepare(
+              "UPDATE games SET routing_kind = 'standalone', updated_at = ? WHERE id = ?"
+            )
+              .bind(now, targetGame.id)
+              .run();
+            if (env.GAMES_KV) {
+              await env.GAMES_KV.put(
+                `host:${targetGame.slug}`,
+                JSON.stringify({ id: targetGame.id, slug: targetGame.slug })
+              );
+            }
+            promotedGameSlug = targetGame.slug;
+          }
+        }
+      }
+
+      const whitelist = await loadStandaloneWhitelist(env);
+      const emailNotified = await sendBrevoStandaloneDecisionEmail(updated, {
+        apiKey: env.BREVO_API_KEY,
+        senderEmail: env.BREVO_SENDER_EMAIL,
+        senderName: env.BREVO_SENDER_NAME,
+        portalDomain: env.APP_DOMAIN || 'games.vz.gay',
+      });
+
+      return json({ ok: true, request: updated, whitelist, promotedGameSlug, emailNotified });
+    }
+
+    if (url.pathname.startsWith('/api/admin/standalone-requests/') && request.method === 'DELETE') {
+      const authHeader = request.headers.get('authorization') || '';
+      if (!authHeader.toLowerCase().startsWith('bearer ')) return json({ error: 'Unauthorized' }, 401);
+      const verified = await verifyAuth0Bearer(request, auth0Domain);
+      if (!isAdminUser(verified, env)) return json({ error: 'Forbidden' }, 403);
+      if (!env.GAMES_DB) return json({ error: 'D1 binding GAMES_DB tidak tersedia.' }, 503);
+
+      const ticketId = decodeURIComponent(
+        url.pathname.slice('/api/admin/standalone-requests/'.length)
+      ).trim();
+      if (!isValidStandaloneTicketId(ticketId)) {
+        return json({ error: 'Format nomor tiket permintaan tidak valid.' }, 400);
+      }
+
+      await ensureStandaloneTables(env.GAMES_DB);
+      await env.GAMES_DB.prepare('DELETE FROM standalone_requests WHERE ticket_id = ?')
+        .bind(ticketId)
+        .run();
+      return json({ ok: true, deletedTicketId: ticketId });
+    }
+
+    if (url.pathname === '/api/admin/standalone-whitelist' && request.method === 'POST') {
+      const authHeader = request.headers.get('authorization') || '';
+      if (!authHeader.toLowerCase().startsWith('bearer ')) return json({ error: 'Unauthorized' }, 401);
+      const verified = await verifyAuth0Bearer(request, auth0Domain);
+      if (!isAdminUser(verified, env)) return json({ error: 'Forbidden' }, 403);
+      if (!env.GAMES_DB) return json({ error: 'D1 binding GAMES_DB tidak tersedia.' }, 503);
+
+      const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+      const email = normalizeStandaloneEmail(String(body.email || ''));
+      const note = String(body.note || '').trim().slice(0, 300);
+      if (!isValidStandaloneEmail(email)) {
+        return json({ error: 'Alamat email kreator tidak valid.' }, 400);
+      }
+
+      const now = new Date().toISOString();
+      await ensureStandaloneTables(env.GAMES_DB);
+      await env.GAMES_DB.prepare(
+        `INSERT INTO standalone_whitelist (email, user_sub, note, approved_by, approved_at)
+         VALUES (?, NULL, ?, ?, ?)
+         ON CONFLICT(email) DO UPDATE SET note = excluded.note, approved_by = excluded.approved_by, approved_at = excluded.approved_at`
+      )
+        .bind(email, note, verified!.email, now)
+        .run();
+
+      const whitelist = await loadStandaloneWhitelist(env);
+      return json(
+        {
+          ok: true,
+          entry: { email, note: note || undefined, approvedBy: verified!.email, approvedAt: now },
+          whitelist,
+        },
+        201
+      );
+    }
+
+    if (url.pathname.startsWith('/api/admin/standalone-whitelist/') && request.method === 'DELETE') {
+      const authHeader = request.headers.get('authorization') || '';
+      if (!authHeader.toLowerCase().startsWith('bearer ')) return json({ error: 'Unauthorized' }, 401);
+      const verified = await verifyAuth0Bearer(request, auth0Domain);
+      if (!isAdminUser(verified, env)) return json({ error: 'Forbidden' }, 403);
+      if (!env.GAMES_DB) return json({ error: 'D1 binding GAMES_DB tidak tersedia.' }, 503);
+
+      const email = normalizeStandaloneEmail(
+        decodeURIComponent(url.pathname.slice('/api/admin/standalone-whitelist/'.length))
+      );
+      if (!isValidStandaloneEmail(email)) {
+        return json({ error: 'Alamat email whitelist tidak valid.' }, 400);
+      }
+
+      await ensureStandaloneTables(env.GAMES_DB);
+      await env.GAMES_DB.prepare('DELETE FROM standalone_whitelist WHERE LOWER(email) = ?')
+        .bind(email)
+        .run();
+      const whitelist = await loadStandaloneWhitelist(env);
+      return json({ ok: true, removedEmail: email, whitelist });
+    }
+
     if (url.pathname === '/sitemap.xml') {
       const base = `https://${env.APP_DOMAIN || 'games.vz.gay'}`;
       const urls = [
@@ -414,12 +830,18 @@ export default {
       ];
       if (env.GAMES_DB) {
         try {
+          const whitelist = await loadStandaloneWhitelist(env);
           const rows = await env.GAMES_DB.prepare(
-            "SELECT slug, routing_kind FROM games WHERE status = 'published' ORDER BY updated_at DESC LIMIT 200"
-          ).all<{ slug: string; routing_kind: string }>();
+            "SELECT slug, routing_kind, author_id, author_email FROM games WHERE status = 'published' ORDER BY updated_at DESC LIMIT 200"
+          ).all<{ slug: string; routing_kind: string; author_id: string; author_email: string }>();
           for (const row of rows.results) {
+            const approved = isGameAuthorStandaloneApproved(
+              { authorId: row.author_id || '', authorEmail: row.author_email || '' },
+              getAdminOwnerEmail(env),
+              whitelist
+            );
             const loc =
-              row.routing_kind === 'standalone'
+              row.routing_kind === 'standalone' && approved
                 ? `https://${row.slug}.${env.GAME_WILDCARD_DOMAIN || 'game.vz.gay'}/`
                 : `${base}/play/${row.slug}`;
             if (!urls.includes(loc)) urls.push(loc);
@@ -441,13 +863,16 @@ export default {
       const slug = normalizeSlug(hostContext.gameSlug);
       if (env.GAMES_DB) {
         try {
+          const whitelist = await loadStandaloneWhitelist(env);
           const row = await env.GAMES_DB.prepare(
-            "SELECT slug, title, external_subdomain_url, r2_bundle_key, source_html, source_css, source_js, status FROM games WHERE slug = ? AND routing_kind = 'standalone' AND status != 'draft' LIMIT 1"
+            "SELECT slug, title, author_id, author_email, external_subdomain_url, r2_bundle_key, source_html, source_css, source_js, status FROM games WHERE slug = ? AND routing_kind = 'standalone' AND status != 'draft' LIMIT 1"
           )
             .bind(slug)
             .first<{
               slug: string;
               title: string;
+              author_id: string;
+              author_email: string;
               external_subdomain_url: string | null;
               r2_bundle_key: string | null;
               source_html: string | null;
@@ -457,6 +882,16 @@ export default {
             }>();
 
           if (row) {
+            const approved = isGameAuthorStandaloneApproved(
+              { authorId: row.author_id || '', authorEmail: row.author_email || '' },
+              getAdminOwnerEmail(env),
+              whitelist
+            );
+            if (!approved) {
+              const portalHost = env.APP_DOMAIN || 'games.vz.gay';
+              return Response.redirect(`https://${portalHost}/play/${encodeURIComponent(row.slug)}`, 302);
+            }
+
             let html = row.source_html || '';
             let css = row.source_css || '';
             let js = row.source_js || '';
@@ -559,10 +994,11 @@ export default {
           rows = res.results;
         }
 
+        const whitelist = await loadStandaloneWhitelist(env);
         const normalized: GameRecord[] = [];
         for (const row of rows) {
           const hydrated = await hydrateR2SourceIfNeeded(row, env);
-          const rec = normalizeGameRecord(hydrated, { includePrivateEmail: false });
+          const rec = sanitizePublicWorkerGame(hydrated, env, whitelist);
           if (!rec) continue;
           if (
             (routingKindFilter === 'mini' || routingKindFilter === 'standalone') &&
@@ -607,7 +1043,20 @@ export default {
         return json({ error: `Slug "${slugCheck.normalized}" sudah digunakan oleh game lain.` }, 409);
       }
 
-      const routingKind = body.routingKind === 'standalone' ? 'standalone' : 'mini';
+      const whitelist = await loadStandaloneWhitelist(env);
+      const standalonePerm = evaluateStandalonePublishPermission(user, getAdminOwnerEmail(env), whitelist);
+      if (body.routingKind === 'standalone' && !standalonePerm.allowed) {
+        return json(
+          {
+            error:
+              'Publikasi ke subdomain Standalone (*.game.vz.gay) hanya tersedia untuk Admin Owner atau kreator yang disetujui. Gunakan Mini-Game (/play/$slug) atau ajukan Permintaan Akses Standalone URL.',
+          },
+          403
+        );
+      }
+
+      const routingKind =
+        body.routingKind === 'standalone' && standalonePerm.allowed ? 'standalone' : 'mini';
       const sourceHtml = String(body.sourceHtml || '');
       const sourceCss = String(body.sourceCss || '');
       const sourceJs = String(body.sourceJs || '');
@@ -687,7 +1136,7 @@ export default {
         await env.GAMES_KV.put(`host:${slugCheck.normalized}`, JSON.stringify({ id, slug: slugCheck.normalized }));
       }
 
-      const savedRecord = normalizeGameRecord(
+      const savedRecord = sanitizePublicWorkerGame(
         {
           id,
           slug: slugCheck.normalized,
@@ -708,13 +1157,14 @@ export default {
           version,
           author_id: user.sub,
           author_name: user.name,
-          author_email: '',
+          author_email: user.email,
           plays_count: 0,
           avg_minutes: 5,
           created_at: now,
           updated_at: now,
         },
-        { includePrivateEmail: false }
+        env,
+        whitelist
       );
 
       return json({ ok: true, id, slug: slugCheck.normalized, game: savedRecord }, 201);
@@ -757,7 +1207,8 @@ export default {
           }
         }
         const hydrated = await hydrateR2SourceIfNeeded(row, env);
-        const game = normalizeGameRecord(hydrated, { includePrivateEmail: false });
+        const whitelist = await loadStandaloneWhitelist(env);
+        const game = sanitizePublicWorkerGame(hydrated, env, whitelist);
         return json({ game }, 200, corsHeaders);
       }
 
@@ -796,12 +1247,26 @@ export default {
           }
         }
 
+        const whitelist = await loadStandaloneWhitelist(env);
+        const standalonePerm = evaluateStandalonePublishPermission(user, getAdminOwnerEmail(env), whitelist);
+        if (body.routingKind === 'standalone' && !standalonePerm.allowed) {
+          return json(
+            {
+              error:
+                'Publikasi ke subdomain Standalone (*.game.vz.gay) hanya tersedia untuk Admin Owner atau kreator yang disetujui. Gunakan Mini-Game (/play/$slug) atau ajukan Permintaan Akses Standalone URL.',
+            },
+            403
+          );
+        }
+
         const routingKind =
           body.routingKind === 'standalone'
-            ? 'standalone'
+            ? standalonePerm.allowed
+              ? 'standalone'
+              : 'mini'
             : body.routingKind === 'mini'
             ? 'mini'
-            : existing.routing_kind === 'standalone'
+            : existing.routing_kind === 'standalone' && standalonePerm.allowed
             ? 'standalone'
             : 'mini';
 
@@ -913,7 +1378,7 @@ export default {
           }
         }
 
-        const updatedRecord = normalizeGameRecord(
+        const updatedRecord = sanitizePublicWorkerGame(
           {
             ...existing,
             slug: slugCheck.normalized,
@@ -933,7 +1398,8 @@ export default {
             version,
             updated_at: now,
           },
-          { includePrivateEmail: false }
+          env,
+          whitelist
         );
 
         return json({ ok: true, game: updatedRecord });
