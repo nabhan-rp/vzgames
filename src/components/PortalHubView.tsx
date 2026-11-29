@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { getCopy } from '../data/i18n';
+import { formatDailyResetCountdown, getMsUntilLocalMidnight } from '../data/seedGames';
 import { useOfflineCache } from '../hooks/useOfflineCache';
 import type {
   DailyChallenge,
@@ -215,6 +216,29 @@ export function PortalHubView({
   }, [publishedGames]);
 
   const dailyGame = publishedGames.find((g) => g.slug === dailyChallenge.gameSlug) || publishedGames[0];
+  const dailyAudienceLabel = useMemo(() => {
+    const segs =
+      dailyGame && Array.isArray(dailyGame.audiences) && dailyGame.audiences.length > 0
+        ? dailyGame.audiences
+        : (['teens', 'adults', 'seniors'] as GameRecord['audiences']);
+    return segs
+      .slice(0, 3)
+      .map((a) => t.hub.audiences[a] || a)
+      .join(' · ');
+  }, [dailyGame, t.hub.audiences]);
+
+  const [resetCountdown, setResetCountdown] = useState<string>(() =>
+    formatDailyResetCountdown(getMsUntilLocalMidnight(new Date()))
+  );
+
+  useEffect(() => {
+    const syncCountdown = () => {
+      setResetCountdown(formatDailyResetCountdown(getMsUntilLocalMidnight(new Date())));
+    };
+    syncCountdown();
+    const interval = window.setInterval(syncCountdown, 1000);
+    return () => window.clearInterval(interval);
+  }, [dailyChallenge.dateKey]);
 
   const recentPlayedGames = useMemo(() => {
     if (!recentHistory.length) return [];
@@ -334,9 +358,14 @@ export function PortalHubView({
         {/* Daily Challenge Card */}
         <div className="flex flex-col justify-between p-6 rounded-2xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732]">
           <div>
-            <div className="flex items-center justify-between gap-2 text-xs font-mono text-slate-500 dark:text-slate-400">
-              <span>{t.hub.dailyKicker}</span>
-              <span className="tabular-nums">{dailyChallenge.dateKey}</span>
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs font-mono text-slate-500 dark:text-slate-400">
+              <span className="whitespace-nowrap shrink-0">{t.hub.dailyKicker}</span>
+              <span
+                data-testid="daily-challenge-countdown"
+                className="tabular-nums whitespace-nowrap shrink-0"
+              >
+                {dailyChallenge.dateKey} · {lang === 'id' ? 'Reset' : 'Resets'} {resetCountdown}
+              </span>
             </div>
             <h2 className="mt-2 font-display text-xl font-bold text-slate-900 dark:text-white">
               {dailyChallenge.gameTitle}
@@ -358,7 +387,7 @@ export function PortalHubView({
                   {lang === 'id' ? 'Aksesibilitas' : 'Accessibility'}
                 </dt>
                 <dd className="mt-0.5 font-medium text-slate-800 dark:text-slate-200">
-                  {lang === 'id' ? 'Remaja · Dewasa · Lansia' : 'Teens · Adults · Seniors'}
+                  {dailyAudienceLabel}
                 </dd>
               </div>
             </dl>

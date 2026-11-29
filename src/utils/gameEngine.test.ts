@@ -290,7 +290,17 @@ import {
   placeMinesSafely,
   revealMinesweeperCell,
 } from './classicGameEngines';
-import { CREATOR_STARTER_TEMPLATES, SEED_GAMES, SEED_SCORES } from '../data/seedGames';
+import {
+  CREATOR_STARTER_TEMPLATES,
+  SEED_GAMES,
+  SEED_SCORES,
+  formatDailyResetCountdown,
+  formatLocalDateKey,
+  getDailyChallengeForDate,
+  getDailyChallengeForToday,
+  getDailyChallengePool,
+  getMsUntilLocalMidnight,
+} from '../data/seedGames';
 import {
   applyStandalonePolicyToGame,
   evaluateStandalonePublishPermission,
@@ -3167,16 +3177,60 @@ test('userLibraryPolicy: validates share codes, reorders playlists, strips priva
   assert.equal(mergedCols[0].syncedToServer, true);
 });
 
+test('dailyChallengeRotation: rotates deterministically across all 96 built-in mini-games by local date with midnight countdown', () => {
+  const pool = getDailyChallengePool();
+  assert.equal(pool.length, 96);
 
+  // 1. Local calendar date formatting & countdown helpers
+  const lateNight = new Date(2026, 10, 29, 23, 59, 45, 500); // Nov 29, 2026 23:59:45.500 local
+  assert.equal(formatLocalDateKey(lateNight), '2026-11-29');
+  const msLeft = getMsUntilLocalMidnight(lateNight);
+  assert.equal(msLeft, 14_500);
+  assert.equal(formatDailyResetCountdown(msLeft), '00:00:14');
+  assert.equal(formatDailyResetCountdown(3661_000), '01:01:01');
+  assert.equal(formatDailyResetCountdown(0), '00:00:00');
 
+  // 2. Same local date always returns identical deterministic challenge
+  const a1 = getDailyChallengeForDate('2026-11-29');
+  const a2 = getDailyChallengeForDate(new Date(2026, 10, 29, 14, 30, 0));
+  assert.deepEqual(a1, a2);
+  assert.ok(a1.descriptionId.includes(a1.gameTitle));
+  assert.ok(a1.descriptionEn.includes(a1.gameTitle));
+  assert.ok(a1.descriptionId.includes(String(a1.targetScore)));
+  assert.ok(a1.targetScore >= 150 && a1.targetScore <= 500);
+  assert.ok(a1.rewardPoints >= 125 && a1.rewardPoints <= 200);
 
+  // 3. Consecutive days change game with zero back-to-back repeats and full 96-game coverage per cycle
+  const startUtcMs = Date.UTC(2026, 0, 1);
+  const spanSlugs = new Set<string>();
+  let prevSlug: string | null = null;
+  for (let offset = 0; offset < 200; offset += 1) {
+    const d = new Date(startUtcMs + offset * 86_400_000);
+    const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(
+      d.getUTCDate()
+    ).padStart(2, '0')}`;
+    const ch = getDailyChallengeForDate(key);
+    assert.equal(ch.dateKey, key);
+    assert.notEqual(ch.gameSlug, prevSlug, `Day ${key} repeated previous day game ${prevSlug}`);
+    prevSlug = ch.gameSlug;
+    spanSlugs.add(ch.gameSlug);
+  }
+  assert.equal(spanSlugs.size, 96);
 
+  // An aligned 96-day cycle starting on cycle boundary covers all 96 games without any duplicates
+  const startDayNum = Math.floor(startUtcMs / 86_400_000);
+  const nextCycleStartDay = Math.ceil(startDayNum / 96) * 96;
+  const exactCycleSlugs = new Set<string>();
+  for (let i = 0; i < 96; i += 1) {
+    const d = new Date((nextCycleStartDay + i) * 86_400_000);
+    const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(
+      d.getUTCDate()
+    ).padStart(2, '0')}`;
+    exactCycleSlugs.add(getDailyChallengeForDate(key).gameSlug);
+  }
+  assert.equal(exactCycleSlugs.size, 96);
 
-
-
-
-
-
-
-
-
+  // 4. getDailyChallengeForToday matches local today dateKey
+  const todayChallenge = getDailyChallengeForToday();
+  assert.equal(todayChallenge.dateKey, formatLocalDateKey(new Date()));
+});

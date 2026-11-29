@@ -2911,15 +2911,162 @@ export const SEED_SCORES: ScoreEntry[] = [
   },
 ];
 
-export function getDailyChallengeForToday(): DailyChallenge {
-  const dateKey = new Date().toISOString().slice(0, 10);
-  return {
-    dateKey,
-    gameSlug: 'kata-nusantara',
-    gameTitle: 'Kata Nusantara',
-    targetScore: 400,
-    rewardPoints: 150,
-    descriptionId: 'Selesaikan 1 teka-teki Kata Nusantara hari ini langsung di games.vz.gay (tanpa keluar subdomain).',
-    descriptionEn: 'Solve 1 Kata Nusantara word puzzle today directly inside games.vz.gay (no subdomain exit).',
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+export function formatLocalDateKey(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = pad2(date.getMonth() + 1);
+  const day = pad2(date.getDate());
+  return `${year}-${month}-${day}`;
+}
+
+export function getMsUntilLocalMidnight(now: Date = new Date()): number {
+  const nextMidnight = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + 1,
+    0,
+    0,
+    0,
+    0
+  );
+  return Math.max(0, nextMidnight.getTime() - now.getTime());
+}
+
+export function formatDailyResetCountdown(msUntilMidnight: number): string {
+  const totalSeconds = Math.max(0, Math.floor(msUntilMidnight / 1000));
+  const hours = pad2(Math.floor(totalSeconds / 3600));
+  const minutes = pad2(Math.floor((totalSeconds % 3600) / 60));
+  const seconds = pad2(totalSeconds % 60);
+  return `${hours}:${minutes}:${seconds}`;
+}
+
+function parseDateKeyToDayNumber(dateKey: string): number {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey.trim());
+  if (match) {
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    return Math.floor(Date.UTC(year, month - 1, day) / 86_400_000);
+  }
+  const fallback = new Date(dateKey);
+  if (!Number.isNaN(fallback.getTime())) {
+    return Math.floor(
+      Date.UTC(fallback.getFullYear(), fallback.getMonth(), fallback.getDate()) / 86_400_000
+    );
+  }
+  const now = new Date();
+  return Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86_400_000);
+}
+
+function hashStringFnv1a(input: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+function buildRawShuffledCycle(pool: GameRecord[], cycleIndex: number): GameRecord[] {
+  const arr = [...pool];
+  let seed = (Math.imul(cycleIndex, 0x9e3779b1) ^ 0x85ebca6b) >>> 0;
+  seed = Math.imul(seed ^ (seed >>> 13), 0xc2b2ae35) >>> 0;
+  const rng = mulberry32(seed);
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+  return arr;
+}
+
+function buildShuffledCycleWithAntiRepeat(pool: GameRecord[], cycleIndex: number): GameRecord[] {
+  const arr = buildRawShuffledCycle(pool, cycleIndex);
+  if (arr.length > 1) {
+    const prevArr = buildRawShuffledCycle(pool, cycleIndex - 1);
+    const prevLastSlug = prevArr[prevArr.length - 1]?.slug;
+    if (prevLastSlug && arr[0].slug === prevLastSlug) {
+      const swapIdx = Math.max(1, Math.floor(arr.length / 2));
+      const tmp = arr[0];
+      arr[0] = arr[swapIdx];
+      arr[swapIdx] = tmp;
+    }
+  }
+  return arr;
+}
+
+export function getDailyChallengePool(catalog: GameRecord[] = SEED_GAMES): GameRecord[] {
+  const builtins = catalog.filter(
+    (g) => Boolean(g.builtinKey) && g.routingKind === 'mini' && g.status === 'published'
+  );
+  if (builtins.length > 0) return builtins;
+  const seedBuiltins = SEED_GAMES.filter(
+    (g) => Boolean(g.builtinKey) && g.routingKind === 'mini' && g.status === 'published'
+  );
+  return seedBuiltins.length > 0 ? seedBuiltins : SEED_GAMES.slice(0, 1);
+}
+
+function calibrateDailyTargetAndReward(game: GameRecord): { targetScore: number; rewardPoints: number } {
+  const tier =
+    game.complexity ||
+    (game.avgMinutes >= 8 ? 'complex' : game.avgMinutes >= 6 ? 'medium' : 'simple');
+  const slugOffset = (hashStringFnv1a(game.slug) % 4) * 50;
+  if (tier === 'complex') {
+    return { targetScore: 350 + slugOffset, rewardPoints: 200 };
+  }
+  if (tier === 'medium') {
+    return { targetScore: 250 + slugOffset, rewardPoints: 150 };
+  }
+  return { targetScore: 150 + slugOffset, rewardPoints: 125 };
+}
+
+export function getDailyChallengeForDate(
+  dateOrKey: Date | string = new Date(),
+  catalog: GameRecord[] = SEED_GAMES
+): DailyChallenge {
+  const dateKey =
+    dateOrKey instanceof Date
+      ? formatLocalDateKey(dateOrKey)
+      : /^\d{4}-\d{2}-\d{2}$/.test(dateOrKey.trim())
+      ? dateOrKey.trim()
+      : formatLocalDateKey(new Date(dateOrKey));
+
+  const pool = getDailyChallengePool(catalog);
+  const dayNumber = parseDateKeyToDayNumber(dateKey);
+  const cycleSize = pool.length;
+  const cycleIndex = Math.floor(dayNumber / cycleSize);
+  const indexInCycle = ((dayNumber % cycleSize) + cycleSize) % cycleSize;
+
+  const shuffledPool = buildShuffledCycleWithAntiRepeat(pool, cycleIndex);
+  const game = shuffledPool[indexInCycle] || pool[0];
+  const { targetScore, rewardPoints } = calibrateDailyTargetAndReward(game);
+
+  return {
+    dateKey,
+    gameSlug: game.slug,
+    gameTitle: game.title,
+    targetScore,
+    rewardPoints,
+    descriptionId: `Capai target skor ${targetScore} di ${game.title} hari ini langsung di games.vz.gay sebelum reset tengah malam lokal.`,
+    descriptionEn: `Reach target score ${targetScore} in ${game.title} today directly inside games.vz.gay before local midnight reset.`,
+  };
+}
+
+export function getDailyChallengeForToday(catalog: GameRecord[] = SEED_GAMES): DailyChallenge {
+  return getDailyChallengeForDate(new Date(), catalog);
+}
+

@@ -39,7 +39,13 @@ const AbuseInboxView = lazy(() =>
     default: m.AbuseInboxView,
   }))
 );
-import { SEED_GAMES, SEED_SCORES, getDailyChallengeForToday } from './data/seedGames';
+import {
+  SEED_GAMES,
+  SEED_SCORES,
+  formatLocalDateKey,
+  getDailyChallengeForDate,
+  getMsUntilLocalMidnight,
+} from './data/seedGames';
 import { MultiplayerAuthProvider } from './context/MultiplayerAuthContext';
 import { useAuthSession } from './hooks/useAuthSession';
 import { useLanguage } from './hooks/useLanguage';
@@ -203,7 +209,33 @@ export default function App() {
     [auth.user.isAuthenticated, auth.user.sub]
   );
 
-  const dailyChallenge = useMemo(() => getDailyChallengeForToday(), []);
+  const [localDateKey, setLocalDateKey] = useState<string>(() => formatLocalDateKey(new Date()));
+
+  useEffect(() => {
+    const syncLocalDate = () => {
+      const nextKey = formatLocalDateKey(new Date());
+      setLocalDateKey((prev) => (prev === nextKey ? prev : nextKey));
+    };
+
+    const msUntilMidnight = getMsUntilLocalMidnight(new Date());
+    const timer = window.setTimeout(syncLocalDate, msUntilMidnight + 75);
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        syncLocalDate();
+      }
+    };
+    window.addEventListener('focus', syncLocalDate);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', syncLocalDate);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, [localDateKey]);
+
+  const dailyChallenge = useMemo(() => getDailyChallengeForDate(localDateKey), [localDateKey]);
   // Partition daily completion state by unique SSO account ID (guests stay in unpartitioned 'guest' key)
   const dailyStorageKey = `vz_games_daily_done_${dailyChallenge.dateKey}_${accountPartition.ownerKey}`;
   const [dailyCompleted, setDailyCompleted] = useState<boolean>(false);
