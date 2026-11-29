@@ -10,6 +10,7 @@ export const UI_COPY = {
     },
     nav: {
       explore: 'Jelajah Game',
+      collections: 'Koleksi',
       studio: 'Studio Kreator',
       offlineManager: 'Manajer Offline',
       routing: 'Peta Subdomain',
@@ -167,6 +168,7 @@ export const UI_COPY = {
     },
     nav: {
       explore: 'Explore Games',
+      collections: 'Collections',
       studio: 'Creator Studio',
       offlineManager: 'Offline Manager',
       routing: 'Routing Map',

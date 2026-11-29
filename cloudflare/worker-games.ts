@@ -19,7 +19,10 @@ import type {
   AbuseReportPayload,
   AbuseReportRecord,
   BuiltinGameKey,
+  FavoriteItem,
+  GameCollectionRecord,
   GameRecord,
+  PlayHistoryEntry,
   StandaloneAccessRequestRecord,
   StandaloneWhitelistEntry,
 } from '../src/types/games';
@@ -41,6 +44,25 @@ import {
   normalizeStandaloneRequestRecord,
   normalizeStandaloneWhitelistEntry,
 } from '../src/utils/standalonePolicy';
+import {
+  MAX_COLLECTIONS_PER_USER,
+  MAX_FAVORITES,
+  MAX_HISTORY_ITEMS,
+  generateCollectionId,
+  generateManageToken,
+  generateShareCode,
+  isValidShareCode,
+  normalizeFavoriteItem,
+  normalizeGameCollectionRecord,
+  normalizePlayHistoryEntry,
+  sanitizeCollectionDescription,
+  sanitizeCollectionTitle,
+  sanitizeCoverTheme,
+  sanitizeGameSlugsList,
+  sanitizeShareCode,
+  sanitizeVisibility,
+  toPublicSharedCollection,
+} from '../src/utils/userLibraryPolicy';
 import {
   MAX_GAME_BUNDLE_BYTES,
   buildSandboxedGameDocument,
@@ -1666,6 +1688,555 @@ export default {
       });
 
       return json({ ok: true, report, emailDelivery }, 201);
+    }
+
+    // 6. User Library (Favorites, Play History) & Shareable Collections/Playlists API (D1)
+    if (
+      url.pathname === '/api/library' ||
+      url.pathname === '/api/library/favorites' ||
+      url.pathname === '/api/library/history' ||
+      url.pathname === '/api/collections' ||
+      url.pathname.startsWith('/api/collections/')
+    ) {
+      if (!env.GAMES_DB) {
+        return json({ error: 'Database D1 belum dikonfigurasi.' }, 503);
+      }
+
+      // Ensure tables exist cleanly in D1
+      try {
+        await env.GAMES_DB.prepare(
+          `CREATE TABLE IF NOT EXISTS user_favorites (
+            user_sub TEXT NOT NULL,
+            game_slug TEXT NOT NULL,
+            added_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (user_sub, game_slug)
+          )`
+        ).run();
+        await env.GAMES_DB.prepare(
+          `CREATE TABLE IF NOT EXISTS user_play_history (
+            user_sub TEXT NOT NULL,
+            game_slug TEXT NOT NULL,
+            first_played_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            last_played_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            play_count INTEGER NOT NULL DEFAULT 1,
+            last_score INTEGER DEFAULT NULL,
+            last_metric_label TEXT DEFAULT NULL,
+            PRIMARY KEY (user_sub, game_slug)
+          )`
+        ).run();
+        await env.GAMES_DB.prepare(
+          `CREATE TABLE IF NOT EXISTS game_collections (
+            id TEXT PRIMARY KEY,
+            share_code TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            cover_theme TEXT NOT NULL DEFAULT 'cobalt',
+            visibility TEXT NOT NULL CHECK (visibility IN ('public', 'private')) DEFAULT 'private',
+            game_slugs_json TEXT NOT NULL DEFAULT '[]',
+            owner_sub TEXT DEFAULT NULL,
+            owner_name TEXT NOT NULL DEFAULT 'Pemain VZ Games',
+            is_favorites_snapshot INTEGER NOT NULL DEFAULT 0,
+            source_share_code TEXT DEFAULT NULL,
+            clone_count INTEGER NOT NULL DEFAULT 0,
+            manage_token TEXT DEFAULT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+          )`
+        ).run();
+      } catch {
+        // Ignore if tables already exist
+      }
+
+      const constantTimeEquals = (a?: string | null, b?: string | null): boolean => {
+        if (!a || !b || a.length !== b.length) return false;
+        let diff = 0;
+        for (let i = 0; i < a.length; i += 1) {
+          diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+        }
+        return diff === 0;
+      };
+
+      // GET /api/library
+      if (url.pathname === '/api/library' && request.method === 'GET') {
+        const user = await verifyAuth0Bearer(request, auth0Domain);
+        if (!user) return json({ error: 'Silakan masuk menggunakan Auth0 SSO terlebih dahulu.' }, 401);
+
+        const [favRows, histRows, colRows] = await Promise.all([
+          env.GAMES_DB.prepare(
+            'SELECT game_slug, added_at FROM user_favorites WHERE user_sub = ? ORDER BY added_at DESC LIMIT ?'
+          )
+            .bind(user.sub, MAX_FAVORITES)
+            .all<Record<string, unknown>>(),
+          env.GAMES_DB.prepare(
+            'SELECT game_slug, first_played_at, last_played_at, play_count, last_score, last_metric_label FROM user_play_history WHERE user_sub = ? ORDER BY last_played_at DESC LIMIT ?'
+          )
+            .bind(user.sub, MAX_HISTORY_ITEMS)
+            .all<Record<string, unknown>>(),
+          env.GAMES_DB.prepare(
+            'SELECT id, share_code, title, description, cover_theme, visibility, game_slugs_json, owner_sub, owner_name, is_favorites_snapshot, source_share_code, clone_count, created_at, updated_at FROM game_collections WHERE owner_sub = ? ORDER BY updated_at DESC LIMIT ?'
+          )
+            .bind(user.sub, MAX_COLLECTIONS_PER_USER)
+            .all<Record<string, unknown>>(),
+        ]);
+
+        const favorites = favRows.results
+          .map((r) => normalizeFavoriteItem(r))
+          .filter((x): x is FavoriteItem => x !== null);
+        const history = histRows.results
+          .map((r) => normalizePlayHistoryEntry(r))
+          .filter((x): x is PlayHistoryEntry => x !== null);
+        const collections = colRows.results
+          .map((r) => normalizeGameCollectionRecord(r, { includeManageToken: false }))
+          .filter((x): x is GameCollectionRecord => x !== null)
+          .map((c) => ({ ...c, syncedToServer: true }));
+
+        return json({ favorites, history, collections });
+      }
+
+      // PUT /api/library/favorites
+      if (url.pathname === '/api/library/favorites' && request.method === 'PUT') {
+        const user = await verifyAuth0Bearer(request, auth0Domain);
+        if (!user) return json({ error: 'Silakan masuk menggunakan Auth0 SSO terlebih dahulu.' }, 401);
+
+        const body = (await request.json().catch(() => ({}))) as { favorites?: unknown[] };
+        const rawList = Array.isArray(body.favorites) ? body.favorites : [];
+        const bySlug = new Map<string, FavoriteItem>();
+        for (const item of rawList) {
+          const norm = normalizeFavoriteItem(item);
+          if (norm && !bySlug.has(norm.gameSlug)) bySlug.set(norm.gameSlug, norm);
+          if (bySlug.size >= MAX_FAVORITES) break;
+        }
+        const nextFavorites = Array.from(bySlug.values()).sort((a, b) =>
+          b.addedAt.localeCompare(a.addedAt)
+        );
+
+        await env.GAMES_DB.prepare('DELETE FROM user_favorites WHERE user_sub = ?')
+          .bind(user.sub)
+          .run();
+        for (const fav of nextFavorites) {
+          await env.GAMES_DB.prepare(
+            'INSERT OR REPLACE INTO user_favorites (user_sub, game_slug, added_at) VALUES (?, ?, ?)'
+          )
+            .bind(user.sub, fav.gameSlug, fav.addedAt)
+            .run();
+        }
+        return json({ ok: true, favorites: nextFavorites });
+      }
+
+      // PUT /api/library/history
+      if (url.pathname === '/api/library/history' && request.method === 'PUT') {
+        const user = await verifyAuth0Bearer(request, auth0Domain);
+        if (!user) return json({ error: 'Silakan masuk menggunakan Auth0 SSO terlebih dahulu.' }, 401);
+
+        const body = (await request.json().catch(() => ({}))) as { history?: unknown[] };
+        const rawList = Array.isArray(body.history) ? body.history : [];
+        const bySlug = new Map<string, PlayHistoryEntry>();
+        for (const item of rawList) {
+          const norm = normalizePlayHistoryEntry(item);
+          if (norm && !bySlug.has(norm.gameSlug)) bySlug.set(norm.gameSlug, norm);
+          if (bySlug.size >= MAX_HISTORY_ITEMS) break;
+        }
+        const nextHistory = Array.from(bySlug.values()).sort((a, b) =>
+          b.lastPlayedAt.localeCompare(a.lastPlayedAt)
+        );
+
+        await env.GAMES_DB.prepare('DELETE FROM user_play_history WHERE user_sub = ?')
+          .bind(user.sub)
+          .run();
+        for (const h of nextHistory) {
+          await env.GAMES_DB.prepare(
+            'INSERT OR REPLACE INTO user_play_history (user_sub, game_slug, first_played_at, last_played_at, play_count, last_score, last_metric_label) VALUES (?, ?, ?, ?, ?, ?, ?)'
+          )
+            .bind(
+              user.sub,
+              h.gameSlug,
+              h.firstPlayedAt,
+              h.lastPlayedAt,
+              h.playCount,
+              h.lastScore ?? null,
+              h.lastMetricLabel ?? null
+            )
+            .run();
+        }
+        return json({ ok: true, history: nextHistory });
+      }
+
+      // GET /api/collections/share/:code
+      const shareReadMatch = url.pathname.match(/^\/api\/collections\/share\/([^/]+)$/);
+      if (shareReadMatch && request.method === 'GET') {
+        const corsHeaders = buildPublicCorsHeaders(request);
+        const code = sanitizeShareCode(decodeURIComponent(shareReadMatch[1]));
+        if (!code || !isValidShareCode(code)) {
+          return json({ error: 'Kode tautan koleksi tidak valid.' }, 400, corsHeaders);
+        }
+        const row = await env.GAMES_DB.prepare(
+          'SELECT id, share_code, title, description, cover_theme, visibility, game_slugs_json, owner_name, is_favorites_snapshot, source_share_code, clone_count, created_at, updated_at FROM game_collections WHERE share_code = ? AND visibility = ? LIMIT 1'
+        )
+          .bind(code, 'public')
+          .first<Record<string, unknown>>();
+        const normalized = row ? normalizeGameCollectionRecord(row) : null;
+        const safePublic = toPublicSharedCollection(normalized);
+        if (!safePublic) {
+          return json(
+            { error: 'Koleksi tidak ditemukan atau telah diatur menjadi Pribadi oleh pemiliknya.' },
+            404,
+            corsHeaders
+          );
+        }
+        return json({ collection: safePublic }, 200, corsHeaders);
+      }
+
+      // POST /api/collections/share/:code/clone
+      const shareCloneMatch = url.pathname.match(/^\/api\/collections\/share\/([^/]+)\/clone$/);
+      if (shareCloneMatch && request.method === 'POST') {
+        const code = sanitizeShareCode(decodeURIComponent(shareCloneMatch[1]));
+        if (!code || !isValidShareCode(code)) {
+          return json({ error: 'Kode tautan koleksi tidak valid.' }, 400);
+        }
+        const row = await env.GAMES_DB.prepare(
+          'SELECT * FROM game_collections WHERE share_code = ? AND visibility = ? LIMIT 1'
+        )
+          .bind(code, 'public')
+          .first<Record<string, unknown>>();
+        const source = row ? normalizeGameCollectionRecord(row) : null;
+        if (!source || source.visibility !== 'public') {
+          return json(
+            { error: 'Koleksi tidak ditemukan atau bersifat pribadi sehingga tidak dapat dikloning.' },
+            404
+          );
+        }
+
+        const nextCloneCount = source.cloneCount + 1;
+        await env.GAMES_DB.prepare(
+          'UPDATE game_collections SET clone_count = ? WHERE id = ?'
+        )
+          .bind(nextCloneCount, source.id)
+          .run();
+
+        const user = await verifyAuth0Bearer(request, auth0Domain);
+        if (!user) {
+          return json({
+            ok: true,
+            cloneCount: nextCloneCount,
+            template: toPublicSharedCollection({ ...source, cloneCount: nextCloneCount }),
+          });
+        }
+
+        const countRow = await env.GAMES_DB.prepare(
+          'SELECT COUNT(*) as total FROM game_collections WHERE owner_sub = ?'
+        )
+          .bind(user.sub)
+          .first<{ total: number }>();
+        if ((countRow?.total || 0) >= MAX_COLLECTIONS_PER_USER) {
+          return json(
+            { error: `Batas maksimal ${MAX_COLLECTIONS_PER_USER} koleksi tercapai.` },
+            400
+          );
+        }
+
+        const now = new Date().toISOString();
+        const clonedTitle = sanitizeCollectionTitle(`${source.title} (Salinan)`) || source.title;
+        const clonedId = generateCollectionId();
+        const clonedShareCode = generateShareCode(clonedTitle);
+        await env.GAMES_DB.prepare(
+          `INSERT INTO game_collections
+            (id, share_code, title, description, cover_theme, visibility, game_slugs_json, owner_sub, owner_name, is_favorites_snapshot, source_share_code, clone_count, manage_token, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, NULL, ?, ?)`
+        )
+          .bind(
+            clonedId,
+            clonedShareCode,
+            clonedTitle,
+            source.description,
+            source.coverTheme,
+            'private',
+            JSON.stringify(source.gameSlugs),
+            user.sub,
+            user.name,
+            source.shareCode,
+            now,
+            now
+          )
+          .run();
+
+        const cloned: GameCollectionRecord = {
+          id: clonedId,
+          shareCode: clonedShareCode,
+          title: clonedTitle,
+          description: source.description,
+          coverTheme: source.coverTheme,
+          visibility: 'private',
+          gameSlugs: [...source.gameSlugs],
+          ownerSub: user.sub,
+          ownerName: user.name,
+          sourceShareCode: source.shareCode,
+          cloneCount: 0,
+          syncedToServer: true,
+          createdAt: now,
+          updatedAt: now,
+        };
+        return json({ ok: true, collection: cloned, cloneCount: nextCloneCount }, 201);
+      }
+
+      // POST /api/collections
+      if (url.pathname === '/api/collections' && request.method === 'POST') {
+        const user = await verifyAuth0Bearer(request, auth0Domain);
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const title = sanitizeCollectionTitle(String(body.title || ''));
+        if (title.length < 2) {
+          return json({ error: 'Judul koleksi minimal 2 karakter.' }, 400);
+        }
+
+        const visibility = user ? sanitizeVisibility(body.visibility) : 'public';
+        const description = sanitizeCollectionDescription(String(body.description || ''));
+        const coverTheme = sanitizeCoverTheme(body.coverTheme);
+        const gameSlugs = sanitizeGameSlugsList(body.gameSlugs);
+        const isFavoritesSnapshot = body.isFavoritesSnapshot ? 1 : 0;
+        const sourceShareCode = sanitizeShareCode(String(body.sourceShareCode || '')) || null;
+        const requestedId = String(body.id || '').trim().slice(0, 80);
+
+        if (requestedId) {
+          const existing = await env.GAMES_DB.prepare(
+            'SELECT * FROM game_collections WHERE id = ? LIMIT 1'
+          )
+            .bind(requestedId)
+            .first<Record<string, unknown>>();
+          if (existing) {
+            const manageHeader = (request.headers.get('x-collection-manage-token') || '').trim();
+            const existingOwner = typeof existing.owner_sub === 'string' ? existing.owner_sub : null;
+            const existingToken = typeof existing.manage_token === 'string' ? existing.manage_token : null;
+            const canOverwrite =
+              (user && existingOwner === user.sub) ||
+              (!existingOwner && constantTimeEquals(existingToken, manageHeader));
+            if (!canOverwrite) {
+              return json({ error: 'Anda tidak memiliki izin memperbarui koleksi ini.' }, 403);
+            }
+            const now = new Date().toISOString();
+            const nextOwnerSub = existingOwner || (user ? user.sub : null);
+            const nextOwnerName = user ? user.name : String(existing.owner_name || 'Pemain Tamu');
+            await env.GAMES_DB.prepare(
+              `UPDATE game_collections SET
+                title = ?, description = ?, cover_theme = ?, visibility = ?, game_slugs_json = ?,
+                owner_sub = ?, owner_name = ?, updated_at = ?
+               WHERE id = ?`
+            )
+              .bind(
+                title,
+                description,
+                coverTheme,
+                visibility,
+                JSON.stringify(gameSlugs),
+                nextOwnerSub,
+                nextOwnerName,
+                now,
+                requestedId
+              )
+              .run();
+
+            const updated = normalizeGameCollectionRecord(
+              {
+                ...existing,
+                title,
+                description,
+                cover_theme: coverTheme,
+                visibility,
+                game_slugs_json: JSON.stringify(gameSlugs),
+                owner_sub: nextOwnerSub,
+                owner_name: nextOwnerName,
+                updated_at: now,
+              },
+              { includeManageToken: false }
+            );
+            return json({
+              ok: true,
+              collection: updated ? { ...updated, syncedToServer: true } : undefined,
+              ...(!user && existingToken ? { manageToken: existingToken } : {}),
+            });
+          }
+        }
+
+        if (user) {
+          const countRow = await env.GAMES_DB.prepare(
+            'SELECT COUNT(*) as total FROM game_collections WHERE owner_sub = ?'
+          )
+            .bind(user.sub)
+            .first<{ total: number }>();
+          if ((countRow?.total || 0) >= MAX_COLLECTIONS_PER_USER) {
+            return json(
+              { error: `Batas maksimal ${MAX_COLLECTIONS_PER_USER} koleksi tercapai.` },
+              400
+            );
+          }
+        }
+
+        const now = new Date().toISOString();
+        const id =
+          requestedId && /^col-[a-z0-9-]+$/i.test(requestedId) ? requestedId : generateCollectionId();
+        let shareCode = sanitizeShareCode(String(body.shareCode || '')) || generateShareCode(title);
+        const dup = await env.GAMES_DB.prepare(
+          'SELECT id FROM game_collections WHERE share_code = ? LIMIT 1'
+        )
+          .bind(shareCode)
+          .first<{ id: string }>();
+        if (dup) {
+          shareCode = generateShareCode(title);
+        }
+        const manageToken = user ? null : generateManageToken();
+        const ownerName = user
+          ? user.name
+          : String(body.ownerName || 'Pemain Tamu')
+              .replace(/[\r\n\t]+/g, ' ')
+              .trim()
+              .slice(0, 48) || 'Pemain Tamu';
+
+        await env.GAMES_DB.prepare(
+          `INSERT INTO game_collections
+            (id, share_code, title, description, cover_theme, visibility, game_slugs_json, owner_sub, owner_name, is_favorites_snapshot, source_share_code, clone_count, manage_token, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`
+        )
+          .bind(
+            id,
+            shareCode,
+            title,
+            description,
+            coverTheme,
+            visibility,
+            JSON.stringify(gameSlugs),
+            user ? user.sub : null,
+            ownerName,
+            isFavoritesSnapshot,
+            sourceShareCode,
+            manageToken,
+            now,
+            now
+          )
+          .run();
+
+        const record: GameCollectionRecord = {
+          id,
+          shareCode,
+          title,
+          description,
+          coverTheme,
+          visibility,
+          gameSlugs,
+          ...(user ? { ownerSub: user.sub } : {}),
+          ownerName,
+          ...(isFavoritesSnapshot ? { isFavoritesSnapshot: true } : {}),
+          ...(sourceShareCode ? { sourceShareCode } : {}),
+          cloneCount: 0,
+          syncedToServer: true,
+          createdAt: now,
+          updatedAt: now,
+        };
+
+        return json(
+          {
+            ok: true,
+            collection: record,
+            ...(manageToken ? { manageToken } : {}),
+          },
+          201
+        );
+      }
+
+      // PATCH / DELETE /api/collections/:id
+      const colItemMatch = url.pathname.match(/^\/api\/collections\/([^/]+)$/);
+      if (colItemMatch && (request.method === 'PATCH' || request.method === 'DELETE')) {
+        const id = decodeURIComponent(colItemMatch[1]).trim();
+        const existing = await env.GAMES_DB.prepare(
+          'SELECT * FROM game_collections WHERE id = ? LIMIT 1'
+        )
+          .bind(id)
+          .first<Record<string, unknown>>();
+        if (!existing) {
+          return json({ error: 'Koleksi tidak ditemukan.' }, 404);
+        }
+
+        const user = await verifyAuth0Bearer(request, auth0Domain);
+        const manageHeader = (request.headers.get('x-collection-manage-token') || '').trim();
+        const existingOwner = typeof existing.owner_sub === 'string' ? existing.owner_sub : null;
+        const existingToken = typeof existing.manage_token === 'string' ? existing.manage_token : null;
+        const isOwner = Boolean(user && existingOwner && existingOwner === user.sub);
+        const hasGuestToken = Boolean(!existingOwner && constantTimeEquals(existingToken, manageHeader));
+
+        if (!isOwner && !hasGuestToken) {
+          return json(
+            { error: 'Anda tidak memiliki izin mengubah koleksi ini.' },
+            user ? 403 : 401
+          );
+        }
+
+        if (request.method === 'DELETE') {
+          await env.GAMES_DB.prepare('DELETE FROM game_collections WHERE id = ?')
+            .bind(id)
+            .run();
+          return json({ ok: true });
+        }
+
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const nextTitle =
+          body.title !== undefined
+            ? sanitizeCollectionTitle(String(body.title))
+            : String(existing.title || '');
+        if (nextTitle.length < 2) {
+          return json({ error: 'Judul koleksi minimal 2 karakter.' }, 400);
+        }
+        const nextDesc =
+          body.description !== undefined
+            ? sanitizeCollectionDescription(String(body.description))
+            : String(existing.description || '');
+        const nextTheme =
+          body.coverTheme !== undefined
+            ? sanitizeCoverTheme(body.coverTheme)
+            : sanitizeCoverTheme(existing.cover_theme);
+        const nextVis =
+          body.visibility !== undefined
+            ? sanitizeVisibility(body.visibility)
+            : sanitizeVisibility(existing.visibility);
+        const nextSlugs =
+          body.gameSlugs !== undefined
+            ? sanitizeGameSlugsList(body.gameSlugs)
+            : normalizeGameCollectionRecord(existing)?.gameSlugs || [];
+        const nextOwnerSub = existingOwner || (user && hasGuestToken ? user.sub : null);
+        const nextOwnerName = user && hasGuestToken ? user.name : String(existing.owner_name || 'Pemain Tamu');
+        const now = new Date().toISOString();
+
+        await env.GAMES_DB.prepare(
+          `UPDATE game_collections SET
+            title = ?, description = ?, cover_theme = ?, visibility = ?, game_slugs_json = ?,
+            owner_sub = ?, owner_name = ?, updated_at = ?
+           WHERE id = ?`
+        )
+          .bind(
+            nextTitle,
+            nextDesc,
+            nextTheme,
+            nextVis,
+            JSON.stringify(nextSlugs),
+            nextOwnerSub,
+            nextOwnerName,
+            now,
+            id
+          )
+          .run();
+
+        const updated = normalizeGameCollectionRecord(
+          {
+            ...existing,
+            title: nextTitle,
+            description: nextDesc,
+            cover_theme: nextTheme,
+            visibility: nextVis,
+            game_slugs_json: JSON.stringify(nextSlugs),
+            owner_sub: nextOwnerSub,
+            owner_name: nextOwnerName,
+            updated_at: now,
+          },
+          { includeManageToken: false }
+        );
+        return json({ ok: true, collection: updated ? { ...updated, syncedToServer: true } : undefined });
+      }
     }
 
     // Reject unknown /api/* routes cleanly with JSON 404 instead of SPA index.html

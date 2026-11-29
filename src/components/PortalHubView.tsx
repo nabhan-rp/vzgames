@@ -10,6 +10,9 @@ import {
   ExternalLink,
   Eye,
   Globe,
+  Heart,
+  History,
+  ListPlus,
   Loader2,
   Moon,
   Play,
@@ -18,6 +21,7 @@ import {
   Search,
   Sun,
   Trophy,
+  X,
 } from 'lucide-react';
 import { getCopy } from '../data/i18n';
 import { useOfflineCache } from '../hooks/useOfflineCache';
@@ -27,6 +31,7 @@ import type {
   GameComplexity,
   GameRecord,
   Language,
+  PlayHistoryEntry,
   ScoreEntry,
 } from '../types/games';
 import {
@@ -44,6 +49,8 @@ import { soundEngine } from '../utils/soundEngine';
 import { AudioMixerControl } from './AudioMixerControl';
 import { GameIcon } from './GameIcon';
 import { PWAInstallButton } from './PWAInstallButton';
+
+import { formatRelativePlayTime, type CollectionsTab } from './CollectionsPageView';
 
 function resolveGameComplexity(game: GameRecord): GameComplexity {
   if (game.complexity) return game.complexity;
@@ -69,6 +76,12 @@ interface PortalHubViewProps {
   onPlayMiniGame: (game: GameRecord) => void;
   onOpenStandalonePreview: (game: GameRecord) => void;
   onOpenStudioCreate: () => void;
+  favoritesSet?: ReadonlySet<string>;
+  recentHistory?: PlayHistoryEntry[];
+  onToggleFavorite?: (gameSlug: string) => void;
+  onOpenAddToCollection?: (game: GameRecord) => void;
+  onRemoveHistoryItem?: (gameSlug: string) => void;
+  onOpenCollections?: (tab?: CollectionsTab) => void;
 }
 
 type RoutingFilter = 'all' | 'mini' | 'standalone' | 'multiplayer' | 'kids' | 'senior';
@@ -99,6 +112,12 @@ export function PortalHubView({
   onPlayMiniGame,
   onOpenStandalonePreview,
   onOpenStudioCreate,
+  favoritesSet,
+  recentHistory = [],
+  onToggleFavorite,
+  onOpenAddToCollection,
+  onRemoveHistoryItem,
+  onOpenCollections,
 }: PortalHubViewProps) {
   const t = getCopy(lang);
   const offlineSnap = useOfflineCache();
@@ -196,6 +215,15 @@ export function PortalHubView({
   }, [publishedGames]);
 
   const dailyGame = publishedGames.find((g) => g.slug === dailyChallenge.gameSlug) || publishedGames[0];
+
+  const recentPlayedGames = useMemo(() => {
+    if (!recentHistory.length) return [];
+    const bySlug = new Map(games.map((g) => [g.slug, g]));
+    return recentHistory
+      .slice(0, 6)
+      .map((entry) => ({ entry, game: bySlug.get(entry.gameSlug) }))
+      .filter((x): x is { entry: PlayHistoryEntry; game: GameRecord } => Boolean(x.game));
+  }, [games, recentHistory]);
 
   return (
     <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-10 min-w-0">
@@ -393,6 +421,94 @@ export function PortalHubView({
         </div>
       </section>
 
+      {/* Compact Recent Play Strip (Only shown when user has play history) */}
+      {recentPlayedGames.length > 0 && (
+        <section
+          aria-label={lang === 'id' ? 'Terakhir dimainkan' : 'Recently played'}
+          data-testid="home-recent-play-strip"
+          className="space-y-3"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <History className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+              <span>{lang === 'id' ? 'Terakhir Dimainkan' : 'Recently Played'}</span>
+            </h2>
+            {onOpenCollections && (
+              <button
+                type="button"
+                onClick={() => onOpenCollections('history')}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <span>{lang === 'id' ? 'Lihat Semua Riwayat' : 'View Full History'}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-stretch gap-3 overflow-x-auto pb-1">
+            {recentPlayedGames.map(({ entry, game }) => {
+              const thumbClass = THEME_THUMB_BG[game.coverTheme] || THEME_THUMB_BG.cobalt;
+              return (
+                <div
+                  key={entry.gameSlug}
+                  className="min-w-[230px] max-w-[260px] shrink-0 p-3.5 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] hover:border-blue-400 transition-colors flex flex-col justify-between gap-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div
+                        className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 ${thumbClass}`}
+                      >
+                        <GameIcon name={game.iconName} className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                          {game.title}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate font-mono tabular-nums">
+                          {formatRelativePlayTime(entry.lastPlayedAt, lang)} · {entry.playCount}×
+                        </div>
+                      </div>
+                    </div>
+                    {onRemoveHistoryItem && (
+                      <button
+                        type="button"
+                        onClick={() => onRemoveHistoryItem(entry.gameSlug)}
+                        aria-label={lang === 'id' ? 'Hapus dari riwayat' : 'Remove from history'}
+                        className="p-1 rounded-md text-slate-400 hover:text-rose-600 cursor-pointer shrink-0"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                      {entry.lastScore !== undefined
+                        ? `${lang === 'id' ? 'Skor' : 'Score'}: ${entry.lastScore.toLocaleString(
+                            lang === 'id' ? 'id-ID' : 'en-US'
+                          )}`
+                        : t.hub.categories[game.category]}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        game.routingKind === 'mini' || game.standaloneApproved === false
+                          ? onPlayMiniGame(game)
+                          : onOpenStandalonePreview(game)
+                      }
+                      className="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer shrink-0"
+                    >
+                      <Play className="w-3 h-3" />
+                      <span>{lang === 'id' ? 'Lanjut' : 'Play'}</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* Filter Bar & Game Catalog */}
       <section ref={catalogSectionRef} aria-label="Game catalog" className="space-y-5 scroll-mt-20">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -579,9 +695,62 @@ export function PortalHubView({
                       >
                         <GameIcon name={game.iconName} className="w-5 h-5" />
                       </div>
-                      <div className="text-right text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
-                        {(Number(game.playsCount) || 0).toLocaleString(lang === 'id' ? 'id-ID' : 'en-US')}{' '}
-                        {lang === 'id' ? 'main' : 'plays'}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-right text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums mr-1">
+                          {(Number(game.playsCount) || 0).toLocaleString(lang === 'id' ? 'id-ID' : 'en-US')}{' '}
+                          {lang === 'id' ? 'main' : 'plays'}
+                        </span>
+                        {onToggleFavorite && (
+                          <button
+                            type="button"
+                            data-testid={`card-fav-btn-${game.slug}`}
+                            onClick={() => onToggleFavorite(game.slug)}
+                            aria-pressed={favoritesSet?.has(game.slug) ?? false}
+                            title={
+                              favoritesSet?.has(game.slug)
+                                ? lang === 'id'
+                                  ? 'Hapus dari Favorit'
+                                  : 'Remove from Favorites'
+                                : lang === 'id'
+                                ? 'Tambahkan ke Favorit'
+                                : 'Add to Favorites'
+                            }
+                            aria-label={
+                              favoritesSet?.has(game.slug)
+                                ? lang === 'id'
+                                  ? `Hapus ${game.title} dari favorit`
+                                  : `Remove ${game.title} from favorites`
+                                : lang === 'id'
+                                ? `Favoritkan ${game.title}`
+                                : `Bookmark ${game.title}`
+                            }
+                            className={`min-w-[34px] min-h-[34px] inline-flex items-center justify-center rounded-lg border transition-colors cursor-pointer ${
+                              favoritesSet?.has(game.slug)
+                                ? 'border-rose-300 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/35 text-rose-600 dark:text-rose-400'
+                                : 'border-slate-200 dark:border-[#2A3040] bg-white dark:bg-[#181C26] text-slate-500 dark:text-slate-400 hover:border-rose-400 hover:text-rose-600'
+                            }`}
+                          >
+                            <Heart
+                              className={`w-3.5 h-3.5 ${favoritesSet?.has(game.slug) ? 'fill-current' : ''}`}
+                            />
+                          </button>
+                        )}
+                        {onOpenAddToCollection && (
+                          <button
+                            type="button"
+                            data-testid={`card-playlist-btn-${game.slug}`}
+                            onClick={() => onOpenAddToCollection(game)}
+                            title={lang === 'id' ? 'Simpan ke Playlist' : 'Add to Playlist'}
+                            aria-label={
+                              lang === 'id'
+                                ? `Simpan ${game.title} ke playlist`
+                                : `Add ${game.title} to playlist`
+                            }
+                            className="min-w-[34px] min-h-[34px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-[#2A3040] bg-white dark:bg-[#181C26] text-slate-500 dark:text-slate-400 hover:border-blue-500 hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer"
+                          >
+                            <ListPlus className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </div>
 

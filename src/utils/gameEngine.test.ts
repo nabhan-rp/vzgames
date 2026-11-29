@@ -46,6 +46,20 @@ import {
   sanitizeOfflineConfig,
   type OfflineGameMeta,
 } from './offlineCachePolicy';
+import {
+  MAX_GAMES_PER_COLLECTION,
+  buildCollectionShareUrl,
+  generateManageToken,
+  generateShareCode,
+  isValidShareCode,
+  mergeCollectionLists,
+  mergeFavoriteLists,
+  mergePlayHistoryLists,
+  moveCollectionSlug,
+  reorderCollectionSlugs,
+  sanitizeGameSlugsList,
+  toPublicSharedCollection,
+} from './userLibraryPolicy';
 import { BUILTIN_GAME_LOADERS } from './builtinGameLoaders';
 import {
   CONSTELLATION_PATTERNS,
@@ -889,15 +903,16 @@ test('seoManager builds dynamic VideoGame JSON-LD and canonical URLs per route',
   assert.ok(changelogSeo.title.includes(APP_CURRENT_VERSION));
   assert.equal(changelogSeo.canonicalUrl, 'https://games.vz.gay/changelog');
 
-  assert.equal(APP_CURRENT_VERSION, 'v0.9.5-beta.2');
+  assert.equal(APP_CURRENT_VERSION, 'v0.9.6-beta.3');
   assert.equal(APP_CURRENT_CHANNEL, 'beta');
-  assert.ok(CHANGELOG_ENTRIES.length >= 12);
-  assert.equal(CHANGELOG_ENTRIES[0].version, 'v0.9.5-beta.2');
+  assert.ok(CHANGELOG_ENTRIES.length >= 13);
+  assert.equal(CHANGELOG_ENTRIES[0].version, 'v0.9.6-beta.3');
   assert.equal(CHANGELOG_ENTRIES[0].channel, 'beta');
   assert.equal(CHANGELOG_ENTRIES[0].category, 'portal');
-  assert.ok(CHANGELOG_ENTRIES[0].notes.id.length >= 5);
-  assert.ok(CHANGELOG_ENTRIES[0].notes.en.length >= 5);
-  assert.equal(CHANGELOG_ENTRIES[1].version, 'v0.9.0-beta.1');
+  assert.ok(CHANGELOG_ENTRIES[0].notes.id.length >= 6);
+  assert.ok(CHANGELOG_ENTRIES[0].notes.en.length >= 6);
+  assert.equal(CHANGELOG_ENTRIES[1].version, 'v0.9.5-beta.2');
+  assert.equal(CHANGELOG_ENTRIES[2].version, 'v0.9.0-beta.1');
   assert.equal(CHANGELOG_ENTRIES[CHANGELOG_ENTRIES.length - 1].version, 'v0.1.0-dev');
   assert.ok(CHANGELOG_ENTRIES.every((e) => /^v0\.\d+\.\d+-(dev|alpha|beta)(\.\d+)?$/.test(e.version)));
   assert.ok(SUB_PROCESSORS.some((s) => s.provider.includes('Brevo')));
@@ -3042,6 +3057,116 @@ test('standalonePolicy: locks community publishing to /play/$slug by default, en
   assert.equal(brevoPayloads.requesterPayload.to[0].email, 'tk-padu@example.com');
   assert.ok(brevoPayloads.adminPayload.to.some((t) => t.email === 'abuse@imy.li'));
 });
+
+test('userLibraryPolicy: validates share codes, reorders playlists, strips private/token fields, and merges guest-to-SSO idempotently', () => {
+  // 1. Share code generation, validation, and canonical /c/ URL builder
+  const generatedCode = generateShareCode('Arcade Santai Malam!');
+  assert.equal(isValidShareCode(generatedCode), true);
+  assert.equal(isValidShareCode('bad code/../../etc'), false);
+  assert.equal(isValidShareCode('ab'), false);
+  assert.equal(
+    buildCollectionShareUrl(generatedCode, 'https://games.vz.gay/'),
+    `https://games.vz.gay/c/${generatedCode}`
+  );
+
+  // 2. Slug sanitization (dedupes, normalizes, caps at MAX_GAMES_PER_COLLECTION)
+  const rawSlugs = ['Kata-Nusantara', 'kata-nusantara', '  taktik-2048  ', '', 'sudoku-klasik'];
+  const cleanSlugs = sanitizeGameSlugsList(rawSlugs);
+  assert.deepEqual(cleanSlugs, ['kata-nusantara', 'taktik-2048', 'sudoku-klasik']);
+
+  const oversizedSlugs = Array.from({ length: MAX_GAMES_PER_COLLECTION + 25 }, (_, i) => `game-${i}`);
+  assert.equal(sanitizeGameSlugsList(oversizedSlugs).length, MAX_GAMES_PER_COLLECTION);
+
+  // 3. Playlist reordering (drag-and-drop index swap + arrow up/down)
+  assert.deepEqual(reorderCollectionSlugs(cleanSlugs, 0, 2), [
+    'taktik-2048',
+    'sudoku-klasik',
+    'kata-nusantara',
+  ]);
+  assert.deepEqual(moveCollectionSlug(cleanSlugs, 'sudoku-klasik', 'up'), [
+    'kata-nusantara',
+    'sudoku-klasik',
+    'taktik-2048',
+  ]);
+  assert.deepEqual(moveCollectionSlug(cleanSlugs, 'kata-nusantara', 'up'), cleanSlugs);
+
+  // 4. Privacy redaction: private collections return null; public collections strip manageToken & ownerSub
+  const privateCol = {
+    id: 'col-priv-1',
+    shareCode: 'rahasia-1234',
+    title: 'Koleksi Pribadi',
+    description: 'Hanya saya',
+    coverTheme: 'cobalt' as const,
+    visibility: 'private' as const,
+    gameSlugs: ['kata-nusantara'],
+    ownerSub: 'auth0|user-1',
+    ownerName: 'Raka',
+    cloneCount: 0,
+    manageToken: generateManageToken(),
+    createdAt: '2026-11-29T01:00:00.000Z',
+    updatedAt: '2026-11-29T01:00:00.000Z',
+  };
+  assert.equal(toPublicSharedCollection(privateCol), null);
+
+  const publicShared = toPublicSharedCollection({
+    ...privateCol,
+    visibility: 'public',
+  });
+  assert.ok(publicShared);
+  assert.equal('manageToken' in publicShared, false);
+  assert.equal('ownerSub' in publicShared, false);
+  assert.equal(publicShared.title, 'Koleksi Pribadi');
+
+  // 5. Idempotent guest-to-SSO merges for favorites, history, and collections
+  const mergedFavs = mergeFavoriteLists(
+    [{ gameSlug: 'kata-nusantara', addedAt: '2026-11-29T02:00:00.000Z' }],
+    [
+      { gameSlug: 'kata-nusantara', addedAt: '2026-11-29T01:00:00.000Z' },
+      { gameSlug: 'taktik-2048', addedAt: '2026-11-29T01:30:00.000Z' },
+    ]
+  );
+  assert.equal(mergedFavs.length, 2);
+  assert.equal(mergedFavs[0].gameSlug, 'kata-nusantara');
+
+  const mergedHist = mergePlayHistoryLists(
+    [
+      {
+        gameSlug: 'taktik-2048',
+        firstPlayedAt: '2026-11-28T10:00:00.000Z',
+        lastPlayedAt: '2026-11-29T02:00:00.000Z',
+        playCount: 4,
+        lastScore: 4096,
+        lastMetricLabel: 'Skor',
+      },
+    ],
+    [
+      {
+        gameSlug: 'taktik-2048',
+        firstPlayedAt: '2026-11-27T08:00:00.000Z',
+        lastPlayedAt: '2026-11-28T15:00:00.000Z',
+        playCount: 2,
+        lastScore: 2048,
+      },
+    ]
+  );
+  assert.equal(mergedHist.length, 1);
+  assert.equal(mergedHist[0].firstPlayedAt, '2026-11-27T08:00:00.000Z');
+  assert.equal(mergedHist[0].playCount, 4);
+  assert.equal(mergedHist[0].lastScore, 4096);
+
+  // Re-merging identical history stays idempotent (playCount does not double)
+  const mergedHistAgain = mergePlayHistoryLists(mergedHist, mergedHist);
+  assert.equal(mergedHistAgain[0].playCount, 4);
+
+  const mergedCols = mergeCollectionLists(
+    [privateCol],
+    [{ ...privateCol, updatedAt: '2026-11-29T03:00:00.000Z', title: 'Versi Server' }]
+  );
+  assert.equal(mergedCols.length, 1);
+  assert.equal(mergedCols[0].title, 'Versi Server');
+  assert.equal(mergedCols[0].syncedToServer, true);
+});
+
 
 
 

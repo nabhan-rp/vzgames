@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Download, ExternalLink, Globe, Languages, Loader2, Maximize2, Minimize2, Pause, Play, ShieldCheck, Trophy } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Download, ExternalLink, Globe, Heart, Languages, ListPlus, Loader2, Maximize2, Minimize2, Pause, Play, ShieldCheck, Trophy } from 'lucide-react';
 import { GamePauseProvider, useGamePauseController } from '../../context/GamePauseContext';
 import {
   CULTURAL_GAME_COPY,
@@ -310,6 +310,9 @@ interface GameArenaViewProps {
   onToggleFocusMode: () => void;
   onBackToPortal: () => void;
   onRecordScore: (gameSlug: string, score: number, metricLabel: string) => void;
+  isFavorite?: boolean;
+  onToggleFavorite?: (gameSlug: string) => void;
+  onOpenAddToCollection?: (game: GameRecord) => void;
 }
 
 export function GameArenaView(props: GameArenaViewProps) {
@@ -334,6 +337,9 @@ function GameArenaViewInner({
   onToggleFocusMode,
   onBackToPortal,
   onRecordScore,
+  isFavorite = false,
+  onToggleFavorite,
+  onOpenAddToCollection,
   canPause,
 }: GameArenaViewProps & { canPause: boolean }) {
   const pauseCtrl = useGamePauseController();
@@ -678,6 +684,47 @@ function GameArenaViewInner({
           )}
 
           <AudioMixerControl lang={lang} compact={isCompactMode} />
+
+          {onToggleFavorite && (
+            <button
+              type="button"
+              data-testid="arena-favorite-toggle"
+              onClick={() => onToggleFavorite(game.slug)}
+              aria-pressed={isFavorite}
+              title={
+                isFavorite
+                  ? lang === 'id'
+                    ? 'Hapus dari Favorit'
+                    : 'Remove from Favorites'
+                  : lang === 'id'
+                  ? 'Tambahkan ke Favorit'
+                  : 'Add to Favorites'
+              }
+              className={`min-h-[40px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                isFavorite
+                  ? 'border-rose-300 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/35 text-rose-600 dark:text-rose-400'
+                  : 'border-slate-200 dark:border-[#2A3040] bg-white dark:bg-[#13161C] text-slate-700 dark:text-slate-200 hover:border-rose-400'
+              }`}
+            >
+              <Heart className={`w-3.5 h-3.5 shrink-0 ${isFavorite ? 'fill-current' : ''}`} />
+              <span className="hidden xl:inline">
+                {lang === 'id' ? 'Favorit' : 'Favorite'}
+              </span>
+            </button>
+          )}
+
+          {onOpenAddToCollection && (
+            <button
+              type="button"
+              data-testid="arena-playlist-btn"
+              onClick={() => onOpenAddToCollection(game)}
+              title={lang === 'id' ? 'Simpan ke Playlist' : 'Save to Playlist'}
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border border-slate-200 dark:border-[#2A3040] bg-white dark:bg-[#13161C] text-slate-700 dark:text-slate-200 hover:border-blue-500 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <ListPlus className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden xl:inline">Playlist</span>
+            </button>
+          )}
 
           {canPause && (
             <button

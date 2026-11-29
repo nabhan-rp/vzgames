@@ -201,6 +201,8 @@ export interface AuthUser {
 
 export type ActiveView =
   | 'hub'
+  | 'collections'
+  | 'shared_collection'
   | 'play_mini'
   | 'standalone_host'
   | 'studio'
@@ -271,4 +273,50 @@ export interface StandaloneAccessStatus {
   canPublishStandalone: boolean;
   source: 'admin' | 'whitelist' | 'none';
   myRequests: StandaloneAccessRequestRecord[];
+}
+
+export type CollectionVisibility = 'public' | 'private';
+
+export type CollectionCoverTheme = GameRecord['coverTheme'];
+
+export interface FavoriteItem {
+  gameSlug: string;
+  addedAt: string;
+}
+
+export interface PlayHistoryEntry {
+  gameSlug: string;
+  firstPlayedAt: string;
+  lastPlayedAt: string;
+  playCount: number;
+  lastScore?: number;
+  lastMetricLabel?: string;
+}
+
+export interface GameCollectionRecord {
+  id: string;
+  shareCode: string;
+  title: string;
+  description: string;
+  coverTheme: CollectionCoverTheme;
+  visibility: CollectionVisibility;
+  gameSlugs: string[];
+  ownerSub?: string;
+  ownerName: string;
+  isFavoritesSnapshot?: boolean;
+  sourceShareCode?: string;
+  cloneCount: number;
+  /** Local-only guest management token for updating/deleting guest-published public snapshots */
+  manageToken?: string;
+  /** True when synced/published to backend server */
+  syncedToServer?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UserLibrarySnapshot {
+  favorites: FavoriteItem[];
+  history: PlayHistoryEntry[];
+  collections: GameCollectionRecord[];
+  updatedAt: string;
 }

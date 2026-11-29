@@ -81,3 +81,47 @@ CREATE TABLE IF NOT EXISTS standalone_whitelist (
   approved_by TEXT NOT NULL,
   approved_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS user_favorites (
+  user_sub TEXT NOT NULL,
+  game_slug TEXT NOT NULL,
+  added_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_sub, game_slug)
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_favorites_user ON user_favorites (user_sub, added_at DESC);
+
+CREATE TABLE IF NOT EXISTS user_play_history (
+  user_sub TEXT NOT NULL,
+  game_slug TEXT NOT NULL,
+  first_played_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  last_played_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  play_count INTEGER NOT NULL DEFAULT 1,
+  last_score INTEGER DEFAULT NULL,
+  last_metric_label TEXT DEFAULT NULL,
+  PRIMARY KEY (user_sub, game_slug)
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_play_history_user ON user_play_history (user_sub, last_played_at DESC);
+
+CREATE TABLE IF NOT EXISTS game_collections (
+  id TEXT PRIMARY KEY,
+  share_code TEXT NOT NULL UNIQUE,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  cover_theme TEXT NOT NULL DEFAULT 'cobalt',
+  visibility TEXT NOT NULL CHECK (visibility IN ('public', 'private')) DEFAULT 'private',
+  game_slugs_json TEXT NOT NULL DEFAULT '[]',
+  owner_sub TEXT DEFAULT NULL,
+  owner_name TEXT NOT NULL DEFAULT 'Pemain VZ Games',
+  is_favorites_snapshot INTEGER NOT NULL DEFAULT 0,
+  source_share_code TEXT DEFAULT NULL,
+  clone_count INTEGER NOT NULL DEFAULT 0,
+  manage_token TEXT DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_game_collections_owner ON game_collections (owner_sub, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_game_collections_share ON game_collections (share_code, visibility);
+

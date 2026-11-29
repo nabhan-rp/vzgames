@@ -26,7 +26,7 @@ export interface ChangelogItem {
   notes: Record<Language, string[]>;
 }
 
-export const APP_CURRENT_VERSION = 'v0.9.5-beta.2';
+export const APP_CURRENT_VERSION = 'v0.9.6-beta.3';
 export const APP_CURRENT_CHANNEL: ReleaseChannel = 'beta';
 
 export const LEGAL_TERMS_SECTIONS: LegalSection[] = [
@@ -187,6 +187,39 @@ export const SUB_PROCESSORS: SubProcessorItem[] = [
 ];
 
 export const CHANGELOG_ENTRIES: ChangelogItem[] = [
+  {
+    version: 'v0.9.6-beta.3',
+    channel: 'beta',
+    date: '2026-11-29',
+    status: 'under_development',
+    category: 'portal',
+    title: {
+      id: 'Koleksi & Playlist Publik (/c/kode), Favorit, Riwayat Main, serta Penguncian Standalone URL Komunitas',
+      en: 'Collections & Shareable Playlists (/c/code), Favorites, Play History & Community Standalone URL Lock',
+    },
+    summary: {
+      id: 'Menghadirkan manajemen koleksi game personal & publik dengan tautan berbagi dan salinan 1-klik, riwayat bermain otomatis, unduh offline satu playlist sekaligus, serta penguncian publikasi komunitas ke /play/$slug yang aman terhadap wildcard SSL Cloudflare.',
+      en: 'Introduces personal and shareable game playlists with 1-click cloning, automatic play history, batch offline playlist downloads, and safe /play/$slug community publishing with Admin-approved Standalone URL requests.',
+    },
+    notes: {
+      id: [
+        '[Ditambahkan] Halaman Koleksi (/collections) dan tombol cepat Favorit (hati) serta + Playlist di setiap kartu game maupun bilah atas arena: susun playlist kustom, ubah tema aksen, dan atur ulang urutan game dengan seret-lepas (drag-and-drop) atau tombol panah naik-turun.',
+        '[Berbagi & Privasi] Pengaturan privasi Publik vs Pribadi pada setiap playlist serta fitur Bagikan Daftar Favorit dengan tautan singkat /c/kode — daftar publik dapat langsung dilihat tanpa login, dimainkan, dan disalin ke koleksi sendiri lewat tombol Simpan Salinan.',
+        '[Riwayat & Beranda] Pelacakan otomatis Riwayat Main (jumlah sesi, waktu relatif, dan skor terakhir) yang tampil sebagai strip "Terakhir Dimainkan" di beranda serta halaman Riwayat lengkap dengan opsi hapus per item atau bersihkan semua riwayat.',
+        '[Offline & Sinkron] Tombol Unduh Offline Playlist / Semua Favorit untuk mengantrekan seluruh mini-game /play/* ke Manajer Offline secara bertahap; data tersimpan lokal untuk tamu dan otomatis tergabung serta tersinkronisasi dua arah saat masuk dengan Auth0 SSO.',
+        '[Studio & SSL] Mengunci default publikasi game komunitas ke rute aman games.vz.gay/play/$slug (dan mengarahkan otomatis game komunitas lama) untuk mencegah kendala SSL subdomain tingkat-4 Cloudflare *.game.vz.gay, sementara Admin Owner & kreator terverifikasi tetap mendukung mode Standalone.',
+        '[Moderasi & Email] Menambahkan formulir "Kirim Request Akses Standalone URL" di tab Pengaturan IDE maupun tabel Managed Games Studio yang mengirim notifikasi via Brevo API dan masuk ke antrean Whitelist pada Inbox Moderasi Admin (/moderation).',
+      ],
+      en: [
+        '[Added] Dedicated Collections page (/collections) plus quick Favorite and + Playlist buttons on every game card and in-game arena toolbar: organize custom playlists, pick accent themes, and reorder games via drag-and-drop or up/down arrow controls.',
+        '[Sharing & Privacy] Per-playlist Public vs Private visibility toggle and Share Favorites snapshot links at /c/code — public lists are viewable without sign-in and support 1-click Save Copy (Clone) into a player\'s own library.',
+        '[History & Home] Automatic Play History tracking (session count, relative timestamp, and latest score) surfaced as a "Recently Played" home strip and full History tab with single-item removal and two-step Clear All controls.',
+        '[Offline & Sync] One-click Download Playlist Offline / Download All Favorites actions feeding cacheable /play/* titles into the Offline Manager queue; works locally for guests and automatically merges and syncs two-way when signing in with Auth0 SSO.',
+        '[Studio & SSL] Locked default community game publishing to safe games.vz.gay/play/$slug routes (with automatic safe redirect for legacy community standalone titles) to avoid Cloudflare level-4 subdomain SSL failures, while keeping Standalone publishing active for Admin Owner and whitelisted creators.',
+        '[Moderation & Email] Added "Request Standalone URL Access" forms in Studio IDE Settings and Managed Games tables that dispatch Brevo notification emails and queue approval requests inside the Admin Moderation Inbox (/moderation) whitelist workflow.',
+      ],
+    },
+  },
   {
     version: 'v0.9.5-beta.2',
     channel: 'beta',

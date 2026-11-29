@@ -1,4 +1,4 @@
-import { Code2, Compass, Globe, HardDrive, ShieldAlert, UserCheck } from 'lucide-react';
+import { Bookmark, Code2, Compass, HardDrive, ShieldAlert, UserCheck } from 'lucide-react';
 import type { ActiveView, AuthUser, Language } from '../types/games';
 
 interface MobileBottomNavProps {
@@ -20,6 +20,8 @@ export function MobileBottomNav({
 }: MobileBottomNavProps) {
   const isHubActive =
     activeView === 'hub' || activeView === 'play_mini' || activeView === 'standalone_host';
+  const isCollectionsActive =
+    activeView === 'collections' || activeView === 'shared_collection';
 
   const tabs: {
     id: string;
@@ -34,6 +36,13 @@ export function MobileBottomNav({
       icon: Compass,
       active: isHubActive,
       onClick: () => onNavigate('hub'),
+    },
+    {
+      id: 'collections',
+      label: lang === 'id' ? 'Koleksi' : 'Library',
+      icon: Bookmark,
+      active: isCollectionsActive,
+      onClick: () => onNavigate('collections'),
     },
     {
       id: 'studio',
@@ -61,26 +70,19 @@ export function MobileBottomNav({
         ]
       : [
           {
-            id: 'routing',
-            label: lang === 'id' ? 'Subdomain' : 'Domains',
-            icon: Globe,
-            active: activeView === 'routing_matrix',
-            onClick: () => onNavigate('routing_matrix'),
+            id: 'account',
+            label: user.isAuthenticated
+              ? lang === 'id'
+                ? 'Akun'
+                : 'Account'
+              : lang === 'id'
+              ? 'Masuk'
+              : 'Sign In',
+            icon: UserCheck,
+            active: false,
+            onClick: onOpenSso,
           },
         ]),
-    {
-      id: 'account',
-      label: user.isAuthenticated
-        ? lang === 'id'
-          ? 'Akun'
-          : 'Account'
-        : lang === 'id'
-        ? 'Masuk'
-        : 'Sign In',
-      icon: UserCheck,
-      active: false,
-      onClick: onOpenSso,
-    },
   ];
 
   return (

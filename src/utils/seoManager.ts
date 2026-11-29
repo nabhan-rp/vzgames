@@ -1,3 +1,4 @@
+import { APP_CURRENT_VERSION } from '../data/legalData';
 import type { ActiveView, GameRecord, Language, LegalTab } from '../types/games';
 import { resolveGameDestination } from './routingEngine';
 
@@ -50,6 +51,7 @@ function upsertDynamicJsonLd(payload: Record<string, unknown> | null): void {
 export function buildSeoPayload(params: {
   activeView: ActiveView;
   activeGame: GameRecord | null;
+  activeShareCode?: string | null;
   legalTab: LegalTab;
   lang: Language;
 }): {
@@ -59,7 +61,7 @@ export function buildSeoPayload(params: {
   robots: string;
   jsonLd: Record<string, unknown> | null;
 } {
-  const { activeView, activeGame, legalTab, lang } = params;
+  const { activeView, activeGame, activeShareCode, legalTab, lang } = params;
 
   if ((activeView === 'play_mini' || activeView === 'standalone_host') && activeGame) {
     const dest = resolveGameDestination(activeGame);
@@ -119,6 +121,39 @@ export function buildSeoPayload(params: {
           ],
         },
       },
+    };
+  }
+
+  if (activeView === 'collections') {
+    return {
+      title:
+        lang === 'id'
+          ? 'Koleksi, Favorit & Riwayat Main · VZ Games'
+          : 'Collections, Favorites & Play History · VZ Games',
+      description:
+        lang === 'id'
+          ? 'Kelola playlist game, daftar favorit, tautan berbagi publik /c/kode, unduhan offline per playlist, dan riwayat bermain di games.vz.gay.'
+          : 'Manage game playlists, favorites, shareable public /c/code lists, batch offline downloads, and play history on games.vz.gay.',
+      canonicalUrl: `${BASE_ORIGIN}/collections`,
+      robots: 'index, follow',
+      jsonLd: null,
+    };
+  }
+
+  if (activeView === 'shared_collection') {
+    const code = (activeShareCode || '').trim();
+    return {
+      title:
+        lang === 'id'
+          ? `Koleksi Game Publik ${code ? `(${code}) ` : ''}· VZ Games`
+          : `Shared Game Collection ${code ? `(${code}) ` : ''}· VZ Games`,
+      description:
+        lang === 'id'
+          ? 'Jelajahi, mainkan langsung, atau simpan salinan playlist game pilihan yang dibagikan di VZ Games.'
+          : 'Explore, play instantly, or clone this curated game playlist shared on VZ Games.',
+      canonicalUrl: code ? `${BASE_ORIGIN}/c/${encodeURIComponent(code)}` : `${BASE_ORIGIN}/collections`,
+      robots: 'index, follow',
+      jsonLd: null,
     };
   }
 
@@ -222,12 +257,12 @@ export function buildSeoPayload(params: {
     return {
       title:
         lang === 'id'
-          ? 'Catatan Rilis v0.9.5-beta.2 & Riwayat Versi · VZ Games'
-          : 'Release Notes v0.9.5-beta.2 & Changelog · VZ Games',
+          ? `Catatan Rilis ${APP_CURRENT_VERSION} & Riwayat Versi · VZ Games`
+          : `Release Notes ${APP_CURRENT_VERSION} & Changelog · VZ Games`,
       description:
         lang === 'id'
-          ? 'Riwayat pengembangan bertahap v0.1.0-dev hingga v0.9.5-beta.2: 96 mini-game portal, 31 game 5 bahasa, Multiplayer Online, PWA Multi-OS, Voiceover, Sistem Jeda Universal, dan Mode Offline Bertahap.'
-          : 'Phased release history from v0.1.0-dev through v0.9.5-beta.2: 96 portal mini-games, 31 five-language games, Online Multiplayer, Multi-OS PWA, Voiceover, Universal Pause, and Selective Progressive Offline Mode.',
+          ? `Riwayat pengembangan bertahap v0.1.0-dev hingga ${APP_CURRENT_VERSION}: 96 mini-game portal, 31 game 5 bahasa, Multiplayer Online, PWA Multi-OS, Mode Offline Bertahap, Koleksi & Berbagi /c/kode, Riwayat Main, serta Penguncian Standalone URL.`
+          : `Phased release history from v0.1.0-dev through ${APP_CURRENT_VERSION}: 96 portal mini-games, 31 five-language games, Online Multiplayer, Multi-OS PWA, Progressive Offline Mode, Shareable Collections (/c/code), Play History, and Standalone URL Gating.`,
       canonicalUrl: `${BASE_ORIGIN}/changelog`,
       robots: 'index, follow',
       jsonLd: null,
@@ -246,6 +281,7 @@ export function buildSeoPayload(params: {
 export function applyDocumentSeo(params: {
   activeView: ActiveView;
   activeGame: GameRecord | null;
+  activeShareCode?: string | null;
   legalTab: LegalTab;
   lang: Language;
 }): void {

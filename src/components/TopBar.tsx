@@ -33,6 +33,7 @@ export function TopBar({
 
   const navItems: { id: ActiveView; label: string }[] = [
     { id: 'hub', label: t.nav.explore },
+    { id: 'collections', label: t.nav.collections },
     { id: 'studio', label: t.nav.studio },
     { id: 'offline_manager', label: t.nav.offlineManager },
     { id: 'routing_matrix', label: t.nav.routing },
@@ -46,6 +47,9 @@ export function TopBar({
 
   const isNavActive = (id: ActiveView) => {
     if (id === 'hub' && (activeView === 'hub' || activeView === 'play_mini' || activeView === 'standalone_host')) {
+      return true;
+    }
+    if (id === 'collections' && (activeView === 'collections' || activeView === 'shared_collection')) {
       return true;
     }
     return activeView === id;

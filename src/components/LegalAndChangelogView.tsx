@@ -447,8 +447,8 @@ export function ChangelogView({ lang }: ChangelogViewProps) {
             </h1>
             <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300 max-w-3xl leading-relaxed">
               {lang === 'id'
-                ? `Rekap riwayat pengembangan bertahap VZ Games dari v0.1.0-dev hingga ${APP_CURRENT_VERSION} sebelum rilis stabil v1.0.0 — mencakup 96 mini-game portal (/play/*), 31 game budaya 5 bahasa, Multiplayer Online, PWA Multi-OS, Voiceover, Sistem Jeda Universal, dan Mode Offline Bertahap.`
-                : `Phased pre-1.0.0 development history of VZ Games from v0.1.0-dev through ${APP_CURRENT_VERSION} — covering 96 portal mini-games (/play/*), 31 five-language cultural games, Online Multiplayer, Multi-OS PWA, Voiceover, Universal Pause, and Selective Progressive Offline Mode.`}
+                ? `Rekap riwayat pengembangan bertahap VZ Games dari v0.1.0-dev hingga ${APP_CURRENT_VERSION} sebelum rilis stabil v1.0.0 — mencakup 96 mini-game portal (/play/*), 31 game budaya 5 bahasa, Multiplayer Online, PWA Multi-OS, Voiceover, Sistem Jeda Universal, Mode Offline Bertahap, Koleksi/Playlist (/c/kode), Riwayat Main, dan Penguncian Standalone URL.`
+                : `Phased pre-1.0.0 development history of VZ Games from v0.1.0-dev through ${APP_CURRENT_VERSION} — covering 96 portal mini-games (/play/*), 31 five-language cultural games, Online Multiplayer, Multi-OS PWA, Voiceover, Universal Pause, Selective Offline Mode, Shareable Playlists (/c/code), Play History, and Standalone URL Gating.`}
             </p>
           </div>
         </div>

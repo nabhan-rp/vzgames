@@ -9,7 +9,10 @@ import { createServer as createViteServer } from 'vite';
 import { SEED_GAMES, SEED_SCORES } from './src/data/seedGames';
 import type {
   AbuseReportRecord,
+  FavoriteItem,
+  GameCollectionRecord,
   GameRecord,
+  PlayHistoryEntry,
   ScoreEntry,
   StandaloneAccessRequestRecord,
   StandaloneWhitelistEntry,
@@ -49,6 +52,25 @@ import {
   sortScoresAuthoritative,
   type IncomingScoreSyncItem,
 } from './src/utils/leaderboardReconciler';
+import {
+  MAX_COLLECTIONS_PER_USER,
+  MAX_FAVORITES,
+  MAX_HISTORY_ITEMS,
+  generateCollectionId,
+  generateManageToken,
+  generateShareCode,
+  isValidShareCode,
+  normalizeFavoriteItem,
+  normalizeGameCollectionRecord,
+  normalizePlayHistoryEntry,
+  sanitizeCollectionDescription,
+  sanitizeCollectionTitle,
+  sanitizeCoverTheme,
+  sanitizeGameSlugsList,
+  sanitizeShareCode,
+  sanitizeVisibility,
+  toPublicSharedCollection,
+} from './src/utils/userLibraryPolicy';
 
 const PORT = Number(process.env.PORT) || 3000;
 const AUTH0_DOMAIN = process.env.AUTH0_DOMAIN || 'accounts.vz.gay';
@@ -66,6 +88,9 @@ interface StoreState {
   abuseReports: AbuseReportRecord[];
   standaloneRequests: StandaloneAccessRequestRecord[];
   standaloneWhitelist: StandaloneWhitelistEntry[];
+  userFavorites: Record<string, FavoriteItem[]>;
+  userPlayHistory: Record<string, PlayHistoryEntry[]>;
+  collections: GameCollectionRecord[];
 }
 
 function loadStore(): StoreState {
@@ -80,6 +105,15 @@ function loadStore(): StoreState {
         abuseReports: Array.isArray(parsed.abuseReports) ? parsed.abuseReports : [],
         standaloneRequests: Array.isArray(parsed.standaloneRequests) ? parsed.standaloneRequests : [],
         standaloneWhitelist: Array.isArray(parsed.standaloneWhitelist) ? parsed.standaloneWhitelist : [],
+        userFavorites:
+          parsed.userFavorites && typeof parsed.userFavorites === 'object'
+            ? parsed.userFavorites
+            : {},
+        userPlayHistory:
+          parsed.userPlayHistory && typeof parsed.userPlayHistory === 'object'
+            ? parsed.userPlayHistory
+            : {},
+        collections: Array.isArray(parsed.collections) ? parsed.collections : [],
       };
     }
   } catch {
@@ -91,6 +125,9 @@ function loadStore(): StoreState {
     abuseReports: [],
     standaloneRequests: [],
     standaloneWhitelist: [],
+    userFavorites: {},
+    userPlayHistory: {},
+    collections: [],
   };
 }
 
@@ -1143,6 +1180,342 @@ async function startServer() {
     });
 
     res.status(201).json({ ok: true, report, emailDelivery });
+  });
+
+  // -------------------------------------------------------------------------
+  // User Library (Favorites, Play History) & Shareable Collections/Playlists API
+  // -------------------------------------------------------------------------
+  const safeTokenEquals = (a?: string, b?: string): boolean => {
+    if (!a || !b) return false;
+    const bufA = Buffer.from(a);
+    const bufB = Buffer.from(b);
+    if (bufA.length !== bufB.length) return false;
+    return crypto.timingSafeEqual(bufA, bufB);
+  };
+
+  const ensureUniqueShareCode = (desired: string, excludeId?: string): string => {
+    const base = sanitizeShareCode(desired) || generateShareCode(desired);
+    const taken = new Set(
+      store.collections.filter((c) => c.id !== excludeId).map((c) => c.shareCode)
+    );
+    if (!taken.has(base)) return base;
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const candidate = generateShareCode(base.slice(0, 14));
+      if (!taken.has(candidate)) return candidate;
+    }
+    return `vz-${crypto.randomBytes(4).toString('hex')}`;
+  };
+
+  app.get('/api/library', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const actor = await resolveActor(req);
+    if (!actor) {
+      res.status(401).json({ error: 'Silakan masuk menggunakan Auth0 SSO terlebih dahulu.' });
+      return;
+    }
+    const favorites = (store.userFavorites[actor.sub] || [])
+      .map((item) => normalizeFavoriteItem(item))
+      .filter((item): item is FavoriteItem => item !== null)
+      .slice(0, MAX_FAVORITES);
+    const history = (store.userPlayHistory[actor.sub] || [])
+      .map((item) => normalizePlayHistoryEntry(item))
+      .filter((item): item is PlayHistoryEntry => item !== null)
+      .slice(0, MAX_HISTORY_ITEMS);
+    const collections = store.collections
+      .filter((c) => c.ownerSub === actor.sub)
+      .map((c) => {
+        const { manageToken: _m, ...safeOwn } = c;
+        return { ...safeOwn, syncedToServer: true };
+      })
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+
+    res.json({ favorites, history, collections });
+  });
+
+  app.put('/api/library/favorites', async (req, res) => {
+    const actor = await resolveActor(req);
+    if (!actor) {
+      res.status(401).json({ error: 'Silakan masuk menggunakan Auth0 SSO terlebih dahulu.' });
+      return;
+    }
+    const rawList = Array.isArray(req.body?.favorites) ? req.body.favorites : [];
+    const bySlug = new Map<string, FavoriteItem>();
+    for (const item of rawList) {
+      const norm = normalizeFavoriteItem(item);
+      if (norm && !bySlug.has(norm.gameSlug)) {
+        bySlug.set(norm.gameSlug, norm);
+      }
+      if (bySlug.size >= MAX_FAVORITES) break;
+    }
+    const nextFavorites = Array.from(bySlug.values()).sort((a, b) =>
+      b.addedAt.localeCompare(a.addedAt)
+    );
+    store.userFavorites[actor.sub] = nextFavorites;
+    saveStore(store);
+    res.json({ ok: true, favorites: nextFavorites });
+  });
+
+  app.put('/api/library/history', async (req, res) => {
+    const actor = await resolveActor(req);
+    if (!actor) {
+      res.status(401).json({ error: 'Silakan masuk menggunakan Auth0 SSO terlebih dahulu.' });
+      return;
+    }
+    const rawList = Array.isArray(req.body?.history) ? req.body.history : [];
+    const bySlug = new Map<string, PlayHistoryEntry>();
+    for (const item of rawList) {
+      const norm = normalizePlayHistoryEntry(item);
+      if (norm && !bySlug.has(norm.gameSlug)) {
+        bySlug.set(norm.gameSlug, norm);
+      }
+      if (bySlug.size >= MAX_HISTORY_ITEMS) break;
+    }
+    const nextHistory = Array.from(bySlug.values()).sort((a, b) =>
+      b.lastPlayedAt.localeCompare(a.lastPlayedAt)
+    );
+    store.userPlayHistory[actor.sub] = nextHistory;
+    saveStore(store);
+    res.json({ ok: true, history: nextHistory });
+  });
+
+  app.get('/api/collections/share/:code', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const code = sanitizeShareCode(String(req.params.code || ''));
+    if (!code || !isValidShareCode(code)) {
+      res.status(400).json({ error: 'Kode tautan koleksi tidak valid.' });
+      return;
+    }
+    const found = store.collections.find((c) => c.shareCode === code);
+    const safePublic = toPublicSharedCollection(found);
+    if (!safePublic) {
+      res.status(404).json({
+        error: 'Koleksi tidak ditemukan atau telah diatur menjadi Pribadi oleh pemiliknya.',
+      });
+      return;
+    }
+    res.json({ collection: safePublic });
+  });
+
+  app.post('/api/collections/share/:code/clone', async (req, res) => {
+    const code = sanitizeShareCode(String(req.params.code || ''));
+    if (!code || !isValidShareCode(code)) {
+      res.status(400).json({ error: 'Kode tautan koleksi tidak valid.' });
+      return;
+    }
+    const source = store.collections.find((c) => c.shareCode === code && c.visibility === 'public');
+    if (!source) {
+      res.status(404).json({
+        error: 'Koleksi tidak ditemukan atau bersifat pribadi sehingga tidak dapat dikloning.',
+      });
+      return;
+    }
+
+    source.cloneCount = (Number(source.cloneCount) || 0) + 1;
+    const actor = await resolveActor(req);
+
+    if (!actor) {
+      saveStore(store);
+      res.status(200).json({
+        ok: true,
+        cloneCount: source.cloneCount,
+        template: toPublicSharedCollection(source),
+      });
+      return;
+    }
+
+    const ownedCount = store.collections.filter((c) => c.ownerSub === actor.sub).length;
+    if (ownedCount >= MAX_COLLECTIONS_PER_USER) {
+      res.status(400).json({ error: `Batas maksimal ${MAX_COLLECTIONS_PER_USER} koleksi tercapai.` });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const clonedTitle = sanitizeCollectionTitle(`${source.title} (Salinan)`) || source.title;
+    const cloned: GameCollectionRecord = {
+      id: generateCollectionId(),
+      shareCode: ensureUniqueShareCode(generateShareCode(clonedTitle)),
+      title: clonedTitle,
+      description: source.description,
+      coverTheme: source.coverTheme,
+      visibility: 'private',
+      gameSlugs: [...source.gameSlugs],
+      ownerSub: actor.sub,
+      ownerName: actor.name,
+      sourceShareCode: source.shareCode,
+      cloneCount: 0,
+      syncedToServer: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+    store.collections.unshift(cloned);
+    saveStore(store);
+    res.status(201).json({ ok: true, collection: cloned, cloneCount: source.cloneCount });
+  });
+
+  app.post('/api/collections', async (req, res) => {
+    const actor = await resolveActor(req);
+    const body = (req.body || {}) as Record<string, unknown>;
+    const title = sanitizeCollectionTitle(String(body.title || ''));
+    if (title.length < 2) {
+      res.status(400).json({ error: 'Judul koleksi minimal 2 karakter.' });
+      return;
+    }
+
+    const visibility = actor ? sanitizeVisibility(body.visibility) : 'public';
+    const description = sanitizeCollectionDescription(String(body.description || ''));
+    const coverTheme = sanitizeCoverTheme(body.coverTheme);
+    const gameSlugs = sanitizeGameSlugsList(body.gameSlugs);
+    const isFavoritesSnapshot = Boolean(body.isFavoritesSnapshot);
+    const sourceShareCode = sanitizeShareCode(String(body.sourceShareCode || '')) || undefined;
+
+    if (actor) {
+      const ownedCount = store.collections.filter((c) => c.ownerSub === actor.sub).length;
+      if (ownedCount >= MAX_COLLECTIONS_PER_USER) {
+        res.status(400).json({ error: `Batas maksimal ${MAX_COLLECTIONS_PER_USER} koleksi tercapai.` });
+        return;
+      }
+    }
+
+    const requestedId = String(body.id || '').trim().slice(0, 80);
+    const existingById = requestedId ? store.collections.find((c) => c.id === requestedId) : undefined;
+    if (existingById) {
+      const manageHeader = String(req.headers['x-collection-manage-token'] || '').trim();
+      const canOverwrite =
+        (actor && existingById.ownerSub === actor.sub) ||
+        (!existingById.ownerSub && safeTokenEquals(existingById.manageToken, manageHeader));
+      if (!canOverwrite) {
+        res.status(403).json({ error: 'Anda tidak memiliki izin memperbarui koleksi ini.' });
+        return;
+      }
+      existingById.title = title;
+      existingById.description = description;
+      existingById.coverTheme = coverTheme;
+      existingById.visibility = visibility;
+      existingById.gameSlugs = gameSlugs;
+      if (actor && !existingById.ownerSub) {
+        existingById.ownerSub = actor.sub;
+        existingById.ownerName = actor.name;
+      }
+      existingById.updatedAt = new Date().toISOString();
+      saveStore(store);
+      const { manageToken: _m, ...safeResp } = existingById;
+      res.json({
+        ok: true,
+        collection: { ...safeResp, syncedToServer: true },
+        ...(actor ? {} : { manageToken: existingById.manageToken }),
+      });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const id = requestedId && /^col-[a-z0-9-]+$/i.test(requestedId) ? requestedId : generateCollectionId();
+    const shareCode = ensureUniqueShareCode(
+      String(body.shareCode || '') || generateShareCode(title),
+      id
+    );
+    const manageToken = actor ? undefined : generateManageToken();
+    const ownerName = actor
+      ? actor.name
+      : String(body.ownerName || 'Pemain Tamu').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 48) ||
+        'Pemain Tamu';
+
+    const record: GameCollectionRecord = {
+      id,
+      shareCode,
+      title,
+      description,
+      coverTheme,
+      visibility,
+      gameSlugs,
+      ...(actor ? { ownerSub: actor.sub } : {}),
+      ownerName,
+      ...(isFavoritesSnapshot ? { isFavoritesSnapshot: true } : {}),
+      ...(sourceShareCode ? { sourceShareCode } : {}),
+      cloneCount: 0,
+      ...(manageToken ? { manageToken } : {}),
+      syncedToServer: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    store.collections.unshift(record);
+    saveStore(store);
+    const { manageToken: _hidden, ...safeRecord } = record;
+    res.status(201).json({
+      ok: true,
+      collection: safeRecord,
+      ...(manageToken ? { manageToken } : {}),
+    });
+  });
+
+  app.patch('/api/collections/:id', async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const found = store.collections.find((c) => c.id === id);
+    if (!found) {
+      res.status(404).json({ error: 'Koleksi tidak ditemukan.' });
+      return;
+    }
+    const actor = await resolveActor(req);
+    const manageHeader = String(req.headers['x-collection-manage-token'] || '').trim();
+    const isOwner = Boolean(actor && found.ownerSub && found.ownerSub === actor.sub);
+    const hasGuestToken = Boolean(!found.ownerSub && safeTokenEquals(found.manageToken, manageHeader));
+    if (!isOwner && !hasGuestToken) {
+      res.status(actor ? 403 : 401).json({ error: 'Anda tidak memiliki izin mengubah koleksi ini.' });
+      return;
+    }
+
+    const body = (req.body || {}) as Record<string, unknown>;
+    if (body.title !== undefined) {
+      const nextTitle = sanitizeCollectionTitle(String(body.title));
+      if (nextTitle.length < 2) {
+        res.status(400).json({ error: 'Judul koleksi minimal 2 karakter.' });
+        return;
+      }
+      found.title = nextTitle;
+    }
+    if (body.description !== undefined) {
+      found.description = sanitizeCollectionDescription(String(body.description));
+    }
+    if (body.coverTheme !== undefined) {
+      found.coverTheme = sanitizeCoverTheme(body.coverTheme);
+    }
+    if (body.visibility !== undefined) {
+      found.visibility = sanitizeVisibility(body.visibility);
+    }
+    if (body.gameSlugs !== undefined) {
+      found.gameSlugs = sanitizeGameSlugsList(body.gameSlugs);
+    }
+    if (actor && !found.ownerSub && hasGuestToken) {
+      found.ownerSub = actor.sub;
+      found.ownerName = actor.name;
+    }
+    found.updatedAt = new Date().toISOString();
+    saveStore(store);
+
+    const { manageToken: _m, ...safeRecord } = found;
+    res.json({ ok: true, collection: { ...safeRecord, syncedToServer: true } });
+  });
+
+  app.delete('/api/collections/:id', async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const idx = store.collections.findIndex((c) => c.id === id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Koleksi tidak ditemukan.' });
+      return;
+    }
+    const found = store.collections[idx];
+    const actor = await resolveActor(req);
+    const manageHeader = String(req.headers['x-collection-manage-token'] || '').trim();
+    const isOwner = Boolean(actor && found.ownerSub && found.ownerSub === actor.sub);
+    const hasGuestToken = Boolean(!found.ownerSub && safeTokenEquals(found.manageToken, manageHeader));
+    if (!isOwner && !hasGuestToken) {
+      res.status(actor ? 403 : 401).json({ error: 'Anda tidak memiliki izin menghapus koleksi ini.' });
+      return;
+    }
+
+    store.collections.splice(idx, 1);
+    saveStore(store);
+    res.json({ ok: true });
   });
 
   // -------------------------------------------------------------------------

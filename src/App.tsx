@@ -1,6 +1,8 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import { AddToCollectionModal } from './components/AddToCollectionModal';
 import { Auth0Modal } from './components/Auth0Modal';
 import { BrandFooter } from './components/BrandFooter';
+import type { CollectionsTab } from './components/CollectionsPageView';
 import { CreatorStudioView } from './components/CreatorStudioView';
 import { GameArenaView } from './components/games/GameArenaView';
 import { ChangelogView, LegalCenterView } from './components/LegalAndChangelogView';
@@ -12,6 +14,16 @@ import { PortalHubView } from './components/PortalHubView';
 import { RoutingMatrixView } from './components/RoutingAndCloudflareView';
 import { TopBar } from './components/TopBar';
 
+const CollectionsPageView = lazy(() =>
+  import('./components/CollectionsPageView').then((m) => ({
+    default: m.CollectionsPageView,
+  }))
+);
+const SharedCollectionView = lazy(() =>
+  import('./components/SharedCollectionView').then((m) => ({
+    default: m.SharedCollectionView,
+  }))
+);
 const OfflineManagerPageView = lazy(() =>
   import('./components/OfflineManagerPageView').then((m) => ({
     default: m.OfflineManagerPageView,
@@ -33,6 +45,7 @@ import { useAuthSession } from './hooks/useAuthSession';
 import { useLanguage } from './hooks/useLanguage';
 import { useMobileViewport } from './hooks/useMobileViewport';
 import { useTheme } from './hooks/useTheme';
+import { useUserLibrary } from './hooks/useUserLibrary';
 import type {
   ActiveView,
   AudienceSegment,
@@ -63,6 +76,8 @@ import { soundEngine } from './utils/soundEngine';
 function parseRouteFromLocation(): {
   view: ActiveView;
   slug: string | null;
+  shareCode: string | null;
+  collectionsTab: CollectionsTab;
   legalTab: LegalTab;
   simulatedHost: string;
 } {
@@ -74,6 +89,8 @@ function parseRouteFromLocation(): {
     return {
       view: 'standalone_host',
       slug: resolved.gameSlug,
+      shareCode: null,
+      collectionsTab: 'playlists',
       legalTab: 'terms',
       simulatedHost: `${resolved.gameSlug}.${GAME_WILDCARD_BASE}`,
     };
@@ -83,35 +100,68 @@ function parseRouteFromLocation(): {
   if (pathname.startsWith('/play/')) {
     const slug = pathname.slice('/play/'.length).split('/')[0] || null;
     if (slug) {
-      return { view: 'play_mini', slug, legalTab: 'terms', simulatedHost: PORTAL_HOST };
+      return {
+        view: 'play_mini',
+        slug,
+        shareCode: null,
+        collectionsTab: 'playlists',
+        legalTab: 'terms',
+        simulatedHost: PORTAL_HOST,
+      };
     }
   }
+  if (pathname.startsWith('/c/')) {
+    const shareCode = decodeURIComponent(pathname.slice('/c/'.length).split('/')[0] || '').trim().toLowerCase() || null;
+    if (shareCode) {
+      return {
+        view: 'shared_collection',
+        slug: null,
+        shareCode,
+        collectionsTab: 'playlists',
+        legalTab: 'terms',
+        simulatedHost: PORTAL_HOST,
+      };
+    }
+  }
+  if (pathname === '/collections') {
+    const rawTab = params.get('tab');
+    const collectionsTab: CollectionsTab =
+      rawTab === 'favorites' || rawTab === 'history' ? rawTab : 'playlists';
+    return {
+      view: 'collections',
+      slug: null,
+      shareCode: null,
+      collectionsTab,
+      legalTab: 'terms',
+      simulatedHost: PORTAL_HOST,
+    };
+  }
   if (pathname === '/studio') {
-    return { view: 'studio', slug: null, legalTab: 'terms', simulatedHost: PORTAL_HOST };
+    return { view: 'studio', slug: null, shareCode: null, collectionsTab: 'playlists', legalTab: 'terms', simulatedHost: PORTAL_HOST };
   }
   if (pathname === '/offline') {
-    return { view: 'offline_manager', slug: null, legalTab: 'terms', simulatedHost: PORTAL_HOST };
+    return { view: 'offline_manager', slug: null, shareCode: null, collectionsTab: 'playlists', legalTab: 'terms', simulatedHost: PORTAL_HOST };
   }
   if (pathname === '/routing') {
-    return { view: 'routing_matrix', slug: null, legalTab: 'terms', simulatedHost: PORTAL_HOST };
+    return { view: 'routing_matrix', slug: null, shareCode: null, collectionsTab: 'playlists', legalTab: 'terms', simulatedHost: PORTAL_HOST };
   }
   if (pathname === '/moderation') {
-    return { view: 'abuse_inbox', slug: null, legalTab: 'terms', simulatedHost: PORTAL_HOST };
+    return { view: 'abuse_inbox', slug: null, shareCode: null, collectionsTab: 'playlists', legalTab: 'terms', simulatedHost: PORTAL_HOST };
   }
   if (pathname === '/cloudflare') {
-    return { view: 'cloudflare_stack', slug: null, legalTab: 'terms', simulatedHost: PORTAL_HOST };
+    return { view: 'cloudflare_stack', slug: null, shareCode: null, collectionsTab: 'playlists', legalTab: 'terms', simulatedHost: PORTAL_HOST };
   }
   if (pathname.startsWith('/legal')) {
     const sub = pathname.split('/')[2] as LegalTab | undefined;
     const validTab: LegalTab =
       sub === 'privacy' || sub === 'storage' || sub === 'abuse' ? sub : 'terms';
-    return { view: 'legal', slug: null, legalTab: validTab, simulatedHost: PORTAL_HOST };
+    return { view: 'legal', slug: null, shareCode: null, collectionsTab: 'playlists', legalTab: validTab, simulatedHost: PORTAL_HOST };
   }
   if (pathname === '/changelog') {
-    return { view: 'changelog', slug: null, legalTab: 'terms', simulatedHost: PORTAL_HOST };
+    return { view: 'changelog', slug: null, shareCode: null, collectionsTab: 'playlists', legalTab: 'terms', simulatedHost: PORTAL_HOST };
   }
 
-  return { view: 'hub', slug: null, legalTab: 'terms', simulatedHost: PORTAL_HOST };
+  return { view: 'hub', slug: null, shareCode: null, collectionsTab: 'playlists', legalTab: 'terms', simulatedHost: PORTAL_HOST };
 }
 
 export default function App() {
@@ -123,6 +173,10 @@ export default function App() {
   const initialRoute = useMemo(() => parseRouteFromLocation(), []);
   const [activeView, setActiveView] = useState<ActiveView>(initialRoute.view);
   const [activeSlug, setActiveSlug] = useState<string | null>(initialRoute.slug);
+  const [activeShareCode, setActiveShareCode] = useState<string | null>(initialRoute.shareCode);
+  const [collectionsTab, setCollectionsTab] = useState<CollectionsTab>(initialRoute.collectionsTab);
+  const [selectedCollectionId, setSelectedCollectionId] = useState<string | null>(null);
+  const [collectionModalGame, setCollectionModalGame] = useState<GameRecord | null>(null);
   const [legalTab, setLegalTab] = useState<LegalTab>(initialRoute.legalTab);
   const [simulatedHost, setSimulatedHost] = useState<string>(initialRoute.simulatedHost);
   const [ssoModalOpen, setSsoModalOpen] = useState(false);
@@ -130,6 +184,11 @@ export default function App() {
   const [manualFocusPlay, setManualFocusPlay] = useState(false);
 
   const [games, setGames] = useState<GameRecord[]>(SEED_GAMES);
+  const library = useUserLibrary({
+    user: auth.user,
+    getAccessToken: auth.getAccessToken,
+    games,
+  });
   const [syncState, setSyncState] = useState<LeaderboardSyncState>(() =>
     leaderboardSyncService.getState()
   );
@@ -231,6 +290,8 @@ export default function App() {
       const next = parseRouteFromLocation();
       setActiveView(next.view);
       setActiveSlug(next.slug);
+      setActiveShareCode(next.shareCode);
+      setCollectionsTab(next.collectionsTab);
       setLegalTab(next.legalTab);
       setSimulatedHost(next.simulatedHost);
     };
@@ -301,9 +362,14 @@ export default function App() {
           : view;
       setActiveView(targetView);
       setActiveSlug(null);
+      if (targetView !== 'shared_collection') {
+        setActiveShareCode(null);
+      }
       setSimulatedHost(PORTAL_HOST);
       const pathMap: Record<ActiveView, string> = {
         hub: '/',
+        collections: '/collections',
+        shared_collection: activeShareCode ? `/c/${encodeURIComponent(activeShareCode)}` : '/collections',
         play_mini: '/',
         standalone_host: '/',
         studio: '/studio',
@@ -320,7 +386,35 @@ export default function App() {
       else if (targetView === 'routing_matrix') soundEngine.speakMenuCue('menu_routing');
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     },
-    [auth.isAdminOwner, legalTab, pushUrl]
+    [activeShareCode, auth.isAdminOwner, legalTab, pushUrl]
+  );
+
+  const openCollectionsView = useCallback(
+    (tab: CollectionsTab = 'playlists', collectionId: string | null = null) => {
+      setCollectionsTab(tab);
+      setSelectedCollectionId(collectionId);
+      setActiveView('collections');
+      setActiveSlug(null);
+      setActiveShareCode(null);
+      setSimulatedHost(PORTAL_HOST);
+      pushUrl(tab === 'playlists' ? '/collections' : `/collections?tab=${tab}`);
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    },
+    [pushUrl]
+  );
+
+  const openSharedCollectionView = useCallback(
+    (shareCode: string) => {
+      const safe = shareCode.trim().toLowerCase();
+      if (!safe) return;
+      setActiveShareCode(safe);
+      setActiveView('shared_collection');
+      setActiveSlug(null);
+      setSimulatedHost(PORTAL_HOST);
+      pushUrl(`/c/${encodeURIComponent(safe)}`);
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    },
+    [pushUrl]
   );
 
   const openLegalTab = useCallback(
@@ -328,6 +422,7 @@ export default function App() {
       setLegalTab(tab);
       setActiveView('legal');
       setActiveSlug(null);
+      setActiveShareCode(null);
       setSimulatedHost(PORTAL_HOST);
       pushUrl(`/legal/${tab}`);
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
@@ -350,9 +445,10 @@ export default function App() {
       setSimulatedHost(PORTAL_HOST);
       pushUrl(`/play/${encodeURIComponent(game.slug)}`);
       incrementPlayCount(game.slug);
+      library.recordPlay(game.slug);
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     },
-    [incrementPlayCount, pushUrl]
+    [incrementPlayCount, library, pushUrl]
   );
 
   const handleOpenStandalonePreview = useCallback(
@@ -367,9 +463,10 @@ export default function App() {
       setActiveView('standalone_host');
       pushUrl(`/?host=${encodeURIComponent(host)}`);
       incrementPlayCount(game.slug);
+      library.recordPlay(game.slug);
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     },
-    [handlePlayMiniGame, incrementPlayCount, pushUrl]
+    [handlePlayMiniGame, incrementPlayCount, library, pushUrl]
   );
 
   const handleSelectSimulatedHost = useCallback(
@@ -406,6 +503,8 @@ export default function App() {
         }
       }
 
+      library.recordPlayScore(gameSlug, score, metricLabel);
+
       const { queuedOffline } = await leaderboardSyncService.recordScore({
         gameSlug,
         playerName,
@@ -423,6 +522,7 @@ export default function App() {
       dailyChallenge.targetScore,
       dailyStorageKey,
       lang,
+      library,
     ]
   );
 
@@ -536,10 +636,11 @@ export default function App() {
     applyDocumentSeo({
       activeView,
       activeGame,
+      activeShareCode,
       legalTab,
       lang,
     });
-  }, [activeGame, activeView, lang, legalTab]);
+  }, [activeGame, activeShareCode, activeView, lang, legalTab]);
 
   const isPlayingView = activeView === 'play_mini' || activeView === 'standalone_host';
   const isCompactFocusActive =
@@ -590,7 +691,62 @@ export default function App() {
             onPlayMiniGame={handlePlayMiniGame}
             onOpenStandalonePreview={handleOpenStandalonePreview}
             onOpenStudioCreate={() => navigateView('studio')}
+            favoritesSet={library.favoritesSet}
+            recentHistory={library.history}
+            onToggleFavorite={library.toggleFavorite}
+            onOpenAddToCollection={(game) => setCollectionModalGame(game)}
+            onRemoveHistoryItem={library.removeHistoryItem}
+            onOpenCollections={(tab) => openCollectionsView(tab || 'playlists')}
           />
+        )}
+
+        {activeView === 'collections' && (
+          <Suspense
+            fallback={
+              <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-16 text-sm text-slate-500 dark:text-slate-400">
+                {lang === 'id' ? 'Memuat Koleksi & Riwayat...' : 'Loading Collections & History...'}
+              </div>
+            }
+          >
+            <CollectionsPageView
+              lang={lang}
+              user={auth.user}
+              games={games}
+              library={library}
+              initialTab={collectionsTab}
+              initialSelectedCollectionId={selectedCollectionId}
+              onPlayMiniGame={handlePlayMiniGame}
+              onOpenStandalonePreview={handleOpenStandalonePreview}
+              onOpenSharedCode={openSharedCollectionView}
+              onOpenOfflineDrawer={() => setOfflineDrawerOpen(true)}
+              onOpenAddToCollection={(game) => setCollectionModalGame(game)}
+              onOpenSso={() => setSsoModalOpen(true)}
+              onNavigateHub={() => navigateView('hub')}
+            />
+          </Suspense>
+        )}
+
+        {activeView === 'shared_collection' && activeShareCode && (
+          <Suspense
+            fallback={
+              <div className="max-w-[1100px] mx-auto px-4 sm:px-6 py-16 text-sm text-slate-500 dark:text-slate-400">
+                {lang === 'id' ? 'Memuat Koleksi Publik...' : 'Loading Shared Collection...'}
+              </div>
+            }
+          >
+            <SharedCollectionView
+              shareCode={activeShareCode}
+              lang={lang}
+              games={games}
+              library={library}
+              onPlayMiniGame={handlePlayMiniGame}
+              onOpenStandalonePreview={handleOpenStandalonePreview}
+              onOpenAddToCollection={(game) => setCollectionModalGame(game)}
+              onOpenMyCollection={(collectionId) => openCollectionsView('playlists', collectionId)}
+              onOpenOfflineDrawer={() => setOfflineDrawerOpen(true)}
+              onBackToPortal={() => navigateView('hub')}
+            />
+          </Suspense>
         )}
 
         {(activeView === 'play_mini' || activeView === 'standalone_host') && activeGame && (
@@ -607,6 +763,9 @@ export default function App() {
               navigateView('hub');
             }}
             onRecordScore={handleRecordScore}
+            isFavorite={library.isFavorite(activeGame.slug)}
+            onToggleFavorite={library.toggleFavorite}
+            onOpenAddToCollection={(game) => setCollectionModalGame(game)}
           />
         )}
 
@@ -778,6 +937,18 @@ export default function App() {
         onClose={() => setOfflineDrawerOpen(false)}
         onOpenFullPage={() => navigateView('offline_manager')}
         onPlayMiniGame={handlePlayMiniGame}
+      />
+
+      <AddToCollectionModal
+        game={collectionModalGame}
+        lang={lang}
+        collections={library.collections}
+        isFavorite={collectionModalGame ? library.isFavorite(collectionModalGame.slug) : false}
+        onToggleFavorite={library.toggleFavorite}
+        onToggleGameInCollection={library.toggleGameInCollection}
+        onCreateCollection={library.createCollection}
+        onOpenCollectionsPage={() => openCollectionsView('playlists')}
+        onClose={() => setCollectionModalGame(null)}
       />
 
       <Auth0Modal
