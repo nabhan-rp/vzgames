@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ExternalLink, Globe, Languages, Maximize2, Minimize2, Pause, Play, ShieldCheck, Trophy } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Download, ExternalLink, Globe, Languages, Loader2, Maximize2, Minimize2, Pause, Play, ShieldCheck, Trophy } from 'lucide-react';
 import { GamePauseProvider, useGamePauseController } from '../../context/GamePauseContext';
 import {
   CULTURAL_GAME_COPY,
@@ -9,7 +9,10 @@ import {
   isCulturalMultilingualGame,
 } from '../../data/culturalGamesI18n';
 import { useMultiplayerRoom } from '../../hooks/useMultiplayerRoom';
+import { useOfflineCache } from '../../hooks/useOfflineCache';
 import type { GameLanguage, GameRecord, Language } from '../../types/games';
+import type { CachedCommunityBundle } from '../../utils/offlineCachePolicy';
+import { offlineCacheService } from '../../utils/offlineCacheService';
 import {
   buildSandboxedGameDocument,
   resolveGameDestination,
@@ -568,19 +571,48 @@ function GameArenaViewInner({
     return () => window.removeEventListener('message', onMessage);
   }, [handleScoreSubmit, isCommunityOnlineCapable, communityMp]);
 
+  const offlineSnap = useOfflineCache();
+  const [cachedCommunityBundle, setCachedCommunityBundle] =
+    useState<CachedCommunityBundle | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (game.builtinKey || game.sourceHtml || game.sourceJs) {
+      setCachedCommunityBundle(null);
+      return;
+    }
+    void offlineCacheService.getCachedCommunityBundle(game.slug).then((bundle) => {
+      if (!cancelled) setCachedCommunityBundle(bundle);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [game.builtinKey, game.slug, game.sourceHtml, game.sourceJs]);
+
   const sandboxDoc = useMemo(() => {
     if (game.builtinKey) return null;
-    if (!game.sourceHtml && !game.sourceJs) return null;
+    const html = game.sourceHtml || cachedCommunityBundle?.sourceHtml || '';
+    const css = game.sourceCss || cachedCommunityBundle?.sourceCss || '';
+    const js = game.sourceJs || cachedCommunityBundle?.sourceJs || '';
+    if (!html && !js) return null;
     const st = soundEngine.getState();
     return buildSandboxedGameDocument({
       title: game.title,
-      html: game.sourceHtml || '',
-      css: game.sourceCss || '',
-      js: game.sourceJs || '',
+      html,
+      css,
+      js,
       initialMixer: { volumes: st.volumes, muted: st.muted },
     });
-  }, [game.builtinKey, game.sourceCss, game.sourceHtml, game.sourceJs, game.title]);
+  }, [
+    cachedCommunityBundle,
+    game.builtinKey,
+    game.sourceCss,
+    game.sourceHtml,
+    game.sourceJs,
+    game.title,
+  ]);
 
+  const arenaOfflineStatus = offlineSnap.metaBySlug[game.slug]?.status ?? 'not_cached';
   const isFocusActive = isManualFocus || isNativeFullscreen;
 
   return (
@@ -646,6 +678,59 @@ function GameArenaViewInner({
           )}
 
           <AudioMixerControl lang={lang} compact={isCompactMode} />
+
+          {canPause && (
+            <button
+              type="button"
+              data-testid="arena-offline-toggle"
+              onClick={() => {
+                if (arenaOfflineStatus === 'cached') {
+                  void offlineCacheService.removeGameCache(game.slug);
+                } else if (arenaOfflineStatus === 'queued') {
+                  offlineCacheService.cancelQueuedGame(game.slug);
+                } else if (arenaOfflineStatus !== 'downloading') {
+                  offlineCacheService.queueGame(game.slug, {
+                    priority: true,
+                    pinnedManual: true,
+                  });
+                }
+              }}
+              disabled={arenaOfflineStatus === 'downloading'}
+              title={
+                arenaOfflineStatus === 'cached'
+                  ? lang === 'id'
+                    ? 'Tersimpan offline (klik untuk hapus)'
+                    : 'Cached offline (click to remove)'
+                  : lang === 'id'
+                  ? 'Simpan game ini untuk mode offline'
+                  : 'Save this game for offline play'
+              }
+              className={`min-h-[40px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                arenaOfflineStatus === 'cached'
+                  ? 'border-emerald-300 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/35 text-emerald-700 dark:text-emerald-300'
+                  : 'border-slate-200 dark:border-[#2A3040] bg-white dark:bg-[#13161C] text-slate-700 dark:text-slate-200 hover:border-blue-500'
+              }`}
+            >
+              {arenaOfflineStatus === 'cached' ? (
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+              ) : arenaOfflineStatus === 'queued' || arenaOfflineStatus === 'downloading' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              ) : (
+                <Download className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span className="hidden lg:inline">
+                {arenaOfflineStatus === 'cached'
+                  ? 'Offline'
+                  : arenaOfflineStatus === 'queued' || arenaOfflineStatus === 'downloading'
+                  ? lang === 'id'
+                    ? 'Menyimpan...'
+                    : 'Saving...'
+                  : lang === 'id'
+                  ? 'Simpan Offline'
+                  : 'Save Offline'}
+              </span>
+            </button>
+          )}
 
           {canPause && (
             <button

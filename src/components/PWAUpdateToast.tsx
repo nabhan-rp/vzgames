@@ -6,17 +6,22 @@ import type { Language } from '../types/games';
 interface PWAUpdateToastProps {
   lang: Language;
   hasBottomNav: boolean;
+  onOpenOfflineManager?: () => void;
 }
 
-export function PWAUpdateToast({ lang, hasBottomNav }: PWAUpdateToastProps) {
+export function PWAUpdateToast({
+  lang,
+  hasBottomNav,
+  onOpenOfflineManager,
+}: PWAUpdateToastProps) {
   const { needRefresh, offlineReady, applyUpdate, dismiss } = usePWAUpdate();
 
-  // Auto-hide the one-time "Offline Ready" notice after 5 seconds
+  // Auto-hide the one-time "App Shell Offline Ready" notice after 6 seconds
   useEffect(() => {
     if (!offlineReady || needRefresh) return;
     const timer = window.setTimeout(() => {
       dismiss();
-    }, 5000);
+    }, 6000);
     return () => window.clearTimeout(timer);
   }, [offlineReady, needRefresh, dismiss]);
 
@@ -46,8 +51,8 @@ export function PWAUpdateToast({ lang, hasBottomNav }: PWAUpdateToastProps) {
                 ? 'Pembaruan VZ Games Tersedia'
                 : 'VZ Games Update Ready'
               : lang === 'id'
-              ? 'Siap Dimainkan Offline'
-              : 'Ready for Offline Play'}
+              ? 'Inti Portal Siap Offline'
+              : 'Portal Shell Ready Offline'}
           </p>
           <p className="text-[11px] opacity-80 leading-snug mt-0.5">
             {needRefresh
@@ -55,14 +60,14 @@ export function PWAUpdateToast({ lang, hasBottomNav }: PWAUpdateToastProps) {
                 ? 'Muat ulang saat jeda agar versi terbaru aktif.'
                 : 'Reload when ready to apply the latest version.'
               : lang === 'id'
-              ? '96 mini-game bawaan kini tersimpan di cache perangkat.'
-              : 'All 96 built-in mini-games are now cached on this device.'}
+              ? 'Hemat kuota: pilih game yang ingin diunduh offline lewat Manajer Offline.'
+              : 'Zero bulk bloat: choose which games to cache in the Offline Manager.'}
           </p>
         </div>
       </div>
 
       <div className="flex items-center gap-1.5 shrink-0">
-        {needRefresh && (
+        {needRefresh ? (
           <button
             type="button"
             onClick={() => {
@@ -73,6 +78,19 @@ export function PWAUpdateToast({ lang, hasBottomNav }: PWAUpdateToastProps) {
           >
             {lang === 'id' ? 'Perbarui' : 'Update'}
           </button>
+        ) : (
+          onOpenOfflineManager && (
+            <button
+              type="button"
+              onClick={() => {
+                dismiss();
+                onOpenOfflineManager();
+              }}
+              className="min-h-[34px] px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-semibold cursor-pointer whitespace-nowrap"
+            >
+              {lang === 'id' ? 'Pilih Game' : 'Choose'}
+            </button>
+          )
         )}
         <button
           type="button"

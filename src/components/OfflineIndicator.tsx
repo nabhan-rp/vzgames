@@ -1,4 +1,5 @@
 import { CloudUpload, RefreshCw, WifiOff } from 'lucide-react';
+import { useOfflineCache } from '../hooks/useOfflineCache';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import type { Language } from '../types/games';
 import type { LeaderboardSyncState } from '../utils/leaderboardSyncService';
@@ -8,6 +9,7 @@ interface OfflineIndicatorProps {
   hasBottomNav: boolean;
   syncState?: LeaderboardSyncState;
   onSyncNow?: () => void;
+  onOpenOfflineManager?: () => void;
 }
 
 export function OfflineIndicator({
@@ -15,8 +17,10 @@ export function OfflineIndicator({
   hasBottomNav,
   syncState,
   onSyncNow,
+  onOpenOfflineManager,
 }: OfflineIndicatorProps) {
   const isOnline = useOnlineStatus();
+  const offlineSnap = useOfflineCache();
   const pendingCount = syncState?.pendingCount ?? 0;
   const isSyncing = Boolean(syncState?.isSyncing);
   const lastError = syncState?.lastError ?? null;
@@ -26,26 +30,41 @@ export function OfflineIndicator({
       <div
         role="status"
         data-testid="offline-indicator"
-        className={`fixed left-3 right-3 sm:left-4 sm:right-auto z-40 max-w-md rounded-xl bg-amber-950/95 text-amber-100 border border-amber-700/70 px-3.5 py-2.5 text-xs font-medium shadow-lg flex items-center gap-2.5 ${
+        className={`fixed left-3 right-3 sm:left-4 sm:right-auto z-40 max-w-md rounded-xl bg-amber-950/95 text-amber-100 border border-amber-700/70 px-3.5 py-2.5 text-xs font-medium shadow-lg flex items-center justify-between gap-2.5 ${
           hasBottomNav ? 'bottom-[74px] md:bottom-4' : 'bottom-4'
         }`}
       >
-        <WifiOff className="w-4 h-4 text-amber-300 shrink-0" />
-        <div className="min-w-0">
-          <span>
-            {lang === 'id'
-              ? 'Mode Offline Aktif — 96 mini-game bawaan tetap bisa dimainkan tanpa internet.'
-              : 'Offline Mode — All 96 built-in mini-games remain playable offline.'}
-          </span>
-          {pendingCount > 0 && (
-            <span className="ml-1.5 font-mono tabular-nums text-amber-200">
-              ·{' '}
-              {lang === 'id'
-                ? `${pendingCount} skor menunggu sinkron`
-                : `${pendingCount} cached score${pendingCount > 1 ? 's' : ''} queued`}
+        <div className="flex items-center gap-2.5 min-w-0">
+          <WifiOff className="w-4 h-4 text-amber-300 shrink-0" />
+          <div className="min-w-0">
+            <span>
+              {offlineSnap.cachedTotalCount > 0
+                ? lang === 'id'
+                  ? `Mode Offline — ${offlineSnap.cachedTotalCount} game tersimpan siap dimainkan.`
+                  : `Offline Mode — ${offlineSnap.cachedTotalCount} cached games ready to play.`
+                : lang === 'id'
+                ? 'Mode Offline — Belum ada game disimpan di Manajer Offline.'
+                : 'Offline Mode — No games cached in Offline Manager yet.'}
             </span>
-          )}
+            {pendingCount > 0 && (
+              <span className="ml-1.5 font-mono tabular-nums text-amber-200">
+                ·{' '}
+                {lang === 'id'
+                  ? `${pendingCount} skor menunggu sinkron`
+                  : `${pendingCount} cached score${pendingCount > 1 ? 's' : ''} queued`}
+              </span>
+            )}
+          </div>
         </div>
+        {onOpenOfflineManager && (
+          <button
+            type="button"
+            onClick={onOpenOfflineManager}
+            className="min-h-[32px] px-2.5 py-1 rounded-lg bg-amber-800 hover:bg-amber-700 text-amber-50 text-xs font-semibold shrink-0 whitespace-nowrap cursor-pointer"
+          >
+            {lang === 'id' ? 'Lihat' : 'View'}
+          </button>
+        )}
       </div>
     );
   }

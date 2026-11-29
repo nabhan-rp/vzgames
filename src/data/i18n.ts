@@ -11,6 +11,7 @@ export const UI_COPY = {
     nav: {
       explore: 'Jelajah Game',
       studio: 'Studio Kreator',
+      offlineManager: 'Manajer Offline',
       routing: 'Peta Subdomain',
       abuseInbox: 'Laporan Abuse',
       cloudflare: 'Cloudflare Stack',
@@ -167,6 +168,7 @@ export const UI_COPY = {
     nav: {
       explore: 'Explore Games',
       studio: 'Creator Studio',
+      offlineManager: 'Offline Manager',
       routing: 'Routing Map',
       abuseInbox: 'Abuse Inbox',
       cloudflare: 'Cloudflare Stack',

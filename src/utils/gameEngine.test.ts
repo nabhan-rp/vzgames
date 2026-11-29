@@ -38,6 +38,16 @@ import {
   type PendingScoreRecord,
 } from './leaderboardReconciler';
 import {
+  DEFAULT_OFFLINE_CONFIG,
+  computeProfileSyncTargets,
+  detectNewlyAddedCatalogSlugs,
+  evaluateAutoPauseGate,
+  isCacheablePortalGame,
+  sanitizeOfflineConfig,
+  type OfflineGameMeta,
+} from './offlineCachePolicy';
+import { BUILTIN_GAME_LOADERS } from './builtinGameLoaders';
+import {
   CONSTELLATION_PATTERNS,
   HISAB_QUESTIONS,
   applyAnagramSubmit,
@@ -873,10 +883,15 @@ test('seoManager builds dynamic VideoGame JSON-LD and canonical URLs per route',
   assert.ok(changelogSeo.title.includes(APP_CURRENT_VERSION));
   assert.equal(changelogSeo.canonicalUrl, 'https://games.vz.gay/changelog');
 
-  assert.equal(APP_CURRENT_VERSION, 'v0.9.0-beta.1');
+  assert.equal(APP_CURRENT_VERSION, 'v0.9.5-beta.2');
   assert.equal(APP_CURRENT_CHANNEL, 'beta');
-  assert.ok(CHANGELOG_ENTRIES.length >= 11);
-  assert.equal(CHANGELOG_ENTRIES[0].version, 'v0.9.0-beta.1');
+  assert.ok(CHANGELOG_ENTRIES.length >= 12);
+  assert.equal(CHANGELOG_ENTRIES[0].version, 'v0.9.5-beta.2');
+  assert.equal(CHANGELOG_ENTRIES[0].channel, 'beta');
+  assert.equal(CHANGELOG_ENTRIES[0].category, 'portal');
+  assert.ok(CHANGELOG_ENTRIES[0].notes.id.length >= 5);
+  assert.ok(CHANGELOG_ENTRIES[0].notes.en.length >= 5);
+  assert.equal(CHANGELOG_ENTRIES[1].version, 'v0.9.0-beta.1');
   assert.equal(CHANGELOG_ENTRIES[CHANGELOG_ENTRIES.length - 1].version, 'v0.1.0-dev');
   assert.ok(CHANGELOG_ENTRIES.every((e) => /^v0\.\d+\.\d+-(dev|alpha|beta)(\.\d+)?$/.test(e.version)));
   assert.ok(SUB_PROCESSORS.some((s) => s.provider.includes('Brevo')));
@@ -2659,6 +2674,215 @@ test('multiplayerEngine: server-authoritative room pause, move blocking, resume 
   assert.equal(mgr.leaveRoom(room.code, 'host-1'), null);
   assert.equal(mgr.getRoom(room.code), undefined);
 });
+
+test('offlineCachePolicy: 4 sync profiles, 1500-community-game quota cap, adaptive play throttle, new-game detection, and 96 built-in loader registry', () => {
+  // 1. Every built-in mini-game in SEED_GAMES must have an explicit loader registry entry
+  const builtinSeeds = SEED_GAMES.filter((g) => g.routingKind === 'mini' && g.builtinKey);
+  assert.equal(builtinSeeds.length, 96);
+  for (const g of builtinSeeds) {
+    assert.ok(
+      g.builtinKey && g.builtinKey in BUILTIN_GAME_LOADERS,
+      `Missing BUILTIN_GAME_LOADERS entry for ${g.builtinKey}`
+    );
+  }
+
+  // Standalone *.game.vz.gay hosts are strictly excluded from portal offline cache
+  const standaloneSeeds = SEED_GAMES.filter((g) => g.routingKind === 'standalone');
+  assert.ok(standaloneSeeds.length > 0);
+  for (const s of standaloneSeeds) {
+    assert.equal(isCacheablePortalGame(s), false);
+  }
+
+  // 2. Default 'manual' profile queues ZERO games on first visit (zero-lag first load)
+  const manualPlan = computeProfileSyncTargets({
+    games: SEED_GAMES,
+    metaMap: {},
+    config: DEFAULT_OFFLINE_CONFIG,
+    currentCachedBytes: 0,
+  });
+  assert.equal(manualPlan.targetSlugs.length, 0);
+
+  // 3. 'played_only' queues only games with local playCount > 0 (most recently played first)
+  const metaWithPlays: Record<string, OfflineGameMeta> = {
+    'ular-neon': {
+      slug: 'ular-neon',
+      kind: 'builtin',
+      status: 'not_cached',
+      version: '1.0.0',
+      estimatedBytes: 24_000,
+      cachedAt: null,
+      playCount: 5,
+      lastPlayedAt: '2026-11-28T10:00:00.000Z',
+      pinnedManual: false,
+    },
+    'kata-nusantara': {
+      slug: 'kata-nusantara',
+      kind: 'builtin',
+      status: 'not_cached',
+      version: '1.0.0',
+      estimatedBytes: 18_000,
+      cachedAt: null,
+      playCount: 2,
+      lastPlayedAt: '2026-11-28T12:00:00.000Z',
+      pinnedManual: false,
+    },
+  };
+  const playedPlan = computeProfileSyncTargets({
+    games: SEED_GAMES,
+    metaMap: metaWithPlays,
+    config: sanitizeOfflineConfig({ mode: 'played_only' }),
+    currentCachedBytes: 0,
+  });
+  assert.deepEqual(playedPlan.targetSlugs, ['kata-nusantara', 'ular-neon']);
+
+  // 4. 'smart_sync' prioritizes user's 5 custom popular picks first, then frequently played titles
+  const smartPlan = computeProfileSyncTargets({
+    games: SEED_GAMES,
+    metaMap: metaWithPlays,
+    config: sanitizeOfflineConfig({
+      mode: 'smart_sync',
+      smartPopularSlugs: ['catur-mini', 'sudoku-klasik', 'taktik-2048', 'lentera-kilat', 'dam-taktis'],
+    }),
+    currentCachedBytes: 0,
+  });
+  assert.deepEqual(smartPlan.targetSlugs.slice(0, 5), [
+    'catur-mini',
+    'sudoku-klasik',
+    'taktik-2048',
+    'lentera-kilat',
+    'dam-taktis',
+  ]);
+  assert.equal(smartPlan.targetSlugs[5], 'ular-neon'); // higher playCount (5 vs 2)
+  assert.equal(smartPlan.targetSlugs[6], 'kata-nusantara');
+
+  // 5. 'all_progressive' scales safely with 1,500 simulated community games via community cap & MB quota
+  const syntheticCommunity = Array.from({ length: 1500 }, (_, i) => ({
+    ...builtinSeeds[0],
+    id: `comm-${i}`,
+    slug: `community-game-${i}`,
+    title: `Community Game ${i}`,
+    builtinKey: undefined,
+    sourceHtml: '<div>'.repeat(8000), // ~40 KB each
+    sourceCss: '',
+    sourceJs: '',
+    updatedAt: `2026-11-${String((i % 28) + 1).padStart(2, '0')}T00:00:00.000Z`,
+  }));
+  const largeCatalog = [...SEED_GAMES, ...syntheticCommunity];
+  const allPlan = computeProfileSyncTargets({
+    games: largeCatalog,
+    metaMap: {},
+    config: sanitizeOfflineConfig({
+      mode: 'all_progressive',
+      maxQuotaMb: 25,
+      maxCommunityGames: 100,
+    }),
+    currentCachedBytes: 0,
+  });
+  // Must include all 96 built-ins + at most 100 community games (never all 1,500!)
+  assert.equal(allPlan.targetSlugs.length, 196);
+  assert.equal(allPlan.skippedByCommunityCap, 1400);
+
+  // Tight MB quota guard caps downloads even earlier
+  const tightQuotaPlan = computeProfileSyncTargets({
+    games: largeCatalog,
+    metaMap: {},
+    config: sanitizeOfflineConfig({
+      mode: 'all_progressive',
+      maxQuotaMb: 10,
+      maxCommunityGames: 0,
+    }),
+    currentCachedBytes: 9.8 * 1024 * 1024,
+  });
+  assert.ok(tightQuotaPlan.targetSlugs.length < 15);
+  assert.ok(tightQuotaPlan.skippedByQuota > 1000);
+
+  // 6. Auto-pause gatekeeper checks offline, active gameplay, Data-Saver, 2G, cellular Wi-Fi-only, and quota
+  const baseCfg = sanitizeOfflineConfig({
+    adaptiveThrottleWhilePlaying: true,
+    respectDataSaver: true,
+    wifiOnlyWhenDetectable: true,
+    maxQuotaMb: 25,
+  });
+  assert.equal(
+    evaluateAutoPauseGate({
+      config: baseCfg,
+      network: { isOnline: false, saveData: false },
+      isPlayingActive: false,
+      cachedGameBytes: 0,
+      nextGameBytes: 24_000,
+    }),
+    'offline'
+  );
+  assert.equal(
+    evaluateAutoPauseGate({
+      config: baseCfg,
+      network: { isOnline: true, saveData: false },
+      isPlayingActive: true,
+      cachedGameBytes: 0,
+      nextGameBytes: 24_000,
+    }),
+    'playing'
+  );
+  assert.equal(
+    evaluateAutoPauseGate({
+      config: baseCfg,
+      network: { isOnline: true, saveData: true },
+      isPlayingActive: false,
+      cachedGameBytes: 0,
+      nextGameBytes: 24_000,
+    }),
+    'save_data'
+  );
+  assert.equal(
+    evaluateAutoPauseGate({
+      config: baseCfg,
+      network: { isOnline: true, saveData: false, effectiveType: '2g' },
+      isPlayingActive: false,
+      cachedGameBytes: 0,
+      nextGameBytes: 24_000,
+    }),
+    'slow_network'
+  );
+  assert.equal(
+    evaluateAutoPauseGate({
+      config: baseCfg,
+      network: { isOnline: true, saveData: false, effectiveType: '4g', connectionType: 'cellular' },
+      isPlayingActive: false,
+      cachedGameBytes: 0,
+      nextGameBytes: 24_000,
+    }),
+    'cellular'
+  );
+  assert.equal(
+    evaluateAutoPauseGate({
+      config: baseCfg,
+      network: { isOnline: true, saveData: false, effectiveType: '4g', connectionType: 'wifi' },
+      isPlayingActive: false,
+      cachedGameBytes: 25 * 1024 * 1024,
+      nextGameBytes: 24_000,
+    }),
+    'quota_limit'
+  );
+  assert.equal(
+    evaluateAutoPauseGate({
+      config: baseCfg,
+      network: { isOnline: true, saveData: false, effectiveType: '4g', connectionType: 'wifi' },
+      isPlayingActive: false,
+      cachedGameBytes: 1024,
+      nextGameBytes: 24_000,
+    }),
+    null
+  );
+
+  // 7. New-game detection identifies newly published /play/* titles for auto-queue
+  const known = SEED_GAMES.filter(isCacheablePortalGame).map((g) => g.slug);
+  const newlyAdded = detectNewlyAddedCatalogSlugs(
+    [...SEED_GAMES, syntheticCommunity[0], syntheticCommunity[1]],
+    known
+  );
+  assert.deepEqual(newlyAdded, ['community-game-0', 'community-game-1']);
+});
+
 
 
 

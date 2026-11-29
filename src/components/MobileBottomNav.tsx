@@ -1,4 +1,4 @@
-import { Code2, Compass, Globe, ShieldAlert, UserCheck } from 'lucide-react';
+import { Code2, Compass, Globe, HardDrive, ShieldAlert, UserCheck } from 'lucide-react';
 import type { ActiveView, AuthUser, Language } from '../types/games';
 
 interface MobileBottomNavProps {
@@ -43,11 +43,11 @@ export function MobileBottomNav({
       onClick: () => onNavigate('studio'),
     },
     {
-      id: 'routing',
-      label: lang === 'id' ? 'Subdomain' : 'Domains',
-      icon: Globe,
-      active: activeView === 'routing_matrix',
-      onClick: () => onNavigate('routing_matrix'),
+      id: 'offline_manager',
+      label: 'Offline',
+      icon: HardDrive,
+      active: activeView === 'offline_manager',
+      onClick: () => onNavigate('offline_manager'),
     },
     ...(isAdminOwner
       ? [
@@ -59,7 +59,15 @@ export function MobileBottomNav({
             onClick: () => onNavigate('abuse_inbox'),
           },
         ]
-      : []),
+      : [
+          {
+            id: 'routing',
+            label: lang === 'id' ? 'Subdomain' : 'Domains',
+            icon: Globe,
+            active: activeView === 'routing_matrix',
+            onClick: () => onNavigate('routing_matrix'),
+          },
+        ]),
     {
       id: 'account',
       label: user.isAuthenticated

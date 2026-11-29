@@ -6,11 +6,17 @@ import { GameArenaView } from './components/games/GameArenaView';
 import { ChangelogView, LegalCenterView } from './components/LegalAndChangelogView';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { OfflineManagerDrawer } from './components/OfflineManagerDrawer';
 import { PWAUpdateToast } from './components/PWAUpdateToast';
 import { PortalHubView } from './components/PortalHubView';
 import { RoutingMatrixView } from './components/RoutingAndCloudflareView';
 import { TopBar } from './components/TopBar';
 
+const OfflineManagerPageView = lazy(() =>
+  import('./components/OfflineManagerPageView').then((m) => ({
+    default: m.OfflineManagerPageView,
+  }))
+);
 const CloudflareStackView = lazy(() =>
   import('./components/CloudflareStackView').then((m) => ({
     default: m.CloudflareStackView,
@@ -50,6 +56,7 @@ import {
   leaderboardSyncService,
   type LeaderboardSyncState,
 } from './utils/leaderboardSyncService';
+import { offlineCacheService } from './utils/offlineCacheService';
 import { applyDocumentSeo } from './utils/seoManager';
 import { soundEngine } from './utils/soundEngine';
 
@@ -81,6 +88,9 @@ function parseRouteFromLocation(): {
   }
   if (pathname === '/studio') {
     return { view: 'studio', slug: null, legalTab: 'terms', simulatedHost: PORTAL_HOST };
+  }
+  if (pathname === '/offline') {
+    return { view: 'offline_manager', slug: null, legalTab: 'terms', simulatedHost: PORTAL_HOST };
   }
   if (pathname === '/routing') {
     return { view: 'routing_matrix', slug: null, legalTab: 'terms', simulatedHost: PORTAL_HOST };
@@ -116,6 +126,7 @@ export default function App() {
   const [legalTab, setLegalTab] = useState<LegalTab>(initialRoute.legalTab);
   const [simulatedHost, setSimulatedHost] = useState<string>(initialRoute.simulatedHost);
   const [ssoModalOpen, setSsoModalOpen] = useState(false);
+  const [offlineDrawerOpen, setOfflineDrawerOpen] = useState(false);
   const [manualFocusPlay, setManualFocusPlay] = useState(false);
 
   const [games, setGames] = useState<GameRecord[]>(SEED_GAMES);
@@ -161,6 +172,20 @@ export default function App() {
     void leaderboardSyncService.start(SEED_SCORES);
     return unsub;
   }, []);
+
+  // Start & keep selective progressive offline cache manager synced with catalog
+  useEffect(() => {
+    void offlineCacheService.start(SEED_GAMES);
+  }, []);
+
+  useEffect(() => {
+    offlineCacheService.updateCatalog(games);
+  }, [games]);
+
+  // Adaptive throttle: pause background offline queue while player is inside an active /play/* game
+  useEffect(() => {
+    offlineCacheService.setPlayingActive(activeView === 'play_mini', activeSlug);
+  }, [activeView, activeSlug]);
 
   // Isolate pending offline score partitions strictly per authenticated SSO account (or guest)
   useEffect(() => {
@@ -282,6 +307,7 @@ export default function App() {
         play_mini: '/',
         standalone_host: '/',
         studio: '/studio',
+        offline_manager: '/offline',
         routing_matrix: '/routing',
         abuse_inbox: '/moderation',
         cloudflare_stack: '/cloudflare',
@@ -536,6 +562,7 @@ export default function App() {
           user={auth.user}
           isAdminOwner={auth.isAdminOwner}
           onNavigate={navigateView}
+          onOpenOfflineDrawer={() => setOfflineDrawerOpen(true)}
           onOpenSso={() => setSsoModalOpen(true)}
         />
       )}
@@ -619,6 +646,22 @@ export default function App() {
           />
         )}
 
+        {activeView === 'offline_manager' && (
+          <Suspense
+            fallback={
+              <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-16 text-sm text-slate-500 dark:text-slate-400">
+                {lang === 'id' ? 'Memuat Manajer Offline...' : 'Loading Offline Manager...'}
+              </div>
+            }
+          >
+            <OfflineManagerPageView
+              lang={lang}
+              games={games}
+              onPlayMiniGame={handlePlayMiniGame}
+            />
+          </Suspense>
+        )}
+
         {activeView === 'routing_matrix' && (
           <RoutingMatrixView
             lang={lang}
@@ -698,8 +741,22 @@ export default function App() {
         hasBottomNav={showBottomNav}
         syncState={syncState}
         onSyncNow={handleManualLeaderboardSync}
+        onOpenOfflineManager={() => setOfflineDrawerOpen(true)}
       />
-      <PWAUpdateToast lang={lang} hasBottomNav={showBottomNav} />
+      <PWAUpdateToast
+        lang={lang}
+        hasBottomNav={showBottomNav}
+        onOpenOfflineManager={() => setOfflineDrawerOpen(true)}
+      />
+
+      <OfflineManagerDrawer
+        isOpen={offlineDrawerOpen}
+        lang={lang}
+        games={games}
+        onClose={() => setOfflineDrawerOpen(false)}
+        onOpenFullPage={() => navigateView('offline_manager')}
+        onPlayMiniGame={handlePlayMiniGame}
+      />
 
       <Auth0Modal
         isOpen={ssoModalOpen}

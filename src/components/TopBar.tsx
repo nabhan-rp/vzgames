@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Menu, ShieldCheck, X } from 'lucide-react';
+import { HardDrive, Loader2, Menu, ShieldCheck, X } from 'lucide-react';
 import { getCopy } from '../data/i18n';
+import { useOfflineCache } from '../hooks/useOfflineCache';
 import type { ActiveView, AuthUser, Language } from '../types/games';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -10,6 +11,7 @@ interface TopBarProps {
   user: AuthUser;
   isAdminOwner: boolean;
   onNavigate: (view: ActiveView) => void;
+  onOpenOfflineDrawer: () => void;
   onOpenSso: () => void;
 }
 
@@ -19,14 +21,20 @@ export function TopBar({
   user,
   isAdminOwner,
   onNavigate,
+  onOpenOfflineDrawer,
   onOpenSso,
 }: TopBarProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const t = getCopy(lang);
+  const offlineSnap = useOfflineCache();
+  const pendingOffline = offlineSnap.queue.length + offlineSnap.activeSlugs.length;
+  const isActivelySyncing =
+    pendingOffline > 0 && !offlineSnap.isPausedManual && !offlineSnap.autoPauseReason;
 
   const navItems: { id: ActiveView; label: string }[] = [
     { id: 'hub', label: t.nav.explore },
     { id: 'studio', label: t.nav.studio },
+    { id: 'offline_manager', label: t.nav.offlineManager },
     { id: 'routing_matrix', label: t.nav.routing },
     ...(isAdminOwner
       ? [
@@ -74,6 +82,7 @@ export function TopBar({
                 <button
                   key={item.id}
                   type="button"
+                  data-testid={`topbar-nav-${item.id}`}
                   onClick={() => onNavigate(item.id)}
                   className={`py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 ${
                     active
@@ -87,8 +96,36 @@ export function TopBar({
             })}
           </nav>
 
-          {/* Zone 3: Single Primary Action (+ Mobile Menu Button on small screens) */}
+          {/* Zone 3: Quick Offline Drawer Trigger + Primary SSO Action (+ Mobile Menu Button) */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 min-w-0">
+            <button
+              type="button"
+              data-testid="topbar-offline-drawer-btn"
+              onClick={onOpenOfflineDrawer}
+              title={
+                lang === 'id'
+                  ? `Buka Drawer Manajer Offline (${offlineSnap.cachedTotalCount} tersimpan)`
+                  : `Open Offline Manager Drawer (${offlineSnap.cachedTotalCount} cached)`
+              }
+              aria-label={
+                lang === 'id'
+                  ? `Manajer Offline (${offlineSnap.cachedTotalCount} game tersimpan)`
+                  : `Offline Manager (${offlineSnap.cachedTotalCount} games cached)`
+              }
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg border border-slate-200 dark:border-[#2A3040] bg-white dark:bg-[#13161C] hover:border-blue-500 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {isActivelySyncing ? (
+                <Loader2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 animate-spin shrink-0" />
+              ) : (
+                <HardDrive className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+              )}
+              <span className="font-mono tabular-nums">
+                {pendingOffline > 0
+                  ? `${offlineSnap.cachedTotalCount} (+${pendingOffline})`
+                  : offlineSnap.cachedTotalCount}
+              </span>
+            </button>
+
             <button
               type="button"
               data-testid="topbar-sso-btn"

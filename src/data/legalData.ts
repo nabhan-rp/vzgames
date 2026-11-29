@@ -26,7 +26,7 @@ export interface ChangelogItem {
   notes: Record<Language, string[]>;
 }
 
-export const APP_CURRENT_VERSION = 'v0.9.0-beta.1';
+export const APP_CURRENT_VERSION = 'v0.9.5-beta.2';
 export const APP_CURRENT_CHANNEL: ReleaseChannel = 'beta';
 
 export const LEGAL_TERMS_SECTIONS: LegalSection[] = [
@@ -187,6 +187,37 @@ export const SUB_PROCESSORS: SubProcessorItem[] = [
 ];
 
 export const CHANGELOG_ENTRIES: ChangelogItem[] = [
+  {
+    version: 'v0.9.5-beta.2',
+    channel: 'beta',
+    date: '2026-11-29',
+    status: 'under_development',
+    category: 'portal',
+    title: {
+      id: 'Mode Offline Bertahap & Selektif: App-Shell-Only, 4 Profil Sync, Kuota Aman & Manajer Offline (/offline)',
+      en: 'Selective Progressive Offline Mode: App-Shell-Only, 4 Sync Profiles, Safe Quota & Offline Manager (/offline)',
+    },
+    summary: {
+      id: 'Menghilangkan lag saat pertama kali membuka situs dengan menghentikan precache massal 60+ modul game dan menggantinya dengan antrean unduh bertahap berbatas kuota aman untuk game bawaan maupun ribuan game komunitas.',
+      en: 'Eliminates first-visit lag by replacing bulk 60+ game module precaching with a selective, quota-guarded progressive drip-sync engine for both built-in and community games.',
+    },
+    notes: {
+      id: [
+        '[Performa] Mengubah strategi Service Worker Workbox menjadi App-Shell-Only (hanya inti portal, ikon aplikasi, dan rute shell) dengan CacheFirst runtime cache (vz-game-chunks-v1) per modul game — pengunjung pertama bebas dari lag unduhan massal.',
+        '[Ditambahkan] 4 Profil Sinkronisasi Offline: (1) Manual — Inti Portal Saja (default teringan), (2) Otomatis Game Dimainkan, (3) Smart Sync Bertahap (5 game populer yang dapat dikustomisasi + game yang paling sering dimainkan), dan (4) Semua Game Bertahap (otomatis ikut mengantrekan game baru yang terbit).',
+        '[Kuota & Skala] Dukungan penuh game bawaan (96 mini-game /play/*) serta bundel HTML/CSS/JS game upload komunitas di IndexedDB dengan perlindungan batas kuota aman (25–500 MB), batas maksimum game komunitas (25/150/500/batas MB) agar katalog ribuan game tetap ringan, serta isolasi host mandiri *.game.vz.gay.',
+        '[Kontrol Pintar] Pembatasan kecepatan adaptif (otomatis menjeda antrean latar belakang saat pengguna sedang bermain di arena), jeda otomatis saat mode Hemat Data (Save-Data), koneksi lambat (2G), atau kuota penuh, ukuran batch & jeda antar siklus yang dapat diatur, serta unduh/hapus massal di seluruh 11 kategori.',
+        '[Ditingkatkan] Tiga titik kontrol antarmuka: tombol Simpan/Offline langsung di setiap kartu game dan bilah arena, Drawer Manajer Offline cepat di header untuk pantau & jeda antrean, serta halaman khusus Manajer Offline (/offline) lengkap dengan tabel katalog multi-pilih.',
+      ],
+      en: [
+        '[Performance] Switched Workbox precaching to App-Shell-Only (core portal shell & icons) paired with on-demand CacheFirst runtime caching (vz-game-chunks-v1) per game chunk — eliminating initial mass-download lag on first visit.',
+        '[Added] 4 Offline Sync Profiles: (1) Manual — App Shell Only (lightest default), (2) Auto-Cache Played Games, (3) Smart Gradual Sync (5 customizable popular picks + most frequently played titles), and (4) All Games Progressive (auto-queues newly published titles).',
+        '[Quota & Scale] Supports both the 96 built-in /play/* mini-games and community HTML/CSS/JS bundles persisted in IndexedDB, guarded by configurable safe MB quotas (25–500 MB) and community game caps (25/150/500/MB cap) so catalogs with thousands of community uploads never bloat storage, while keeping *.game.vz.gay standalone hosts separate.',
+        '[Smart Controls] Adaptive play-time throttling (auto-pauses background queue while actively playing inside a game arena), automatic pause on Data Saver (Save-Data), 2G links, or quota cap, configurable batch size & cycle delay, plus batch download/clear across all 11 categories.',
+        '[Improved] Three synchronized UI access points: per-card & arena Save/Offline buttons, a quick Offline Manager Drawer in the header for live queue controls, and a dedicated /offline management dashboard with multi-select catalog tables.',
+      ],
+    },
+  },
   {
     version: 'v0.9.0-beta.1',
     channel: 'beta',

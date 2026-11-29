@@ -138,6 +138,22 @@ export function buildSeoPayload(params: {
     };
   }
 
+  if (activeView === 'offline_manager') {
+    return {
+      title:
+        lang === 'id'
+          ? 'Manajer Offline & Sinkronisasi Bertahap · VZ Games'
+          : 'Offline Manager & Progressive Sync · VZ Games',
+      description:
+        lang === 'id'
+          ? 'Pilih game yang ingin disimpan offline, atur kuota aman, Smart Sync, unduh per kategori, dan kelola antrean bertahap tanpa bikin lemot.'
+          : 'Select games to cache offline, configure safe storage quotas, Smart Sync, batch category downloads, and progressive drip-sync queues.',
+      canonicalUrl: `${BASE_ORIGIN}/offline`,
+      robots: 'index, follow',
+      jsonLd: null,
+    };
+  }
+
   if (activeView === 'routing_matrix') {
     return {
       title:
@@ -206,12 +222,12 @@ export function buildSeoPayload(params: {
     return {
       title:
         lang === 'id'
-          ? 'Catatan Rilis v0.9.0-beta.1 & Riwayat Versi · VZ Games'
-          : 'Release Notes v0.9.0-beta.1 & Changelog · VZ Games',
+          ? 'Catatan Rilis v0.9.5-beta.2 & Riwayat Versi · VZ Games'
+          : 'Release Notes v0.9.5-beta.2 & Changelog · VZ Games',
       description:
         lang === 'id'
-          ? 'Riwayat pengembangan bertahap v0.1.0-dev hingga v0.9.0-beta.1: 96 mini-game portal, 31 game 5 bahasa, Multiplayer Online, PWA Multi-OS, Voiceover, dan Sistem Jeda Universal.'
-          : 'Phased release history from v0.1.0-dev through v0.9.0-beta.1: 96 portal mini-games, 31 five-language games, Online Multiplayer, Multi-OS PWA, Voiceover, and Universal Pause.',
+          ? 'Riwayat pengembangan bertahap v0.1.0-dev hingga v0.9.5-beta.2: 96 mini-game portal, 31 game 5 bahasa, Multiplayer Online, PWA Multi-OS, Voiceover, Sistem Jeda Universal, dan Mode Offline Bertahap.'
+          : 'Phased release history from v0.1.0-dev through v0.9.5-beta.2: 96 portal mini-games, 31 five-language games, Online Multiplayer, Multi-OS PWA, Voiceover, Universal Pause, and Selective Progressive Offline Mode.',
       canonicalUrl: `${BASE_ORIGIN}/changelog`,
       robots: 'index, follow',
       jsonLd: null,

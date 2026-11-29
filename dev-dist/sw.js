@@ -82,7 +82,7 @@ define(['./workbox-d667eb67'], (function (workbox) { 'use strict';
    */
   workbox.precacheAndRoute([{
     "url": "index.html",
-    "revision": "0.e7rvtmteh5o"
+    "revision": "0.j494rk93nrg"
   }], {});
   workbox.cleanupOutdatedCaches();
   workbox.registerRoute(new workbox.NavigationRoute(workbox.createHandlerBoundToURL("index.html"), {
@@ -92,6 +92,18 @@ define(['./workbox-d667eb67'], (function (workbox) { 'use strict';
   workbox.registerRoute(({
     url
   }) => url.pathname.startsWith("/api/") || url.pathname.startsWith("/ws/"), new workbox.NetworkOnly(), 'GET');
+  workbox.registerRoute(({
+    url,
+    request
+  }) => url.pathname.startsWith("/assets/") && (request.destination === "script" || request.destination === "style" || url.pathname.endsWith(".js") || url.pathname.endsWith(".css")), new workbox.CacheFirst({
+    "cacheName": "vz-game-chunks-v1",
+    plugins: [new workbox.ExpirationPlugin({
+      maxEntries: 250,
+      maxAgeSeconds: 5184000
+    }), new workbox.CacheableResponsePlugin({
+      statuses: [0, 200]
+    })]
+  }), 'GET');
   workbox.registerRoute(/^https:\/\/fonts\.googleapis\.com\/.*/i, new workbox.CacheFirst({
     "cacheName": "google-fonts-cache",
     plugins: [new workbox.ExpirationPlugin({

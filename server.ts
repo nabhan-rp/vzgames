@@ -283,6 +283,7 @@ async function startServer() {
     const staticUrls = [
       `${base}/`,
       `${base}/studio`,
+      `${base}/offline`,
       `${base}/routing`,
       `${base}/changelog`,
       `${base}/legal/terms`,

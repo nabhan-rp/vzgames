@@ -17,9 +17,6 @@ export default defineConfig(() => {
           'favicon.svg',
           'favicon-32x32.png',
           'apple-touch-icon.png',
-          'og-cover.png',
-          'pwa-screenshot-wide.png',
-          'pwa-screenshot-mobile.png',
         ],
         manifest: {
           id: '/',
@@ -99,7 +96,22 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          // App-Shell-Only precache: never mass-download 60+ lazy game chunks on first visit.
+          // Individual game chunks are cached selectively via runtime CacheFirst when played or queued.
+          globPatterns: [
+            'index.html',
+            'manifest.webmanifest',
+            'favicon.{ico,svg}',
+            'favicon-32x32.png',
+            'apple-touch-icon.png',
+            'pwa-192x192.png',
+            'pwa-512x512.png',
+            'pwa-maskable-512x512.png',
+            'assets/index-*.{js,css}',
+            'assets/jsx-runtime-*.js',
+            'assets/workbox-window*.js',
+          ],
+          globIgnores: ['**/pwa-screenshot-*.png'],
           navigateFallbackDenylist: [
             /^\/api\//,
             /^\/ws\//,
@@ -111,6 +123,25 @@ export default defineConfig(() => {
               urlPattern: ({ url }) =>
                 url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws/'),
               handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: ({ url, request }) =>
+                url.pathname.startsWith('/assets/') &&
+                (request.destination === 'script' ||
+                  request.destination === 'style' ||
+                  url.pathname.endsWith('.js') ||
+                  url.pathname.endsWith('.css')),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'vz-game-chunks-v1',
+                expiration: {
+                  maxEntries: 250,
+                  maxAgeSeconds: 60 * 60 * 24 * 60, // 60 days
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
             },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

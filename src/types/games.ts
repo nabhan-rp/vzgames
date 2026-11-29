@@ -200,6 +200,7 @@ export type ActiveView =
   | 'play_mini'
   | 'standalone_host'
   | 'studio'
+  | 'offline_manager'
   | 'routing_matrix'
   | 'abuse_inbox'
   | 'cloudflare_stack'

@@ -403,6 +403,7 @@ export default {
       const urls = [
         `${base}/`,
         `${base}/studio`,
+        `${base}/offline`,
         `${base}/routing`,
         `${base}/changelog`,
         `${base}/legal/terms`,

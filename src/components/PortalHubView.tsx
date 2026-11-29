@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   CloudOff,
   CloudUpload,
+  Download,
   ExternalLink,
   Eye,
   Globe,
+  Loader2,
   Moon,
   Play,
   Plus,
@@ -17,6 +20,7 @@ import {
   Trophy,
 } from 'lucide-react';
 import { getCopy } from '../data/i18n';
+import { useOfflineCache } from '../hooks/useOfflineCache';
 import type {
   DailyChallenge,
   GameCategory,
@@ -34,6 +38,7 @@ import {
 } from '../utils/catalogPagination';
 import { GAME_CATEGORY_LIST } from '../utils/gameRecordMapper';
 import type { LeaderboardSyncState } from '../utils/leaderboardSyncService';
+import { offlineCacheService } from '../utils/offlineCacheService';
 import { resolveGameDestination } from '../utils/routingEngine';
 import { soundEngine } from '../utils/soundEngine';
 import { AudioMixerControl } from './AudioMixerControl';
@@ -96,6 +101,7 @@ export function PortalHubView({
   onOpenStudioCreate,
 }: PortalHubViewProps) {
   const t = getCopy(lang);
+  const offlineSnap = useOfflineCache();
   const [routingFilter, setRoutingFilter] = useState<RoutingFilter>('all');
   const [categoryFilter, setCategoryFilter] = useState<'all' | GameCategory>('all');
   const [complexityFilter, setComplexityFilter] = useState<'all' | GameComplexity>('all');
@@ -621,14 +627,97 @@ export function PortalHubView({
                     </span>
 
                     {game.routingKind === 'mini' ? (
-                      <button
-                        type="button"
-                        onClick={() => onPlayMiniGame(game)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                      >
-                        <Play className="w-3.5 h-3.5" />
-                        <span>{t.hub.actionPlayMini}</span>
-                      </button>
+                      (() => {
+                        const offMeta = offlineSnap.metaBySlug[game.slug];
+                        const offStatus = offMeta?.status ?? 'not_cached';
+                        const isOfflineNow = !offlineSnap.network.isOnline;
+                        const needsInternet = isOfflineNow && offStatus !== 'cached';
+                        return (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              data-testid={`card-offline-btn-${game.slug}`}
+                              onClick={() => {
+                                if (offStatus === 'cached') {
+                                  void offlineCacheService.removeGameCache(game.slug);
+                                } else if (offStatus === 'queued') {
+                                  offlineCacheService.cancelQueuedGame(game.slug);
+                                } else if (offStatus !== 'downloading') {
+                                  offlineCacheService.queueGame(game.slug, {
+                                    priority: true,
+                                    pinnedManual: true,
+                                  });
+                                }
+                              }}
+                              disabled={offStatus === 'downloading' || needsInternet}
+                              title={
+                                offStatus === 'cached'
+                                  ? lang === 'id'
+                                    ? 'Tersimpan offline (klik untuk hapus cache)'
+                                    : 'Cached offline (click to remove)'
+                                  : offStatus === 'queued'
+                                  ? lang === 'id'
+                                    ? 'Dalam antrean (klik untuk batal)'
+                                    : 'Queued (click to cancel)'
+                                  : offStatus === 'downloading'
+                                  ? lang === 'id'
+                                    ? 'Sedang mengunduh cache...'
+                                    : 'Caching...'
+                                  : needsInternet
+                                  ? lang === 'id'
+                                    ? 'Perlu internet untuk mengunduh'
+                                    : 'Internet required to cache'
+                                  : lang === 'id'
+                                  ? 'Simpan game ini untuk mode offline'
+                                  : 'Save this game for offline play'
+                              }
+                              className={`min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed ${
+                                offStatus === 'cached'
+                                  ? 'border-emerald-300 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/35 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/60'
+                                  : offStatus === 'queued' || offStatus === 'downloading'
+                                  ? 'border-blue-300 dark:border-blue-800/70 bg-blue-50 dark:bg-blue-950/35 text-blue-700 dark:text-blue-300'
+                                  : 'border-slate-200 dark:border-[#2A3040] bg-white dark:bg-[#181C26] text-slate-600 dark:text-slate-300 hover:border-blue-500 hover:text-blue-600 dark:hover:text-blue-400'
+                              }`}
+                            >
+                              {offStatus === 'cached' ? (
+                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                              ) : offStatus === 'queued' || offStatus === 'downloading' ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                              ) : (
+                                <Download className="w-3.5 h-3.5 shrink-0" />
+                              )}
+                              <span>
+                                {offStatus === 'cached'
+                                  ? 'Offline'
+                                  : offStatus === 'downloading'
+                                  ? lang === 'id'
+                                    ? 'Unduh...'
+                                    : 'Saving...'
+                                  : offStatus === 'queued'
+                                  ? lang === 'id'
+                                    ? 'Antre'
+                                    : 'Queued'
+                                  : needsInternet
+                                  ? lang === 'id'
+                                    ? 'Online'
+                                    : 'Online'
+                                  : lang === 'id'
+                                  ? 'Simpan'
+                                  : 'Save'}
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => onPlayMiniGame(game)}
+                              className="min-h-[34px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                            >
+                              <Play className="w-3.5 h-3.5" />
+                              <span>{t.hub.actionPlayMini}</span>
+                            </button>
+                          </div>
+                        );
+                      })()
                     ) : (
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
