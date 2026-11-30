@@ -10,11 +10,12 @@ import {
   WifiOff,
 } from 'lucide-react';
 import type { OnlineRoomPauseRegistration } from '../../context/GamePauseContext';
-import type { Language } from '../../types/games';
+import { PAUSE_OVERLAY_I18N, type PauseOverlayCopy } from '../../data/allGamesI18n';
+import type { GameLanguage } from '../../types/games';
 import type { RoomPresenceEvent } from '../../utils/multiplayerEngine';
 
 interface GamePauseOverlayProps {
-  lang: Language;
+  lang: GameLanguage;
   gameTitle: string;
   isOfflinePaused: boolean;
   onlineRoom: OnlineRoomPauseRegistration | null;
@@ -30,37 +31,21 @@ function formatElapsed(ms: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-function formatPresenceEvent(ev: RoomPresenceEvent, lang: Language): string {
+function formatPresenceEvent(ev: RoomPresenceEvent, copy: PauseOverlayCopy): string {
   const name = ev.playerName;
-  if (lang === 'en') {
-    switch (ev.type) {
-      case 'joined':
-        return `${name} joined the room`;
-      case 'paused':
-        return `${name} paused the game`;
-      case 'resumed':
-        return `${name} resumed the game`;
-      case 'disconnected':
-        return `${name} lost connection`;
-      case 'left':
-        return `${name} left the room`;
-      case 'rejoined':
-        return `${name} reconnected`;
-    }
-  }
   switch (ev.type) {
     case 'joined':
-      return `${name} bergabung ke ruangan`;
+      return copy.eventJoined(name);
     case 'paused':
-      return `${name} menjeda permainan`;
+      return copy.eventPaused(name);
     case 'resumed':
-      return `${name} melanjutkan permainan`;
+      return copy.eventResumed(name);
     case 'disconnected':
-      return `${name} terputus dari koneksi`;
+      return copy.eventDisconnected(name);
     case 'left':
-      return `${name} keluar dari ruangan`;
+      return copy.eventLeft(name);
     case 'rejoined':
-      return `${name} terhubung kembali`;
+      return copy.eventRejoined(name);
   }
 }
 
@@ -76,6 +61,8 @@ export function GamePauseOverlay({
   const [waitingMinimized, setWaitingMinimized] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
+  const copy = PAUSE_OVERLAY_I18N[lang] || PAUSE_OVERLAY_I18N.id;
+  const isRtl = lang === 'ar';
   const onlinePause = onlineRoom?.pauseState ?? null;
 
   // Reset minimized waiting state whenever pause event changes or clears
@@ -101,53 +88,28 @@ export function GamePauseOverlay({
 
     const headline = (() => {
       if (onlinePause.reason === 'player_left') {
-        return lang === 'id'
-          ? `${onlinePause.pausedByName} telah keluar dari ruangan`
-          : `${onlinePause.pausedByName} left the room`;
+        return copy.playerLeft(onlinePause.pausedByName);
       }
       if (onlinePause.reason === 'player_disconnected') {
-        return lang === 'id'
-          ? `${onlinePause.pausedByName} terputus dari koneksi`
-          : `${onlinePause.pausedByName} disconnected`;
+        return copy.playerDisconnected(onlinePause.pausedByName);
       }
       if (onlineRoom.isPausedByMe) {
-        return lang === 'id'
-          ? 'Anda sedang menjeda permainan'
-          : 'You paused the match';
+        return copy.youPaused;
       }
-      return lang === 'id'
-        ? `${onlinePause.pausedByName} sedang menjeda permainan`
-        : `${onlinePause.pausedByName} is pausing the game`;
+      return copy.otherPaused(onlinePause.pausedByName);
     })();
 
-    const subtitle = (() => {
-      if (onlinePause.reason === 'player_left') {
-        return lang === 'id'
-          ? 'Anda dapat memilih tetap menunggu pemain baru di ruangan ini atau keluar dari ruangan.'
-          : 'You can wait in this room for another player or leave the room now.';
-      }
-      if (onlinePause.reason === 'player_disconnected') {
-        return lang === 'id'
-          ? 'Permainan dijeda sementara sambil menunggu pemain terhubung kembali. Pilih menunggu atau keluar.'
-          : 'Match is paused while waiting for the player to reconnect. Choose to wait or leave.';
-      }
-      if (onlineRoom.isPausedByMe) {
-        return lang === 'id'
-          ? 'Semua pemain di ruangan melihat notifikasi jeda secara langsung hingga Anda melanjutkan.'
-          : 'All players in this room see the live pause notice until you resume.';
-      }
-      return lang === 'id'
-        ? 'Permainan dibekukan sementara. Anda dapat memilih menunggu di ruangan atau keluar.'
-        : 'Match is temporarily frozen. You can choose to wait in the room or leave.';
-    })();
-
+    const subtitle = canResume ? copy.offlineHint : copy.waitingHostResume;
     const recentEvents = onlineRoom.presenceEvents.slice(-4).reverse();
 
     if (waitingMinimized) {
       return (
         <div
+          dir={isRtl ? 'rtl' : undefined}
           data-testid="online-waiting-banner"
-          className="absolute inset-x-3 top-3 z-30 rounded-xl bg-amber-50/95 dark:bg-[#19150E]/95 border border-amber-300 dark:border-amber-700/70 shadow-lg px-4 py-3 backdrop-blur-md"
+          className={`absolute inset-x-3 top-3 z-30 rounded-xl bg-amber-50/95 dark:bg-[#19150E]/95 border border-amber-300 dark:border-amber-700/70 shadow-lg px-4 py-3 backdrop-blur-md ${
+            isRtl ? 'font-arabic' : ''
+          }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2.5 text-xs">
             <div className="flex items-center gap-2 min-w-0">
@@ -161,9 +123,8 @@ export function GamePauseOverlay({
                   {headline} · <span className="font-mono">{elapsed}</span>
                 </p>
                 <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                  {lang === 'id'
-                    ? `Menunggu di ruangan ${onlineRoom.roomCode} (${connectedPlayers.length}/${onlineRoom.maxPlayers} aktif)`
-                    : `Waiting in room ${onlineRoom.roomCode} (${connectedPlayers.length}/${onlineRoom.maxPlayers} active)`}
+                  {copy.roomLabel} {onlineRoom.roomCode} ·{' '}
+                  {copy.playersOnline(connectedPlayers.length, onlineRoom.maxPlayers)}
                 </p>
               </div>
             </div>
@@ -173,7 +134,7 @@ export function GamePauseOverlay({
                 onClick={() => setWaitingMinimized(false)}
                 className="px-2.5 py-1.5 rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-[#13161C] text-slate-800 dark:text-slate-200 font-semibold cursor-pointer"
               >
-                {lang === 'id' ? 'Detail Jeda' : 'Pause Details'}
+                {copy.expandStatus}
               </button>
               {canResume && (
                 <button
@@ -183,7 +144,7 @@ export function GamePauseOverlay({
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer"
                 >
                   <Play className="w-3.5 h-3.5" />
-                  <span>{lang === 'id' ? 'Lanjutkan' : 'Resume'}</span>
+                  <span>{copy.resumeMatch}</span>
                 </button>
               )}
               <button
@@ -193,7 +154,7 @@ export function GamePauseOverlay({
                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-semibold cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                <span>{lang === 'id' ? 'Keluar Ruangan' : 'Leave Room'}</span>
+                <span>{copy.leaveRoom}</span>
               </button>
             </div>
           </div>
@@ -203,11 +164,14 @@ export function GamePauseOverlay({
 
     return (
       <div
+        dir={isRtl ? 'rtl' : undefined}
         data-testid="online-pause-overlay"
         role="dialog"
         aria-modal="true"
         aria-label={headline}
-        className="absolute inset-0 z-30 flex items-center justify-center p-4 rounded-2xl bg-slate-950/65 backdrop-blur-sm"
+        className={`absolute inset-0 z-30 flex items-center justify-center p-4 rounded-2xl bg-slate-950/65 backdrop-blur-sm ${
+          isRtl ? 'font-arabic' : ''
+        }`}
       >
         <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#262C3A] shadow-2xl p-5 sm:p-6 space-y-4">
           <div className="flex items-start justify-between gap-3">
@@ -229,7 +193,7 @@ export function GamePauseOverlay({
               </div>
               <div>
                 <p className="font-mono text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  Room {onlineRoom.roomCode} · {elapsed}
+                  {copy.onlinePausedKicker} · {onlineRoom.roomCode} · {elapsed}
                 </p>
                 <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white leading-snug">
                   {headline}
@@ -247,12 +211,9 @@ export function GamePauseOverlay({
             <div className="flex items-center justify-between text-[11px] font-mono text-slate-500 dark:text-slate-400">
               <span className="inline-flex items-center gap-1">
                 <Users className="w-3.5 h-3.5" />
-                {lang === 'id' ? 'Status Pemain di Ruangan' : 'Players in Room'}
+                {copy.roomLabel} {onlineRoom.roomCode}
               </span>
-              <span>
-                {connectedPlayers.length}/{onlineRoom.maxPlayers}{' '}
-                {lang === 'id' ? 'aktif' : 'active'}
-              </span>
+              <span>{copy.playersOnline(connectedPlayers.length, onlineRoom.maxPlayers)}</span>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {onlineRoom.players.map((p) => (
@@ -266,15 +227,6 @@ export function GamePauseOverlay({
                 >
                   <strong>P{p.seat}</strong>
                   <span>{p.name}</span>
-                  <span className="text-[10px] opacity-75">
-                    {p.connected
-                      ? lang === 'id'
-                        ? 'Aktif'
-                        : 'Online'
-                      : lang === 'id'
-                      ? 'Terputus'
-                      : 'Offline'}
-                  </span>
                 </span>
               ))}
             </div>
@@ -285,7 +237,7 @@ export function GamePauseOverlay({
             <div className="space-y-1 text-[11px] text-slate-500 dark:text-slate-400">
               {recentEvents.map((ev) => (
                 <p key={ev.id} className="truncate">
-                  · {formatPresenceEvent(ev, lang)}
+                  · {formatPresenceEvent(ev, copy)}
                 </p>
               ))}
             </div>
@@ -301,7 +253,7 @@ export function GamePauseOverlay({
                 className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold cursor-pointer transition-colors"
               >
                 <Play className="w-4 h-4" />
-                <span>{lang === 'id' ? 'Lanjutkan Permainan' : 'Resume Match'}</span>
+                <span>{copy.resumeAll}</span>
               </button>
             )}
 
@@ -313,7 +265,7 @@ export function GamePauseOverlay({
                 className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-[#2A3040] bg-slate-50 dark:bg-[#181C26] hover:border-blue-500 text-slate-800 dark:text-slate-100 text-sm font-semibold cursor-pointer transition-colors"
               >
                 <Clock className="w-4 h-4" />
-                <span>{lang === 'id' ? 'Tunggu di Ruangan' : 'Wait in Room'}</span>
+                <span>{copy.minimizeWaiting}</span>
               </button>
             )}
 
@@ -324,7 +276,7 @@ export function GamePauseOverlay({
               className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-sm font-semibold cursor-pointer transition-colors"
             >
               <LogOut className="w-4 h-4" />
-              <span>{lang === 'id' ? 'Keluar Ruangan' : 'Leave Room'}</span>
+              <span>{copy.leaveRoom}</span>
             </button>
           </div>
         </div>
@@ -337,11 +289,14 @@ export function GamePauseOverlay({
 
   return (
     <div
+      dir={isRtl ? 'rtl' : undefined}
       data-testid="game-pause-overlay"
       role="dialog"
       aria-modal="true"
-      aria-label={lang === 'id' ? 'Permainan Dijeda' : 'Game Paused'}
-      className="absolute inset-0 z-30 flex items-center justify-center p-4 rounded-2xl bg-slate-950/65 backdrop-blur-sm"
+      aria-label={copy.pausedKicker}
+      className={`absolute inset-0 z-30 flex items-center justify-center p-4 rounded-2xl bg-slate-950/65 backdrop-blur-sm ${
+        isRtl ? 'font-arabic' : ''
+      }`}
     >
       <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#262C3A] shadow-2xl p-6 text-center space-y-5">
         <div className="space-y-2">
@@ -349,11 +304,10 @@ export function GamePauseOverlay({
             <Pause className="w-6 h-6" />
           </div>
           <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
-            {lang === 'id' ? 'Permainan Dijeda' : 'Game Paused'}
+            {copy.pausedKicker}
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            {gameTitle} ·{' '}
-            {lang === 'id' ? 'Tekan Esc atau P untuk lanjut' : 'Press Esc or P to resume'}
+            {gameTitle} · {copy.escTip}
           </p>
         </div>
 
@@ -365,7 +319,7 @@ export function GamePauseOverlay({
             className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold cursor-pointer transition-colors"
           >
             <Play className="w-4 h-4" />
-            <span>{lang === 'id' ? 'Lanjutkan Permainan' : 'Resume Game'}</span>
+            <span>{copy.resumeMatch}</span>
           </button>
 
           <button
@@ -375,7 +329,7 @@ export function GamePauseOverlay({
             className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-[#2A3040] bg-slate-50 dark:bg-[#181C26] hover:border-blue-500 text-slate-800 dark:text-slate-100 text-sm font-semibold cursor-pointer transition-colors"
           >
             <RotateCcw className="w-4 h-4" />
-            <span>{lang === 'id' ? 'Mulai Ulang' : 'Restart Game'}</span>
+            <span>{copy.restartMatch}</span>
           </button>
 
           <button
@@ -385,7 +339,7 @@ export function GamePauseOverlay({
             className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-sm font-semibold cursor-pointer transition-colors"
           >
             <Home className="w-4 h-4" />
-            <span>{lang === 'id' ? 'Keluar ke Portal' : 'Exit to Portal'}</span>
+            <span>{copy.backToCatalog}</span>
           </button>
         </div>
       </div>

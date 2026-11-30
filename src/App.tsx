@@ -414,7 +414,9 @@ export default function App() {
       };
       pushUrl(pathMap[targetView]);
       if (targetView === 'hub') soundEngine.speakMenuCue('menu_hub');
+      else if (targetView === 'collections') soundEngine.speakMenuCue('menu_collections');
       else if (targetView === 'studio') soundEngine.speakMenuCue('menu_studio');
+      else if (targetView === 'offline_manager') soundEngine.speakMenuCue('menu_offline');
       else if (targetView === 'routing_matrix') soundEngine.speakMenuCue('menu_routing');
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     },
@@ -423,6 +425,7 @@ export default function App() {
 
   const openCollectionsView = useCallback(
     (tab: CollectionsTab = 'playlists', collectionId: string | null = null) => {
+      soundEngine.speakMenuCue('menu_collections');
       setCollectionsTab(tab);
       setSelectedCollectionId(collectionId);
       setActiveView('collections');
@@ -471,7 +474,11 @@ export default function App() {
 
   const handlePlayMiniGame = useCallback(
     (game: GameRecord) => {
-      soundEngine.speakMenuCue('menu_game_launch');
+      if (game.slug === dailyChallenge.gameSlug) {
+        soundEngine.speakMenuCue('menu_daily_challenge');
+      } else {
+        soundEngine.speakMenuCue('menu_game_launch');
+      }
       setActiveSlug(game.slug);
       setActiveView('play_mini');
       setSimulatedHost(PORTAL_HOST);
@@ -480,7 +487,7 @@ export default function App() {
       library.recordPlay(game.slug);
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     },
-    [incrementPlayCount, library, pushUrl]
+    [dailyChallenge.gameSlug, incrementPlayCount, library, pushUrl]
   );
 
   const handleOpenStandalonePreview = useCallback(

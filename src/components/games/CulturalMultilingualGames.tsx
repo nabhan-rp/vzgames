@@ -15,6 +15,7 @@ import {
   Volume2,
   Wind,
 } from 'lucide-react';
+import { ARENA_CHROME_I18N } from '../../data/allGamesI18n';
 import {
   CULTURAL_GAME_COPY,
   FALAK_QUIZ_BANK,
@@ -2797,6 +2798,21 @@ export function HikayatDuaSamudraGame({ gameLang, onScoreSubmit }: CulturalGameP
   }, [active.winnerSeat, active.honor, isOnline, mp.seat, onScoreSubmit, gameLang]);
 
   const chapter = TWO_SEAS_CHRONICLES[active.chapterIdx] || TWO_SEAS_CHRONICLES[0];
+  const arenaCopy = ARENA_CHROME_I18N[gameLang] || ARENA_CHROME_I18N.id;
+
+  const speakCurrentChapter = useCallback(() => {
+    const text = `${chapter.title[gameLang]}. ${chapter.dilemma[gameLang]}`;
+    soundEngine.speakStoryChapter(text, { lang: gameLang, priority: 'high', cooldownMs: 400 });
+  }, [chapter, gameLang]);
+
+  useEffect(() => {
+    if (active.winnerSeat !== null) return;
+    const timer = setTimeout(() => {
+      speakCurrentChapter();
+    }, 320);
+    return () => clearTimeout(timer);
+  }, [active.chapterIdx, active.winnerSeat, gameLang, speakCurrentChapter]);
+
   const canVote =
     active.winnerSeat === null &&
     active.turnSeat === mySeat &&
@@ -2897,9 +2913,23 @@ export function HikayatDuaSamudraGame({ gameLang, onScoreSubmit }: CulturalGameP
 
         {/* Narrative Chapter Card */}
         <div className="p-4 rounded-xl bg-amber-50/50 dark:bg-[#181C26] border border-amber-200/80 dark:border-[#2A3040] space-y-3">
-          <div className="flex items-center gap-2 text-xs font-bold text-amber-800 dark:text-amber-300">
-            <Landmark className="w-4 h-4 shrink-0" />
-            <span>{chapter.title[gameLang]}</span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-amber-800 dark:text-amber-300">
+              <Landmark className="w-4 h-4 shrink-0" />
+              <span>{chapter.title[gameLang]}</span>
+            </div>
+            <button
+              type="button"
+              data-testid="listen-story-chapter-btn"
+              onClick={() => {
+                soundEngine.unlock();
+                speakCurrentChapter();
+              }}
+              className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-amber-300 dark:border-amber-700/70 bg-white dark:bg-[#13161C] text-amber-800 dark:text-amber-300 hover:border-amber-500 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Volume2 className="w-3.5 h-3.5 shrink-0" />
+              <span>{arenaCopy.listenChapter}</span>
+            </button>
           </div>
           <p className="text-sm text-slate-800 dark:text-slate-100 leading-relaxed">
             {chapter.dilemma[gameLang]}

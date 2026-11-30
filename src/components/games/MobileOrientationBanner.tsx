@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { RotateCw, X } from 'lucide-react';
-import type { BuiltinGameKey, Language } from '../../types/games';
+import { ORIENTATION_BANNER_I18N } from '../../data/allGamesI18n';
+import type { BuiltinGameKey, GameLanguage } from '../../types/games';
 
 /**
  * Games with wide horizontal boards/canvases that play significantly more
@@ -23,7 +24,7 @@ export const LANDSCAPE_RECOMMENDED_KEYS = new Set<BuiltinGameKey>([
 
 interface MobileOrientationBannerProps {
   builtinKey?: BuiltinGameKey;
-  lang: Language;
+  lang: GameLanguage;
 }
 
 export function MobileOrientationBanner({ builtinKey, lang }: MobileOrientationBannerProps) {
@@ -57,32 +58,26 @@ export function MobileOrientationBanner({ builtinKey, lang }: MobileOrientationB
     return null;
   }
 
+  const copy = ORIENTATION_BANNER_I18N[lang] || ORIENTATION_BANNER_I18N.id;
+
   return (
     <div
       role="status"
+      dir={lang === 'ar' ? 'rtl' : undefined}
       data-testid="mobile-landscape-banner"
-      className="mt-4 px-3.5 py-3 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-300 dark:border-amber-700/60 text-amber-950 dark:text-amber-100 flex items-start justify-between gap-3"
+      className={`mt-4 px-3.5 py-3 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-300 dark:border-amber-700/60 text-amber-950 dark:text-amber-100 flex items-start justify-between gap-3 ${
+        lang === 'ar' ? 'font-arabic' : ''
+      }`}
     >
       <div className="flex items-start gap-2.5 text-xs leading-relaxed">
         <RotateCw className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
-        <div>
-          <strong className="font-semibold block">
-            {lang === 'id'
-              ? 'Tips Layar HP: Aktifkan Mode Rotasi Horizontal (Landscape)'
-              : 'Mobile Tip: Enable Auto-Rotate & Switch to Landscape Mode'}
-          </strong>
-          <span className="text-amber-900/90 dark:text-amber-200/90">
-            {lang === 'id'
-              ? 'Game ini memiliki papan lebar. Putar ponsel Anda menyamping agar kartu, tombol, dan arena tampil lebih lega.'
-              : 'This game uses a wide board. Turn your phone sideways for larger controls and a clearer arena.'}
-          </span>
-        </div>
+        <span className="text-amber-900 dark:text-amber-100 font-medium">{copy.text}</span>
       </div>
 
       <button
         type="button"
         onClick={() => setDismissedForKey(builtinKey ?? null)}
-        aria-label={lang === 'id' ? 'Tutup pemberitahuan rotasi' : 'Dismiss rotation tip'}
+        aria-label={copy.dismiss}
         className="p-1 rounded-md text-amber-800 dark:text-amber-200 hover:bg-amber-200/60 dark:hover:bg-amber-900/50 cursor-pointer shrink-0"
       >
         <X className="w-4 h-4" />

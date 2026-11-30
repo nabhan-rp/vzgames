@@ -1,13 +1,17 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Download, ExternalLink, Globe, Heart, Languages, ListPlus, Loader2, Maximize2, Minimize2, Pause, Play, ShieldCheck, Trophy } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Download, ExternalLink, Globe, Heart, Languages, ListPlus, Loader2, Maximize2, Minimize2, Pause, Play, ShieldCheck, Trophy, Volume2 } from 'lucide-react';
 import { GamePauseProvider, useGamePauseController } from '../../context/GamePauseContext';
 import {
-  CULTURAL_GAME_COPY,
+  ARENA_CHROME_I18N,
+  getBuiltinGameTitle,
+} from '../../data/allGamesI18n';
+import {
   CULTURAL_LANG_STORAGE_KEY,
   GAME_LANGUAGES,
   GAME_LANGUAGE_META,
   isCulturalMultilingualGame,
 } from '../../data/culturalGamesI18n';
+import { VOICEOVER_LANGUAGE_PROFILES } from '../../data/voiceoverCatalog';
 import { useMultiplayerRoom } from '../../hooks/useMultiplayerRoom';
 import { useOfflineCache } from '../../hooks/useOfflineCache';
 import type { GameLanguage, GameRecord, Language } from '../../types/games';
@@ -17,10 +21,11 @@ import {
   buildSandboxedGameDocument,
   resolveGameDestination,
 } from '../../utils/routingEngine';
-import { moodForGameCategory, soundEngine } from '../../utils/soundEngine';
+import { moodForGameCategory, soundEngine, type AudioMixerState } from '../../utils/soundEngine';
 import { AudioMixerControl } from '../AudioMixerControl';
 import { CariKataGame } from './CariKataGame';
 import { GamePauseOverlay } from './GamePauseOverlay';
+import { InGameTextLocalizer } from './InGameTextLocalizer';
 import { KataNusantaraGame } from './KataNusantaraGame';
 import { MobileOrientationBanner } from './MobileOrientationBanner';
 import { MultiplayerRoomBar, type PlayMode } from './MultiplayerRoomBar';
@@ -345,7 +350,12 @@ function GameArenaViewInner({
   const pauseCtrl = useGamePauseController();
   const [lastScoreBanner, setLastScoreBanner] = useState<string | null>(null);
   const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
-  const [culturalLang, setCulturalLang] = useState<GameLanguage>(() => {
+  const [mixerState, setMixerState] = useState<AudioMixerState>(() => soundEngine.getState());
+  const [inGameLang, setInGameLang] = useState<GameLanguage>(() => {
+    const engineState = soundEngine.getState();
+    if (engineState.voiceLang !== 'auto') {
+      return engineState.voiceLang;
+    }
     try {
       const saved = window.localStorage.getItem(CULTURAL_LANG_STORAGE_KEY);
       if (saved && GAME_LANGUAGES.includes(saved as GameLanguage)) {
@@ -362,17 +372,25 @@ function GameArenaViewInner({
   const arenaContainerRef = useRef<HTMLElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const destination = resolveGameDestination(game);
+  const isBuiltinGame = Boolean(game.builtinKey);
   const isCommunityOnlineCapable = !game.builtinKey && game.multiplayer === 'online';
-  const culturalGameKey = isCulturalMultilingualGame(game.builtinKey) ? game.builtinKey : null;
-  const isCulturalGame = culturalGameKey !== null;
-  const isCulturalRtl = isCulturalGame && GAME_LANGUAGE_META[culturalLang].dir === 'rtl';
+  const isCulturalGame = isCulturalMultilingualGame(game.builtinKey);
+  const isArenaRtl = isBuiltinGame && GAME_LANGUAGE_META[inGameLang].dir === 'rtl';
+  const legacyLang: Language = inGameLang === 'en' ? 'en' : 'id';
+  const arenaUiLang: GameLanguage = isBuiltinGame ? inGameLang : lang;
+  const arenaCopy = ARENA_CHROME_I18N[arenaUiLang] || ARENA_CHROME_I18N.id;
+  const localizedGameTitle = game.builtinKey
+    ? getBuiltinGameTitle(game.builtinKey, inGameLang, game.title)
+    : game.title;
 
-  const activeArenaVoiceLang: GameLanguage = isCulturalGame ? culturalLang : lang;
-
-  const handleSelectCulturalLang = useCallback((next: GameLanguage) => {
+  const handleSelectInGameLang = useCallback((next: GameLanguage) => {
+    soundEngine.unlock();
     soundEngine.playClick();
-    setCulturalLang(next);
+    setInGameLang(next);
     soundEngine.setContextLanguage(next);
+    if (soundEngine.getState().voiceLang !== 'auto') {
+      soundEngine.setVoiceLanguage(next);
+    }
     soundEngine.speakCue('language_switched', {
       lang: next,
       priority: 'high',
@@ -385,10 +403,28 @@ function GameArenaViewInner({
     }
   }, []);
 
-  // Keep soundEngine context language synchronized with active game language
+  // Keep soundEngine 2-way synced with Arena 5-language selector & Audio Mixer
   useEffect(() => {
-    soundEngine.setContextLanguage(activeArenaVoiceLang);
-  }, [activeArenaVoiceLang]);
+    soundEngine.setContextLanguage(inGameLang);
+  }, [inGameLang]);
+
+  useEffect(() => {
+    let prevVoiceLang = soundEngine.getState().voiceLang;
+    return soundEngine.subscribe((next) => {
+      setMixerState(next);
+      if (next.voiceLang !== prevVoiceLang) {
+        prevVoiceLang = next.voiceLang;
+        if (next.voiceLang !== 'auto') {
+          setInGameLang(next.voiceLang);
+          try {
+            window.localStorage.setItem(CULTURAL_LANG_STORAGE_KEY, next.voiceLang);
+          } catch {
+            // ignore
+          }
+        }
+      }
+    });
+  }, []);
 
   const communityMp = useMultiplayerRoom<Record<string, unknown>>(
     'community-custom',
@@ -404,15 +440,16 @@ function GameArenaViewInner({
     }, [])
   );
 
-  // Start genre-matched procedural BGM, transition whoosh, and localized game-start narration
+  // Start genre-matched procedural BGM, transition whoosh, and localized 5-language game-start narration
   useEffect(() => {
+    soundEngine.setInGameArena(true);
     soundEngine.playWhoosh();
     soundEngine.startBgm(moodForGameCategory(game.category));
     soundEngine.speakGameCue('game_start', {
-      lang: activeArenaVoiceLang,
       priority: 'normal',
     });
     return () => {
+      soundEngine.setInGameArena(false);
       soundEngine.stopBgm();
       soundEngine.stopVoiceover();
     };
@@ -537,17 +574,12 @@ function GameArenaViewInner({
     (score: number, metricLabel: string) => {
       soundEngine.playSuccess();
       soundEngine.speakGameCue('victory', {
-        lang: activeArenaVoiceLang,
         priority: 'critical',
       });
-      setLastScoreBanner(
-        lang === 'id'
-          ? `Skor tersimpan: ${score} (${metricLabel})`
-          : `Score saved: ${score} (${metricLabel})`
-      );
+      setLastScoreBanner(arenaCopy.scoreSaved(score, metricLabel));
       onRecordScore(game.slug, score, metricLabel);
     },
-    [activeArenaVoiceLang, game.slug, lang, onRecordScore]
+    [arenaCopy, game.slug, onRecordScore]
   );
 
   // Listen to postMessage score & community multiplayer bridge strictly from active sandboxed iframe
@@ -654,18 +686,18 @@ function GameArenaViewInner({
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span className={isCompactMode ? 'hidden sm:inline' : ''}>
-              {lang === 'id' ? 'Kembali' : 'Back'}
+              {arenaCopy.back}
             </span>
           </button>
 
           <div className="min-w-0">
             <h1
-              dir={isCulturalRtl ? 'rtl' : undefined}
+              dir={isArenaRtl ? 'rtl' : undefined}
               className={`font-display font-bold text-slate-900 dark:text-white truncate ${
                 isCompactMode ? 'text-sm sm:text-base' : 'text-lg sm:text-xl'
-              } ${isCulturalRtl ? 'font-arabic' : ''}`}
+              } ${isArenaRtl ? 'font-arabic' : ''}`}
             >
-              {culturalGameKey ? CULTURAL_GAME_COPY[culturalGameKey].title[culturalLang] : game.title}
+              {localizedGameTitle}
             </h1>
             {!isCompactMode && (
               <p className="font-mono text-xs text-slate-500 dark:text-slate-400 truncate">
@@ -707,9 +739,7 @@ function GameArenaViewInner({
               }`}
             >
               <Heart className={`w-3.5 h-3.5 shrink-0 ${isFavorite ? 'fill-current' : ''}`} />
-              <span className="hidden xl:inline">
-                {lang === 'id' ? 'Favorit' : 'Favorite'}
-              </span>
+              <span className="hidden xl:inline">{arenaCopy.favorite}</span>
             </button>
           )}
 
@@ -718,11 +748,11 @@ function GameArenaViewInner({
               type="button"
               data-testid="arena-playlist-btn"
               onClick={() => onOpenAddToCollection(game)}
-              title={lang === 'id' ? 'Simpan ke Playlist' : 'Save to Playlist'}
+              title={arenaCopy.playlist}
               className="min-h-[40px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border border-slate-200 dark:border-[#2A3040] bg-white dark:bg-[#13161C] text-slate-700 dark:text-slate-200 hover:border-blue-500 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <ListPlus className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden xl:inline">Playlist</span>
+              <span className="hidden xl:inline">{arenaCopy.playlist}</span>
             </button>
           )}
 
@@ -767,14 +797,10 @@ function GameArenaViewInner({
               )}
               <span className="hidden lg:inline">
                 {arenaOfflineStatus === 'cached'
-                  ? 'Offline'
+                  ? arenaCopy.offlineReady
                   : arenaOfflineStatus === 'queued' || arenaOfflineStatus === 'downloading'
-                  ? lang === 'id'
-                    ? 'Menyimpan...'
-                    : 'Saving...'
-                  : lang === 'id'
-                  ? 'Simpan Offline'
-                  : 'Save Offline'}
+                  ? arenaCopy.savingOffline
+                  : arenaCopy.saveOffline}
               </span>
             </button>
           )}
@@ -788,15 +814,7 @@ function GameArenaViewInner({
               }}
               data-testid="game-pause-toggle"
               aria-pressed={pauseCtrl.isPaused}
-              title={
-                pauseCtrl.isPaused
-                  ? lang === 'id'
-                    ? 'Lanjutkan Permainan (Esc / P)'
-                    : 'Resume Game (Esc / P)'
-                  : lang === 'id'
-                  ? 'Jeda Permainan (Esc / P)'
-                  : 'Pause Game (Esc / P)'
-              }
+              title={pauseCtrl.isPaused ? arenaCopy.resume : arenaCopy.pause}
               className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 pauseCtrl.isPaused
                   ? 'bg-amber-500 border-amber-500 text-white'
@@ -809,13 +827,7 @@ function GameArenaViewInner({
                 <Pause className="w-3.5 h-3.5" />
               )}
               <span className="hidden sm:inline">
-                {pauseCtrl.isPaused
-                  ? lang === 'id'
-                    ? 'Lanjut'
-                    : 'Resume'
-                  : lang === 'id'
-                  ? 'Jeda'
-                  : 'Pause'}
+                {pauseCtrl.isPaused ? arenaCopy.resume : arenaCopy.pause}
               </span>
             </button>
           )}
@@ -827,15 +839,7 @@ function GameArenaViewInner({
             }}
             data-testid="focus-play-toggle"
             aria-pressed={isFocusActive}
-            title={
-              isFocusActive
-                ? lang === 'id'
-                  ? 'Keluar dari Mode Fokus'
-                  : 'Exit Focus Play'
-                : lang === 'id'
-                ? 'Aktifkan Mode Fokus / Layar Penuh'
-                : 'Enable Focus Play / Fullscreen'
-            }
+            title={isFocusActive ? arenaCopy.exitFocus : arenaCopy.focusPlay}
             className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               isFocusActive
                 ? 'bg-blue-600 border-blue-600 text-white'
@@ -849,16 +853,10 @@ function GameArenaViewInner({
             )}
             <span className="hidden sm:inline">
               {isFocusActive
-                ? lang === 'id'
-                  ? 'Keluar Fokus'
-                  : 'Exit Focus'
+                ? arenaCopy.exitFocus
                 : isAutoLandscapeCompact
-                ? lang === 'id'
-                  ? 'Layar Penuh'
-                  : 'Fullscreen'
-                : lang === 'id'
-                ? 'Mode Fokus'
-                : 'Focus Play'}
+                ? arenaCopy.fullscreen
+                : arenaCopy.focusPlay}
             </span>
           </button>
 
@@ -882,76 +880,92 @@ function GameArenaViewInner({
         <div className="mt-4 px-4 py-3 rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/60 flex flex-wrap items-center justify-between gap-2 text-xs text-blue-950 dark:text-blue-200">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 shrink-0" />
-            <span>
-              {lang === 'id'
-                ? `Mode Subdomain Mandiri Aktif: ${destination.displayHost} — terisolasi penuh dari dashboard games.vz.gay.`
-                : `Standalone Subdomain Active: ${destination.displayHost} — isolated from the games.vz.gay dashboard.`}
-            </span>
+            <span>{arenaCopy.standaloneBanner(destination.displayHost)}</span>
           </div>
           <span className="font-mono">CSP strict · sandbox</span>
         </div>
       )}
 
-      {/* Dedicated 5-Language Arena Switcher (ID · EN · JV · SU · AR + Automatic RTL) */}
-      {isCulturalGame && (
+      {/* Unified 5-Language In-Game & Voiceover Switcher (ALL 96 Built-in Games + Community Voiceover) */}
+      <div
+        data-testid="cultural-lang-switcher"
+        className="mt-3 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] min-w-0 max-w-full"
+      >
+        <div className="flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 shrink-0">
+          <Languages className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+          <span>
+            {isBuiltinGame ? arenaCopy.inGameLangLabel : arenaCopy.voiceOnlyLangLabel}
+          </span>
+        </div>
         <div
-          data-testid="cultural-lang-switcher"
-          className="mt-3 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] min-w-0 max-w-full"
+          role="group"
+          aria-label="In-Game Language Selector"
+          className="flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-[#181C26] max-w-full overflow-x-auto"
         >
-          <div className="flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 shrink-0">
-            <Languages className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-            <span>
-              {lang === 'id' ? 'Bahasa In-Game (5 Bahasa)' : 'In-Game Language (5 Tongues)'}
-            </span>
-          </div>
-          <div
-            role="group"
-            aria-label="In-Game Language Selector"
-            className="flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-[#181C26] max-w-full overflow-x-auto"
-          >
-            {GAME_LANGUAGES.map((code) => {
-              const meta = GAME_LANGUAGE_META[code];
-              const activeBtn = culturalLang === code;
-              return (
-                <button
-                  key={code}
-                  type="button"
-                  data-testid={`cultural-lang-btn-${code}`}
-                  aria-pressed={activeBtn}
-                  onClick={() => handleSelectCulturalLang(code)}
-                  className={`min-h-[38px] sm:min-h-[32px] px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                    code === 'ar' ? 'font-arabic' : ''
-                  } ${
-                    activeBtn
-                      ? 'bg-amber-600 text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <span className="sm:hidden">{code === 'ar' ? 'عربي' : meta.shortLabel}</span>
-                  <span className="hidden sm:inline">{meta.nativeLabel}</span>
-                </button>
-              );
-            })}
-          </div>
+          {GAME_LANGUAGES.map((code) => {
+            const meta = GAME_LANGUAGE_META[code];
+            const activeBtn = inGameLang === code;
+            return (
+              <button
+                key={code}
+                type="button"
+                data-testid={`cultural-lang-btn-${code}`}
+                aria-pressed={activeBtn}
+                onClick={() => handleSelectInGameLang(code)}
+                className={`min-h-[38px] sm:min-h-[32px] px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  code === 'ar' ? 'font-arabic' : ''
+                } ${
+                  activeBtn
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <span className="sm:hidden">{code === 'ar' ? 'عربي' : meta.shortLabel}</span>
+                <span className="hidden sm:inline">{meta.nativeLabel}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Quiet 1-line unboxed live voiceover caption when narration is active */}
+      {mixerState.voiceSpeaking && mixerState.activeVoiceText && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="arena-voiceover-caption"
+          dir={mixerState.activeVoiceLang === 'ar' ? 'rtl' : 'ltr'}
+          className={`mt-2 px-1 flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 min-w-0 ${
+            mixerState.activeVoiceLang === 'ar' ? 'font-arabic' : ''
+          }`}
+        >
+          <Volume2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+          <span className="font-mono text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0">
+            {mixerState.activeVoiceLang
+              ? VOICEOVER_LANGUAGE_PROFILES[mixerState.activeVoiceLang].shortLabel
+              : arenaCopy.voiceSpeakingLabel}
+          </span>
+          <span className="truncate">{mixerState.activeVoiceText}</span>
         </div>
       )}
 
       {/* Mobile Landscape Rotation Guidance for Wide-Board Games */}
-      <MobileOrientationBanner builtinKey={game.builtinKey} lang={lang} />
+      <MobileOrientationBanner builtinKey={game.builtinKey} lang={arenaUiLang} />
 
       {/* Playable Game Viewport (Automatically applies RTL & Arabic font when Arabic is selected) */}
       <div
-        dir={isCulturalRtl ? 'rtl' : 'ltr'}
-        lang={isCulturalGame ? culturalLang : lang}
+        dir={isArenaRtl ? 'rtl' : 'ltr'}
+        lang={arenaUiLang}
         data-testid="game-playable-viewport"
-        data-cultural-dir={isCulturalRtl ? 'rtl' : 'ltr'}
+        data-cultural-dir={isArenaRtl ? 'rtl' : 'ltr'}
+        data-game-lang={arenaUiLang}
         data-paused={pauseCtrl.isPaused ? 'true' : 'false'}
-        className={`relative min-h-[340px] ${isCompactMode ? 'mt-2.5' : 'mt-5 sm:mt-6'} ${isCulturalRtl ? 'font-arabic' : ''}`}
+        className={`relative min-h-[340px] ${isCompactMode ? 'mt-2.5' : 'mt-5 sm:mt-6'} ${isArenaRtl ? 'font-arabic' : ''}`}
       >
         {canPause && (
           <GamePauseOverlay
-            lang={lang}
-            gameTitle={culturalGameKey ? CULTURAL_GAME_COPY[culturalGameKey].title[culturalLang] : game.title}
+            lang={arenaUiLang}
+            gameTitle={localizedGameTitle}
             isOfflinePaused={pauseCtrl.isOfflinePaused}
             onlineRoom={pauseCtrl.onlineRoom}
             onResumeOffline={() => {
@@ -982,293 +996,297 @@ function GameArenaViewInner({
             </div>
           }
         >
-          {game.builtinKey === 'kata-nusantara' && (
-            <KataNusantaraGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'cari-kata' && (
-            <CariKataGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'neon-orbit' && (
-            <OrbitReflexGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'taktik-2048' && (
-            <Taktik2048Game lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'sudoku-klasik' && (
-            <SudokuKlasikGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'sandi-memori' && (
-            <SandiMemoriGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'ranjau-logika' && (
-            <RanjauLogikaGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'reversi-duel' && (
-            <ReversiDuelGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'catur-mini' && (
-            <CaturMiniGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'nonogram-piksel' && (
-            <NonogramPikselGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'hitung-cepat' && (
-            <HitungCepatGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'solitaire-santai' && (
-            <SolitaireSantaiGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'kuis-nusantara' && (
-            <KuisNusantaraGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'tts-mini' && (
-            <TtsMiniGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'ular-neon' && (
-            <UlarNeonGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'pemecah-bata' && (
-            <PemecahBataGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'dam-taktis' && (
-            <DamTaktisGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'jaringan-energi' && (
-            <JaringanEnergiGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'duel-kartu-strategi' && (
-            <DuelKartuGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'kerajaan-nusantara' && (
-            <KerajaanNusantaraGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'benteng-nusantara' && (
-            <BentengNusantaraGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'congklak-nusantara' && (
-            <CongklakNusantaraGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'balok-jatuh' && (
-            <BalokJatuhGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'mahjong-santuy' && (
-            <MahjongSantuyGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'empat-beruntun' && (
-            <EmpatBeruntunGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'gudang-logika' && (
-            <GudangLogikaGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'terbang-nusantara' && (
-            <TerbangNusantaraGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'tangkap-bintang' && (
-            <TangkapBintangGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'cocok-kartu-satwa' && (
-            <CocokKartuSatwaGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'kanvas-piksel' && (
-            <KanvasPikselGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'tangga-kata-ceria' && (
-            <TanggaKataCeriaGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'batu-gunting-strategi' && (
-            <SuitNusantaraGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'tebak-bendera-dunia' && (
-            <TebakBenderaGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'bubble-pop-ceria' && (
-            <BubblePopGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'blackjack-21' && (
-            <Blackjack21Game lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'penjaga-galaksi' && (
-            <PenjagaGalaksiGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'uno-warna-nusantara' && (
-            <UnoWarnaGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'lab-kimia-unsur' && (
-            <LabKimiaGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'lampu-logika' && (
-            <LampuLogikaGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'arena-bertahan-aksi' && (
-            <ArenaBertahanGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'warung-kopi-tycoon' && (
-            <WarungKopiTycoonGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'gomoku-lima-baris' && (
-            <GomokuLimaGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'perang-armada-laut' && (
-            <PerangArmadaGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'tic-tac-toe-duel' && (
-            <TicTacToeDuelGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'dots-and-boxes' && (
-            <DotsBoxesGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'duel-pong-neon' && (
-            <DuelPongNeonGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'math-duel-arena' && (
-            <MathDuelArenaGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'ular-tangga-nusantara' && (
-            <UlarTanggaGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'ludo-mini-nusantara' && (
-            <LudoMiniGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'bom-taktis-arena' && (
-            <BomTaktisGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'undercover-kata-rahasia' && (
-            <UndercoverKataGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'kuis-pesta-pertempuran' && (
-            <KuisPestaGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'balap-ketik-cepat' && (
-            <BalapKetikGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'tank-taktis-pvp' && (
-            <TankTaktisPvpGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'rebutan-kubah-neon' && (
-            <RebutanKubahNeonGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'duel-meriam-artileri' && (
-            <DuelMeriamArtileriGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'heksagon-penakluk' && (
-            <HeksagonPenaklukGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'perang-kartu-tinggi' && (
-            <PerangKartuTinggiGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'duel-geografi-nusantara' && (
-            <DuelGeografiNusantaraGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'pancing-laguna-santai' && (
-            <PancingLagunaSantaiGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'kode-rahasia-master' && (
-            <KodeRahasiaMasterGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'rantai-kata-duel' && (
-            <RantaiKataDuelGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'duel-memori-pasangan' && (
-            <DuelMemoriPasanganGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'bursa-rempah-niaga' && (
-            <BursaRempahNiagaGame lang={lang} onScoreSubmit={handleScoreSubmit} />
-          )}
-          {game.builtinKey === 'sidang-dewan-kerajaan' && (
-            <SidangDewanKerajaanGame lang={lang} onScoreSubmit={handleScoreSubmit} />
+          {isBuiltinGame && !isCulturalGame && (
+            <InGameTextLocalizer lang={inGameLang}>
+              {game.builtinKey === 'kata-nusantara' && (
+                <KataNusantaraGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'cari-kata' && (
+                <CariKataGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'neon-orbit' && (
+                <OrbitReflexGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'taktik-2048' && (
+                <Taktik2048Game lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'sudoku-klasik' && (
+                <SudokuKlasikGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'sandi-memori' && (
+                <SandiMemoriGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'ranjau-logika' && (
+                <RanjauLogikaGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'reversi-duel' && (
+                <ReversiDuelGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'catur-mini' && (
+                <CaturMiniGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'nonogram-piksel' && (
+                <NonogramPikselGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'hitung-cepat' && (
+                <HitungCepatGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'solitaire-santai' && (
+                <SolitaireSantaiGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'kuis-nusantara' && (
+                <KuisNusantaraGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'tts-mini' && (
+                <TtsMiniGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'ular-neon' && (
+                <UlarNeonGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'pemecah-bata' && (
+                <PemecahBataGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'dam-taktis' && (
+                <DamTaktisGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'jaringan-energi' && (
+                <JaringanEnergiGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'duel-kartu-strategi' && (
+                <DuelKartuGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'kerajaan-nusantara' && (
+                <KerajaanNusantaraGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'benteng-nusantara' && (
+                <BentengNusantaraGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'congklak-nusantara' && (
+                <CongklakNusantaraGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'balok-jatuh' && (
+                <BalokJatuhGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'mahjong-santuy' && (
+                <MahjongSantuyGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'empat-beruntun' && (
+                <EmpatBeruntunGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'gudang-logika' && (
+                <GudangLogikaGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'terbang-nusantara' && (
+                <TerbangNusantaraGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'tangkap-bintang' && (
+                <TangkapBintangGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'cocok-kartu-satwa' && (
+                <CocokKartuSatwaGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'kanvas-piksel' && (
+                <KanvasPikselGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'tangga-kata-ceria' && (
+                <TanggaKataCeriaGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'batu-gunting-strategi' && (
+                <SuitNusantaraGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'tebak-bendera-dunia' && (
+                <TebakBenderaGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'bubble-pop-ceria' && (
+                <BubblePopGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'blackjack-21' && (
+                <Blackjack21Game lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'penjaga-galaksi' && (
+                <PenjagaGalaksiGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'uno-warna-nusantara' && (
+                <UnoWarnaGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'lab-kimia-unsur' && (
+                <LabKimiaGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'lampu-logika' && (
+                <LampuLogikaGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'arena-bertahan-aksi' && (
+                <ArenaBertahanGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'warung-kopi-tycoon' && (
+                <WarungKopiTycoonGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'gomoku-lima-baris' && (
+                <GomokuLimaGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'perang-armada-laut' && (
+                <PerangArmadaGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'tic-tac-toe-duel' && (
+                <TicTacToeDuelGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'dots-and-boxes' && (
+                <DotsBoxesGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'duel-pong-neon' && (
+                <DuelPongNeonGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'math-duel-arena' && (
+                <MathDuelArenaGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'ular-tangga-nusantara' && (
+                <UlarTanggaGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'ludo-mini-nusantara' && (
+                <LudoMiniGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'bom-taktis-arena' && (
+                <BomTaktisGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'undercover-kata-rahasia' && (
+                <UndercoverKataGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'kuis-pesta-pertempuran' && (
+                <KuisPestaGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'balap-ketik-cepat' && (
+                <BalapKetikGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'tank-taktis-pvp' && (
+                <TankTaktisPvpGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'rebutan-kubah-neon' && (
+                <RebutanKubahNeonGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'duel-meriam-artileri' && (
+                <DuelMeriamArtileriGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'heksagon-penakluk' && (
+                <HeksagonPenaklukGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'perang-kartu-tinggi' && (
+                <PerangKartuTinggiGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'duel-geografi-nusantara' && (
+                <DuelGeografiNusantaraGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'pancing-laguna-santai' && (
+                <PancingLagunaSantaiGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'kode-rahasia-master' && (
+                <KodeRahasiaMasterGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'rantai-kata-duel' && (
+                <RantaiKataDuelGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'duel-memori-pasangan' && (
+                <DuelMemoriPasanganGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'bursa-rempah-niaga' && (
+                <BursaRempahNiagaGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+              {game.builtinKey === 'sidang-dewan-kerajaan' && (
+                <SidangDewanKerajaanGame lang={legacyLang} onScoreSubmit={handleScoreSubmit} />
+              )}
+            </InGameTextLocalizer>
           )}
           {game.builtinKey === 'lentera-kilat' && (
-            <LenteraKilatGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <LenteraKilatGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
           {game.builtinKey === 'benteng-gurun-badai' && (
-            <BentengGurunBadaiGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <BentengGurunBadaiGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
           {game.builtinKey === 'kafilah-jalur-sutra' && (
-            <KafilahJalurSutraGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <KafilahJalurSutraGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
           {game.builtinKey === 'dek-hikayat-elemen' && (
-            <DekHikayatElemenGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <DekHikayatElemenGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
           {game.builtinKey === 'bintang-ilmu-falak' && (
-            <BintangIlmuFalakGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <BintangIlmuFalakGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
           {game.builtinKey === 'taman-mozaik-batik' && (
-            <TamanMozaikBatikGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <TamanMozaikBatikGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
           {game.builtinKey === 'neraca-timbangan-emas' && (
-            <NeracaTimbanganEmasGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <NeracaTimbanganEmasGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
           {game.builtinKey === 'jembatan-lima-bahasa' && (
-            <JembatanLimaBahasaGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <JembatanLimaBahasaGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
           {game.builtinKey === 'pola-gamelan-oud' && (
-            <PolaGamelanOudGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <PolaGamelanOudGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
           {game.builtinKey === 'bandar-rempah-kopi' && (
-            <BandarRempahKopiGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <BandarRempahKopiGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
           {game.builtinKey === 'hikayat-dua-samudra' && (
-            <HikayatDuaSamudraGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <HikayatDuaSamudraGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
           {game.builtinKey === 'layang-angin-senja' && (
-            <LayangAnginSenjaGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <LayangAnginSenjaGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
           {game.builtinKey === 'panah-surya-oasis' && (
-            <PanahSuryaOasisGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <PanahSuryaOasisGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
           {game.builtinKey === 'kapal-pinisi-badai' && (
-            <KapalPinisiBadaiGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <KapalPinisiBadaiGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
           {game.builtinKey === 'catur-benteng-keraton' && (
-            <CaturBentengKeratonGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <CaturBentengKeratonGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
           {game.builtinKey === 'kartu-sultan-pasar' && (
-            <KartuSultanPasarGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <KartuSultanPasarGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
           {game.builtinKey === 'domino-bintang-lima' && (
-            <DominoBintangLimaGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <DominoBintangLimaGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
           {game.builtinKey === 'jelajah-herbal-rempah' && (
-            <JelajahHerbalRempahGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <JelajahHerbalRempahGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
           {game.builtinKey === 'hitung-hisab-kilat' && (
-            <HitungHisabKilatGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <HitungHisabKilatGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
           {game.builtinKey === 'racik-teh-rempah' && (
-            <RacikTehRempahGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <RacikTehRempahGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
           {game.builtinKey === 'kolam-koi-teratai' && (
-            <KolamKoiTerataiGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <KolamKoiTerataiGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
           {game.builtinKey === 'gerbang-sandi-astrolab' && (
-            <GerbangSandiAstrolabGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <GerbangSandiAstrolabGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
           {game.builtinKey === 'labirin-cahaya-cermin' && (
-            <LabirinCahayaCerminGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <LabirinCahayaCerminGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
           {game.builtinKey === 'peribahasa-lima-basa' && (
-            <PeribahasaLimaBasaGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <PeribahasaLimaBasaGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
           {game.builtinKey === 'susun-aksara-pasar' && (
-            <SusunAksaraPasarGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <SusunAksaraPasarGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
           {game.builtinKey === 'pasangan-motif-tenun' && (
-            <PasanganMotifTenunGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <PasanganMotifTenunGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
           {game.builtinKey === 'jejak-bintang-pelaut' && (
-            <JejakBintangPelautGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <JejakBintangPelautGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
           {game.builtinKey === 'kebun-kurma-cengkeh' && (
-            <KebunKurmaCengkehGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <KebunKurmaCengkehGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
           {game.builtinKey === 'bengkel-batik-keramik' && (
-            <BengkelBatikKeramikGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <BengkelBatikKeramikGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
           {game.builtinKey === 'musafir-seribu-kota' && (
-            <MusafirSeribuKotaGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <MusafirSeribuKotaGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
           {game.builtinKey === 'sidang-penjaga-pustaka' && (
-            <SidangPenjagaPustakaGame gameLang={culturalLang} onScoreSubmit={handleScoreSubmit} />
+            <SidangPenjagaPustakaGame gameLang={inGameLang} onScoreSubmit={handleScoreSubmit} />
           )}
         </Suspense>
 

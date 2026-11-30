@@ -98,6 +98,7 @@ export default defineConfig(() => {
         workbox: {
           // App-Shell-Only precache: never mass-download 60+ lazy game chunks on first visit.
           // Individual game chunks are cached selectively via runtime CacheFirst when played or queued.
+          maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
           globPatterns: [
             'index.html',
             'manifest.webmanifest',

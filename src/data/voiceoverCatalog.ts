@@ -23,7 +23,9 @@ export type VoiceoverCueId =
   | 'score_saved_offline'
   | 'score_synced'
   | 'menu_hub'
+  | 'menu_collections'
   | 'menu_studio'
+  | 'menu_offline'
   | 'menu_routing'
   | 'menu_game_launch'
   | 'menu_filter_genre'
@@ -270,6 +272,19 @@ export const VOICEOVER_CATALOG: Record<VoiceoverCueId, VoiceoverCueDefinition> =
       ar: 'دليل الألعاب.',
     },
   },
+  menu_collections: {
+    cueId: 'menu_collections',
+    category: 'menu',
+    priority: 'low',
+    cooldownMs: 900,
+    text: {
+      id: 'Koleksi, favorit, dan riwayat bermain.',
+      en: 'Collections, favorites, and play history.',
+      jv: 'Koleksi, favorit, lan riwayat dolanan.',
+      su: 'Koléksi, karesep, jeung riwayat ulin.',
+      ar: 'المجموعات والمفضلة وسجل اللعب.',
+    },
+  },
   menu_studio: {
     cueId: 'menu_studio',
     category: 'menu',
@@ -281,6 +296,19 @@ export const VOICEOVER_CATALOG: Record<VoiceoverCueId, VoiceoverCueDefinition> =
       jv: 'Studio Kreator.',
       su: 'Studio Kréator.',
       ar: 'استوديو المبدعين.',
+    },
+  },
+  menu_offline: {
+    cueId: 'menu_offline',
+    category: 'menu',
+    priority: 'low',
+    cooldownMs: 900,
+    text: {
+      id: 'Manajer Offline untuk menyimpan game di perangkat.',
+      en: 'Offline Manager for saving games on your device.',
+      jv: 'Manajer Offline kanggo nyimpen dolanan ing piranti.',
+      su: 'Manajer Offline pikeun nyimpen kaulinan dina alat.',
+      ar: 'مدير اللعب دون اتصال لحفظ الألعاب على جهازك.',
     },
   },
   menu_routing: {

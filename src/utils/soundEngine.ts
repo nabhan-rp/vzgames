@@ -22,12 +22,20 @@ import {
   type EnqueueResult,
   type QueuedVoiceItem,
 } from './voiceoverQueue';
+import { buildTtsCacheHash, sanitizeTtsText } from './voiceoverTtsPolicy';
 
 export type AudioChannel = 'master' | 'ui' | 'sfx' | 'bgm' | 'voice';
 
 export type BgmMood = 'arcade' | 'calm' | 'strategy' | 'action' | 'party' | 'studio';
 
 export type VoiceLanguagePreference = 'auto' | GameLanguage;
+
+export type VoicePlaybackSource =
+  | 'asset'
+  | 'azure-tts'
+  | 'gemini-tts'
+  | 'speech-synthesis'
+  | 'tonal';
 
 export interface AudioMixerState {
   volumes: Record<AudioChannel, number>;
@@ -40,6 +48,8 @@ export interface AudioMixerState {
   contextLang: GameLanguage;
   voiceSpeaking: boolean;
   activeVoiceLang: GameLanguage | null;
+  activeVoiceText: string | null;
+  activeVoiceSource: VoicePlaybackSource | null;
 }
 
 export interface SpeakVoiceOptions {
@@ -78,6 +88,8 @@ const DEFAULT_MIXER_STATE: AudioMixerState = {
   contextLang: 'id',
   voiceSpeaking: false,
   activeVoiceLang: null,
+  activeVoiceText: null,
+  activeVoiceSource: null,
 };
 
 export function clampVolume(v: number): number {
@@ -184,6 +196,31 @@ class GameSoundEngine {
   private activeVoiceAudio: HTMLAudioElement | null = null;
   private activeVoiceTimer: ReturnType<typeof setTimeout> | null = null;
   private voicePlaybackToken = 0;
+  private inGameArena = false;
+  private ttsBlobCache = new Map<string, { url: string; source: 'azure-tts' | 'gemini-tts' }>();
+  private serverTtsBackoffUntil = 0;
+  private speechVoicesLoaded = false;
+
+  constructor() {
+    this.initSpeechVoicesListener();
+  }
+
+  private initSpeechVoicesListener(): void {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      const voices = window.speechSynthesis.getVoices();
+      if (voices && voices.length > 0) {
+        this.speechVoicesLoaded = true;
+      }
+      if (typeof window.speechSynthesis.addEventListener === 'function') {
+        window.speechSynthesis.addEventListener('voiceschanged', () => {
+          this.speechVoicesLoaded = true;
+        });
+      }
+    } catch {
+      // ignore restricted environments
+    }
+  }
 
   private loadInitialState(): AudioMixerState {
     if (typeof window === 'undefined') {
@@ -230,6 +267,8 @@ class GameSoundEngine {
           contextLang: DEFAULT_MIXER_STATE.contextLang,
           voiceSpeaking: false,
           activeVoiceLang: null,
+          activeVoiceText: null,
+          activeVoiceSource: null,
         };
       }
     } catch {
@@ -447,6 +486,10 @@ class GameSoundEngine {
     }
   }
 
+  setInGameArena(active: boolean): void {
+    this.inGameArena = Boolean(active);
+  }
+
   getResolvedVoiceLanguage(explicit?: GameLanguage): GameLanguage {
     if (explicit) return normalizeGameLanguage(explicit);
     if (this.state.voiceLang !== 'auto') return this.state.voiceLang;
@@ -586,14 +629,39 @@ class GameSoundEngine {
     return result;
   }
 
+  speakStoryChapter(text: string, opts: SpeakVoiceOptions = {}): EnqueueResult {
+    const clean = sanitizeTtsText(text);
+    if (!clean) {
+      return {
+        accepted: false,
+        reason: 'empty',
+        shouldPreemptActive: false,
+        flushedOtherLanguages: [],
+      };
+    }
+    return this.speakCustomNarration(clean, {
+      ...opts,
+      category: 'narration',
+      priority: opts.priority ?? 'high',
+      cooldownMs: opts.cooldownMs ?? 500,
+    });
+  }
+
   stopVoiceover(): void {
     this.voiceQueue.clearAll();
     this.cancelActiveVoicePlaybackOnly();
-    if (this.state.voiceSpeaking || this.state.activeVoiceLang !== null) {
+    if (
+      this.state.voiceSpeaking ||
+      this.state.activeVoiceLang !== null ||
+      this.state.activeVoiceText !== null ||
+      this.state.activeVoiceSource !== null
+    ) {
       this.state = {
         ...this.state,
         voiceSpeaking: false,
         activeVoiceLang: null,
+        activeVoiceText: null,
+        activeVoiceSource: null,
       };
       this.emit();
     }
@@ -626,11 +694,18 @@ class GameSoundEngine {
   private pumpVoiceQueue(): void {
     const next = this.voiceQueue.dequeueNext();
     if (!next) {
-      if (this.state.voiceSpeaking || this.state.activeVoiceLang !== null) {
+      if (
+        this.state.voiceSpeaking ||
+        this.state.activeVoiceLang !== null ||
+        this.state.activeVoiceText !== null ||
+        this.state.activeVoiceSource !== null
+      ) {
         this.state = {
           ...this.state,
           voiceSpeaking: false,
           activeVoiceLang: null,
+          activeVoiceText: null,
+          activeVoiceSource: null,
         };
         this.emit();
       }
@@ -649,6 +724,8 @@ class GameSoundEngine {
       ...this.state,
       voiceSpeaking: true,
       activeVoiceLang: next.lang,
+      activeVoiceText: next.text,
+      activeVoiceSource: next.assetUrl ? 'asset' : null,
     };
     this.emit();
 
@@ -673,21 +750,168 @@ class GameSoundEngine {
         audio.onerror = () => {
           if (token !== this.voicePlaybackToken) return;
           this.activeVoiceAudio = null;
-          this.playTtsOrTonalFallback(next, voiceGain, token, finishItem);
+          void this.playServerTtsOrFallback(next, voiceGain, token, finishItem);
         };
         this.activeVoiceTimer = setTimeout(finishItem, 12_000);
         void audio.play().catch(() => {
           if (token !== this.voicePlaybackToken) return;
           this.activeVoiceAudio = null;
-          this.playTtsOrTonalFallback(next, voiceGain, token, finishItem);
+          void this.playServerTtsOrFallback(next, voiceGain, token, finishItem);
         });
         return;
       } catch {
-        // fall through to Tier 2/3
+        // fall through to Tier 2/3/4
       }
     }
 
-    this.playTtsOrTonalFallback(next, voiceGain, token, finishItem);
+    void this.playServerTtsOrFallback(next, voiceGain, token, finishItem);
+  }
+
+  private setActiveVoiceSource(source: VoicePlaybackSource, token: number): void {
+    if (token !== this.voicePlaybackToken) return;
+    if (this.state.activeVoiceSource !== source) {
+      this.state = {
+        ...this.state,
+        activeVoiceSource: source,
+      };
+      this.emit();
+    }
+  }
+
+  private async fetchServerTtsAudio(
+    lang: GameLanguage,
+    text: string,
+    cueId?: string
+  ): Promise<{ url: string; source: 'azure-tts' | 'gemini-tts' } | null> {
+    if (typeof window === 'undefined' || typeof fetch !== 'function' || typeof Audio === 'undefined') {
+      return null;
+    }
+    const cleanText = sanitizeTtsText(text);
+    if (!cleanText) return null;
+
+    const memKey = buildTtsCacheHash('gemini', lang, cleanText);
+    const cachedMem = this.ttsBlobCache.get(memKey);
+    if (cachedMem) return cachedMem;
+
+    const cacheStorageUrl = `/_vz_tts_cache/${memKey}.wav`;
+
+    // Level 2: Persistent Browser Cache API
+    try {
+      if ('caches' in window) {
+        const cache = await window.caches.open('vz-voiceover-tts-v1');
+        const hit = await cache.match(cacheStorageUrl);
+        if (hit && hit.ok) {
+          const blob = await hit.blob();
+          if (blob.size > 44) {
+            const url = URL.createObjectURL(blob);
+            const providerHeader = hit.headers.get('X-TTS-Provider');
+            const source: 'azure-tts' | 'gemini-tts' =
+              providerHeader === 'azure' ? 'azure-tts' : 'gemini-tts';
+            const entry = { url, source };
+            this.ttsBlobCache.set(memKey, entry);
+            return entry;
+          }
+        }
+      }
+    } catch {
+      // ignore Cache API restrictions
+    }
+
+    // Respect short backoff if server TTS is not configured / offline
+    if (Date.now() < this.serverTtsBackoffUntil) {
+      return null;
+    }
+
+    try {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timeoutId = controller ? setTimeout(() => controller.abort(), 11_000) : null;
+      const res = await fetch('/api/voiceover/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lang, text: cleanText, cueId }),
+        signal: controller?.signal,
+      });
+      if (timeoutId) clearTimeout(timeoutId);
+
+      if (res.status === 503 || res.status === 404) {
+        this.serverTtsBackoffUntil = Date.now() + 60_000;
+        return null;
+      }
+      if (!res.ok) {
+        return null;
+      }
+
+      const contentType = res.headers.get('Content-Type') || '';
+      if (!contentType.toLowerCase().includes('audio/')) {
+        if (res.headers.get('X-TTS-Fallback') === 'browser') {
+          this.serverTtsBackoffUntil = Date.now() + 120_000;
+        }
+        return null;
+      }
+
+      const providerHeader = res.headers.get('X-TTS-Provider');
+      const source: 'azure-tts' | 'gemini-tts' =
+        providerHeader === 'azure' ? 'azure-tts' : 'gemini-tts';
+
+      const clonedForCache = res.clone();
+      const blob = await res.blob();
+      if (blob.size <= 44) return null;
+
+      try {
+        if ('caches' in window) {
+          const cache = await window.caches.open('vz-voiceover-tts-v1');
+          await cache.put(cacheStorageUrl, clonedForCache);
+        }
+      } catch {
+        // ignore quota errors
+      }
+
+      const url = URL.createObjectURL(blob);
+      const entry = { url, source };
+      this.ttsBlobCache.set(memKey, entry);
+      return entry;
+    } catch {
+      this.serverTtsBackoffUntil = Date.now() + 25_000;
+      return null;
+    }
+  }
+
+  private async playServerTtsOrFallback(
+    item: QueuedVoiceItem,
+    voiceGain: number,
+    token: number,
+    onDone: () => void
+  ): Promise<void> {
+    // Tier 2: Neural Server TTS (Azure Speech / Gemini 3.8 Flash-Lite TTS) + local cache
+    if (item.text && typeof window !== 'undefined' && typeof Audio !== 'undefined') {
+      const neural = await this.fetchServerTtsAudio(item.lang, item.text, item.cueId);
+      if (token !== this.voicePlaybackToken) return;
+      if (neural) {
+        try {
+          const audio = new Audio(neural.url);
+          audio.volume = computeEffectiveGain(this.state, 'voice') || voiceGain;
+          this.activeVoiceAudio = audio;
+          this.setActiveVoiceSource(neural.source, token);
+          audio.onended = onDone;
+          audio.onerror = () => {
+            if (token !== this.voicePlaybackToken) return;
+            this.activeVoiceAudio = null;
+            this.playWebSpeechOrTonalFallback(item, voiceGain, token, onDone);
+          };
+          const maxWaitMs = Math.min(28_000, Math.max(8_000, item.text.length * 140));
+          this.activeVoiceTimer = setTimeout(onDone, maxWaitMs);
+          await audio.play();
+          return;
+        } catch {
+          if (token !== this.voicePlaybackToken) return;
+          this.activeVoiceAudio = null;
+          // fall through to Web Speech / Tonal fallback
+        }
+      }
+    }
+
+    if (token !== this.voicePlaybackToken) return;
+    this.playWebSpeechOrTonalFallback(item, voiceGain, token, onDone);
   }
 
   private pickMatchingSpeechVoice(lang: GameLanguage): SpeechSynthesisVoice | null {
@@ -695,6 +919,7 @@ class GameSoundEngine {
     try {
       const voices = window.speechSynthesis.getVoices();
       if (!voices || voices.length === 0) return null;
+      this.speechVoicesLoaded = true;
       const profile = VOICEOVER_LANGUAGE_PROFILES[lang];
       const candidates = [profile.bcp47Primary, ...profile.bcp47Fallbacks].map((c) =>
         c.toLowerCase()
@@ -712,7 +937,7 @@ class GameSoundEngine {
     return null;
   }
 
-  private playTtsOrTonalFallback(
+  private playWebSpeechOrTonalFallback(
     item: QueuedVoiceItem,
     voiceGain: number,
     token: number,
@@ -720,7 +945,7 @@ class GameSoundEngine {
   ): void {
     const profile = VOICEOVER_LANGUAGE_PROFILES[item.lang];
 
-    // Tier 2: Web Speech API synthesis if supported & voice available
+    // Tier 3: Web Speech API synthesis (uses matched OS voice or explicit BCP-47 lang fallback)
     if (
       typeof window !== 'undefined' &&
       'speechSynthesis' in window &&
@@ -728,11 +953,22 @@ class GameSoundEngine {
       item.text
     ) {
       const matchedVoice = this.pickMatchingSpeechVoice(item.lang);
-      if (matchedVoice) {
+      const voicesCount = (() => {
+        try {
+          return window.speechSynthesis.getVoices().length;
+        } catch {
+          return 0;
+        }
+      })();
+      if (matchedVoice || voicesCount > 0 || !this.speechVoicesLoaded) {
         try {
           const utterance = new SpeechSynthesisUtterance(item.text);
-          utterance.voice = matchedVoice;
-          utterance.lang = matchedVoice.lang || profile.bcp47Primary;
+          if (matchedVoice) {
+            utterance.voice = matchedVoice;
+            utterance.lang = matchedVoice.lang || profile.bcp47Primary;
+          } else {
+            utterance.lang = profile.bcp47Primary;
+          }
           utterance.volume = voiceGain;
           utterance.rate = profile.rate;
           utterance.pitch =
@@ -740,22 +976,25 @@ class GameSoundEngine {
           utterance.onend = onDone;
           utterance.onerror = () => {
             if (token !== this.voicePlaybackToken) return;
-            this.playVoiceTonalCadence(item, onDone);
+            this.playVoiceTonalCadence(item, token, onDone);
           };
-          this.activeVoiceTimer = setTimeout(onDone, 6500);
+          this.setActiveVoiceSource('speech-synthesis', token);
+          const maxWaitMs = Math.min(18_000, Math.max(6_500, item.text.length * 110));
+          this.activeVoiceTimer = setTimeout(onDone, maxWaitMs);
           window.speechSynthesis.speak(utterance);
           return;
         } catch {
-          // fall through to Tier 3
+          // fall through to Tier 4
         }
       }
     }
 
-    // Tier 3: Language-distinct warm melodic tonal fallback cadence
-    this.playVoiceTonalCadence(item, onDone);
+    // Tier 4: Language-distinct warm melodic tonal fallback cadence
+    this.playVoiceTonalCadence(item, token, onDone);
   }
 
-  private playVoiceTonalCadence(item: QueuedVoiceItem, onDone: () => void): void {
+  private playVoiceTonalCadence(item: QueuedVoiceItem, token: number, onDone: () => void): void {
+    this.setActiveVoiceSource('tonal', token);
     const profile = VOICEOVER_LANGUAGE_PROFILES[item.lang];
     const notes =
       item.priority === 'critical'
@@ -844,6 +1083,9 @@ class GameSoundEngine {
     this.playTone(523.25, 0.09, 'sine', 0.075, 'sfx');
     setTimeout(() => this.playTone(659.25, 0.11, 'sine', 0.075, 'sfx'), 70);
     setTimeout(() => this.playTone(783.99, 0.16, 'sine', 0.085, 'sfx'), 140);
+    if (this.inGameArena && !this.gamePaused) {
+      this.speakGameCue('correct_move', { priority: 'low', cooldownMs: 3600 });
+    }
   }
 
   playVictory(): void {
@@ -851,6 +1093,9 @@ class GameSoundEngine {
     chord.forEach((f, idx) => {
       setTimeout(() => this.playTone(f, 0.22, 'triangle', 0.08, 'sfx'), idx * 85);
     });
+    if (this.inGameArena && !this.gamePaused) {
+      this.speakGameCue('victory', { priority: 'critical', cooldownMs: 1500 });
+    }
   }
 
   playHit(): void {
@@ -861,6 +1106,9 @@ class GameSoundEngine {
     this.playTone(340, 0.14, 'sawtooth', 0.07, 'sfx');
     setTimeout(() => this.playTone(255, 0.16, 'sawtooth', 0.07, 'sfx'), 130);
     setTimeout(() => this.playTone(185, 0.26, 'triangle', 0.08, 'sfx'), 260);
+    if (this.inGameArena && !this.gamePaused) {
+      this.speakGameCue('game_over', { priority: 'high', cooldownMs: 1500 });
+    }
   }
 
   playPickup(): void {

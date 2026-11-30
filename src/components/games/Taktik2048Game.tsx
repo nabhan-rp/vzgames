@@ -211,7 +211,7 @@ export function Taktik2048Game({ lang, onScoreSubmit }: Taktik2048GameProps) {
         }}
         className="relative p-3 rounded-2xl bg-slate-200/70 dark:bg-[#12151C] border border-slate-200 dark:border-[#232732] touch-none"
       >
-        <div className="grid grid-cols-4 gap-2 sm:gap-2.5">
+        <div dir="ltr" className="grid grid-cols-4 gap-2 sm:gap-2.5">
           {board.map((row, r) =>
             row.map((val, c) => (
               <div
@@ -247,7 +247,7 @@ export function Taktik2048Game({ lang, onScoreSubmit }: Taktik2048GameProps) {
       </div>
 
       {/* Accessible On-Screen Direction Controls */}
-      <div className="grid grid-cols-3 gap-2 max-w-[210px] mx-auto w-full">
+      <div dir="ltr" className="grid grid-cols-3 gap-2 max-w-[210px] mx-auto w-full">
         <div />
         <button
           type="button"

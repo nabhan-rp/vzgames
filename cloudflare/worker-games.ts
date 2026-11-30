@@ -80,6 +80,15 @@ import {
   type RoomRecord,
   type RoomSeat,
 } from '../src/utils/multiplayerEngine';
+import {
+  TTS_MODEL_NAME,
+  VOICEOVER_TTS_PROFILES,
+  buildAzureSsml,
+  buildTtsCacheHash,
+  isValidAzureRegion,
+  resolvePreferredTtsProvider,
+  validateTtsRequest,
+} from '../src/utils/voiceoverTtsPolicy';
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -100,11 +109,16 @@ interface KVNamespace {
 
 interface R2ObjectBody {
   text(): Promise<string>;
+  arrayBuffer(): Promise<ArrayBuffer>;
 }
 
 interface R2Bucket {
   get(key: string): Promise<R2ObjectBody | null>;
-  put(key: string, value: string, options?: { httpMetadata?: { contentType?: string } }): Promise<void>;
+  put(
+    key: string,
+    value: string | ArrayBuffer | Uint8Array,
+    options?: { httpMetadata?: { contentType?: string } }
+  ): Promise<void>;
   delete(key: string): Promise<void>;
 }
 
@@ -150,6 +164,9 @@ export interface WorkerEnv {
   BREVO_SENDER_EMAIL?: string;
   BREVO_SENDER_NAME?: string;
   BREVO_MODERATION_RECIPIENTS?: string;
+  GEMINI_API_KEY?: string;
+  AZURE_SPEECH_KEY?: string;
+  AZURE_SPEECH_REGION?: string;
 }
 
 interface VerifiedAuthUser {
@@ -984,6 +1001,175 @@ export default {
         200,
         buildPublicCorsHeaders(request)
       );
+    }
+
+    // 3b. 5-Language Neural Voiceover TTS Proxy (R2 cache -> Azure Speech / Gemini 3.8 Flash-Lite TTS)
+    if (url.pathname === '/api/voiceover/tts' && request.method === 'POST') {
+      const body = await request.json().catch(() => null);
+      const validated = validateTtsRequest(body);
+      if (!validated.ok) {
+        return json({ ok: false, error: validated.error }, 400);
+      }
+
+      const provider = resolvePreferredTtsProvider({
+        azureKey: env.AZURE_SPEECH_KEY,
+        azureRegion: env.AZURE_SPEECH_REGION,
+        geminiKey: env.GEMINI_API_KEY,
+      });
+      if (provider === 'none') {
+        return new Response(
+          JSON.stringify({ ok: false, configured: false, fallback: 'browser' }),
+          {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'X-TTS-Fallback': 'browser',
+            },
+          }
+        );
+      }
+
+      const cacheHash = buildTtsCacheHash(provider, validated.lang, validated.text);
+      const r2Key = `voiceover-tts/${cacheHash}.wav`;
+
+      if (env.GAMES_R2) {
+        try {
+          const cached = await env.GAMES_R2.get(r2Key);
+          if (cached) {
+            const buf = await cached.arrayBuffer();
+            if (buf.byteLength > 44) {
+              return new Response(buf, {
+                status: 200,
+                headers: {
+                  'Content-Type': 'audio/wav',
+                  'Cache-Control': 'public, max-age=604800',
+                  'X-Content-Type-Options': 'nosniff',
+                  'X-TTS-Provider': provider,
+                  'X-TTS-Cache': 'HIT',
+                },
+              });
+            }
+          }
+        } catch {
+          // continue to synthesize
+        }
+      }
+
+      const profile = VOICEOVER_TTS_PROFILES[validated.lang];
+      let wavBytes: Uint8Array | null = null;
+      let activeProvider: 'azure' | 'gemini' = provider;
+
+      try {
+        if (provider === 'azure') {
+          const region = (env.AZURE_SPEECH_REGION || '').trim();
+          const key = (env.AZURE_SPEECH_KEY || '').trim();
+          if (!isValidAzureRegion(region)) {
+            throw new Error('Invalid AZURE_SPEECH_REGION');
+          }
+          const azureRes = await fetch(
+            `https://${encodeURIComponent(region)}.tts.speech.microsoft.com/cognitiveservices/v1`,
+            {
+              method: 'POST',
+              headers: {
+                'Ocp-Apim-Subscription-Key': key,
+                'Content-Type': 'application/ssml+xml',
+                'X-Microsoft-OutputFormat': 'riff-24khz-16bit-mono-pcm',
+                'User-Agent': 'vz-games-voiceover',
+              },
+              body: buildAzureSsml(validated.text, validated.lang),
+            }
+          );
+          if (azureRes.ok) {
+            wavBytes = new Uint8Array(await azureRes.arrayBuffer());
+            activeProvider = 'azure';
+          } else if (env.GEMINI_API_KEY?.trim()) {
+            activeProvider = 'gemini';
+          }
+        }
+
+        if (!wavBytes && activeProvider === 'gemini' && env.GEMINI_API_KEY?.trim()) {
+          const geminiRes = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${TTS_MODEL_NAME}:generateContent`,
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': env.GEMINI_API_KEY.trim(),
+                'User-Agent': 'aistudio-build',
+              },
+              body: JSON.stringify({
+                contents: [
+                  {
+                    role: 'user',
+                    parts: [
+                      {
+                        text: validated.text,
+                        speechMetadata: { style: profile.geminiStylePrompt },
+                      },
+                    ],
+                  },
+                ],
+                generationConfig: {
+                  responseModalities: ['AUDIO'],
+                  speechConfig: {
+                    voiceConfig: {
+                      prebuiltVoiceConfig: { voiceName: profile.geminiVoiceName },
+                    },
+                  },
+                },
+              }),
+            }
+          );
+
+          if (geminiRes.ok) {
+            const parsed = (await geminiRes.json()) as {
+              candidates?: Array<{
+                content?: { parts?: Array<{ inlineData?: { data?: string } }> };
+              }>;
+            };
+            const b64 = parsed.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+            if (typeof b64 === 'string' && b64.length > 0) {
+              const binaryStr = atob(b64);
+              const bytes = new Uint8Array(binaryStr.length);
+              for (let i = 0; i < binaryStr.length; i += 1) {
+                bytes[i] = binaryStr.charCodeAt(i);
+              }
+              wavBytes = bytes;
+            }
+          }
+        }
+      } catch {
+        wavBytes = null;
+      }
+
+      if (!wavBytes || wavBytes.byteLength <= 44) {
+        return json(
+          { ok: false, error: 'Unable to synthesize neural voiceover.', fallback: 'browser' },
+          503
+        );
+      }
+
+      if (env.GAMES_R2) {
+        try {
+          const finalKey = `voiceover-tts/${buildTtsCacheHash(activeProvider, validated.lang, validated.text)}.wav`;
+          await env.GAMES_R2.put(finalKey, wavBytes, {
+            httpMetadata: { contentType: 'audio/wav' },
+          });
+        } catch {
+          // ignore R2 write errors
+        }
+      }
+
+      return new Response(wavBytes.buffer as ArrayBuffer, {
+        status: 200,
+        headers: {
+          'Content-Type': 'audio/wav',
+          'Cache-Control': 'public, max-age=604800',
+          'X-Content-Type-Options': 'nosniff',
+          'X-TTS-Provider': activeProvider,
+          'X-TTS-Cache': 'MISS',
+        },
+      });
     }
 
     // GET /api/games (Normalized camelCase, zero PII email leakage, drafts visible only to owner/admin)

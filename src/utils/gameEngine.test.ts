@@ -28,6 +28,29 @@ import {
   VOICEOVER_LANGUAGE_PROFILES,
   isSafeVoiceAssetUrl,
 } from '../data/voiceoverCatalog';
+import {
+  ALL_GAMES_I18N,
+  ARENA_CHROME_I18N,
+  ORIENTATION_BANNER_I18N,
+  PAUSE_OVERLAY_I18N,
+  getBuiltinGameHint,
+  getBuiltinGameTitle,
+  translateInGameText,
+} from '../data/allGamesI18n';
+import {
+  TTS_ALLOWED_LANGUAGES,
+  TTS_MAX_TEXT_LENGTH,
+  TTS_MODEL_NAME,
+  VOICEOVER_TTS_PROFILES,
+  buildAzureSsml,
+  buildTtsCacheHash,
+  escapeSsmlXml,
+  isSupportedTtsLanguage,
+  isValidAzureRegion,
+  resolvePreferredTtsProvider,
+  sanitizeTtsText,
+  validateTtsRequest,
+} from './voiceoverTtsPolicy';
 import { VoiceoverPriorityQueueManager } from './voiceoverQueue';
 import {
   deriveAccountPartitionKey,
@@ -3249,3 +3272,143 @@ test('dailyChallengeRotation: rotates deterministically across all 96 built-in m
   const todayChallenge = getDailyChallengeForToday();
   assert.equal(todayChallenge.dateKey, formatLocalDateKey(new Date()));
 });
+
+test('voiceoverTtsPolicy: validates 5 languages, sanitizes text, escapes SSML XML, resolves provider, and hashes deterministically', () => {
+  assert.equal(TTS_MODEL_NAME, 'gemini-3.8-flash-lite-tts');
+  assert.deepEqual([...TTS_ALLOWED_LANGUAGES], ['id', 'en', 'jv', 'su', 'ar']);
+
+  // Valid requests across all 5 languages
+  for (const lang of TTS_ALLOWED_LANGUAGES) {
+    assert.equal(isSupportedTtsLanguage(lang), true);
+    const profile = VOICEOVER_TTS_PROFILES[lang];
+    assert.ok(profile.geminiVoiceName.length > 0);
+    assert.ok(profile.geminiStylePrompt.length > 10);
+    assert.ok(profile.azureVoiceName.endsWith('Neural'));
+
+    const res = validateTtsRequest({ lang, text: '  Halo \u0007  dunia!  ', cueId: 'game_start' });
+    assert.equal(res.ok, true);
+    if (res.ok) {
+      assert.equal(res.lang, lang);
+      assert.equal(res.text, 'Halo dunia!');
+      assert.equal(res.cueId, 'game_start');
+    }
+  }
+
+  // Rejects unsupported languages and empty/non-object payloads
+  assert.equal(isSupportedTtsLanguage('fr'), false);
+  assert.equal(validateTtsRequest({ lang: 'fr', text: 'Bonjour' }).ok, false);
+  assert.equal(validateTtsRequest({ lang: 'id', text: '   \n\t  ' }).ok, false);
+  assert.equal(validateTtsRequest(null).ok, false);
+
+  // Truncates text beyond TTS_MAX_TEXT_LENGTH
+  const longText = 'A'.repeat(TTS_MAX_TEXT_LENGTH + 80);
+  assert.equal(sanitizeTtsText(longText).length, TTS_MAX_TEXT_LENGTH);
+
+  // Invalid cueId is stripped safely
+  const badCue = validateTtsRequest({ lang: 'jv', text: 'Sugeng rawuh', cueId: '../etc/passwd' });
+  assert.equal(badCue.ok, true);
+  if (badCue.ok) {
+    assert.equal(badCue.cueId, undefined);
+  }
+
+  // Escapes SSML XML special characters & builds valid Azure SSML
+  assert.equal(escapeSsmlXml(`A & B < "C" > 'D'`), 'A &amp; B &lt; &quot;C&quot; &gt; &apos;D&apos;');
+  const ssml = buildAzureSsml(`Sugeng <rawuh> & "jaya"`, 'jv');
+  assert.ok(ssml.includes('xml:lang="jv-ID"'));
+  assert.ok(ssml.includes('name="jv-ID-SitiNeural"'));
+  assert.ok(ssml.includes('Sugeng &lt;rawuh&gt; &amp; &quot;jaya&quot;'));
+
+  // Provider resolution priority: azure > gemini > none
+  assert.equal(
+    resolvePreferredTtsProvider({ azureKey: 'k', azureRegion: 'southeastasia', geminiKey: 'g' }),
+    'azure'
+  );
+  assert.equal(resolvePreferredTtsProvider({ geminiKey: 'g' }), 'gemini');
+  assert.equal(resolvePreferredTtsProvider({ geminiKey: 'MY_GEMINI_API_KEY' }), 'none');
+  assert.equal(resolvePreferredTtsProvider({ azureKey: 'k' }), 'none');
+  assert.equal(resolvePreferredTtsProvider({}), 'none');
+
+  // Azure region validation prevents SSRF hostname injection
+  assert.equal(isValidAzureRegion('southeastasia'), true);
+  assert.equal(isValidAzureRegion('eastus2'), true);
+  assert.equal(isValidAzureRegion('evil.com/path#'), false);
+  assert.equal(isValidAzureRegion(''), false);
+
+  // Deterministic filesystem-safe cache hashes
+  const h1 = buildTtsCacheHash('gemini', 'su', 'Wilujeng sumping!');
+  const h2 = buildTtsCacheHash('gemini', 'su', '  Wilujeng   sumping! ');
+  const h3 = buildTtsCacheHash('azure', 'su', 'Wilujeng sumping!');
+  assert.equal(h1, h2);
+  assert.notEqual(h1, h3);
+  assert.match(h1, /^[a-z0-9_]+$/);
+});
+
+test('allGamesI18n: covers all 96 built-in games and arena chrome across all 5 languages + preserves puzzle tokens', () => {
+  assert.equal(ALLOWED_BUILTIN_KEYS.size, 96);
+
+  // 1. Every one of the 96 built-in keys has non-empty 5-language title & hint
+  for (const key of ALLOWED_BUILTIN_KEYS) {
+    const entry = ALL_GAMES_I18N[key];
+    assert.ok(entry, `Missing ALL_GAMES_I18N entry for ${key}`);
+    for (const lang of GAME_LANGUAGES) {
+      const title = getBuiltinGameTitle(key, lang, 'Fallback');
+      const hint = getBuiltinGameHint(key, lang, 'Fallback');
+      assert.ok(title.trim().length > 0, `Empty title for ${key} (${lang})`);
+      assert.ok(hint.trim().length > 0, `Empty hint for ${key} (${lang})`);
+      assert.notEqual(title, 'Fallback', `Fell back for ${key} (${lang})`);
+    }
+  }
+
+  // 2. Arena chrome, pause overlay, orientation banner, and menu voiceover cues cover all 5 languages
+  for (const lang of GAME_LANGUAGES) {
+    assert.ok(ARENA_CHROME_I18N[lang].back.length > 0);
+    assert.ok(ARENA_CHROME_I18N[lang].pause.length > 0);
+    assert.ok(PAUSE_OVERLAY_I18N[lang].pausedKicker.length > 0);
+    assert.ok(PAUSE_OVERLAY_I18N[lang].resumeMatch.length > 0);
+    assert.ok(ORIENTATION_BANNER_I18N[lang].text.length > 0);
+    assert.ok(VOICEOVER_CATALOG.menu_collections.text[lang].length > 0);
+    assert.ok(VOICEOVER_CATALOG.menu_offline.text[lang].length > 0);
+  }
+
+  // 3. In-game phrase translator localizes HUD strings across ID/EN/JV/SU/AR
+  assert.equal(translateInGameText('Skor', 'en'), 'Score');
+  assert.equal(translateInGameText('Skor', 'ar'), 'النتيجة');
+  assert.equal(translateInGameText('Terbaik', 'jv'), 'Paling Apik');
+  assert.equal(translateInGameText('Terbaik', 'su'), 'Pangalusna');
+  assert.equal(translateInGameText('Langkah: 12', 'jv'), 'Jangkah: 12');
+  assert.equal(translateInGameText('Langkah: 12', 'su'), 'Léngkah: 12');
+  assert.equal(translateInGameText('Langkah: 12', 'ar'), 'الحركات: 12');
+  assert.equal(translateInGameText('Permainan Selesai', 'su'), 'Kaulinan Réngsé');
+  assert.equal(translateInGameText('Mulai', 'en'), 'Start');
+  assert.equal(translateInGameText('Mulai', 'jv'), 'Wiwiti');
+
+  // Preserves single-letter puzzle tiles, pure numbers, and URLs untouched
+  assert.equal(translateInGameText('A', 'ar'), 'A');
+  assert.equal(translateInGameText('2048', 'ar'), '2048');
+  assert.equal(translateInGameText('games.vz.gay', 'ar'), 'games.vz.gay');
+});
+
+test('soundEngine: exposes active voiceover telemetry fields, arena toggle, and story chapter narration', () => {
+  soundEngine.resetMixer();
+  const before = soundEngine.getState();
+  assert.equal(before.activeVoiceText, null);
+  assert.equal(before.activeVoiceSource, null);
+
+  soundEngine.setInGameArena(true);
+  soundEngine.setVoiceLanguage('jv');
+  soundEngine.setMuted(false, 'master');
+  soundEngine.setMuted(false, 'voice');
+  const res = soundEngine.speakStoryChapter('Babak kapisan: Pelabuhan Nusantara', { lang: 'jv' });
+  assert.equal(res.accepted, true);
+
+  const during = soundEngine.getState();
+  assert.equal(during.voiceLang, 'jv');
+  assert.equal(during.activeVoiceText, 'Babak kapisan: Pelabuhan Nusantara');
+
+  soundEngine.stopVoiceover();
+  soundEngine.setInGameArena(false);
+  const after = soundEngine.getState();
+  assert.equal(after.activeVoiceText, null);
+  assert.equal(after.activeVoiceSource, null);
+});
+

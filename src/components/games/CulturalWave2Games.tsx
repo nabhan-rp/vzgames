@@ -15,8 +15,10 @@ import {
   Sun,
   Target,
   Trophy,
+  Volume2,
   Wind,
 } from 'lucide-react';
+import { ARENA_CHROME_I18N } from '../../data/allGamesI18n';
 import {
   CULTURAL_GAME_COPY,
   getCommonUi,
@@ -3533,6 +3535,20 @@ function Wave2NarrativeArena({
   const chapters = storyKind === 'traveler' ? TRAVELER_CHAPTERS : LIBRARY_CHAPTERS;
   const meterLabels = storyKind === 'traveler' ? TRAVELER_METERS : LIBRARY_METERS;
   const ch = chapters[state.chapterIdx] || chapters[0];
+  const arenaCopy = ARENA_CHROME_I18N[gameLang] || ARENA_CHROME_I18N.id;
+
+  const speakCurrentChapter = useCallback(() => {
+    const text = `${ch.title[gameLang]}. ${ch.story[gameLang]}`;
+    soundEngine.speakStoryChapter(text, { lang: gameLang, priority: 'high', cooldownMs: 400 });
+  }, [ch, gameLang]);
+
+  useEffect(() => {
+    if (state.winnerSeat !== null) return;
+    const timer = setTimeout(() => {
+      speakCurrentChapter();
+    }, 320);
+    return () => clearTimeout(timer);
+  }, [state.chapterIdx, state.winnerSeat, gameLang, speakCurrentChapter]);
 
   const resetLocal = useCallback(
     (nextMode: PlayMode) => {
@@ -3646,10 +3662,24 @@ function Wave2NarrativeArena({
 
         {state.winnerSeat === null && (
           <div className="space-y-3">
-            <div className="p-4 rounded-xl bg-amber-50/75 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-800/60 space-y-1.5">
-              <div className="flex items-center gap-2 text-xs font-bold text-amber-800 dark:text-amber-300">
-                <BookOpen className="w-4 h-4 shrink-0" />
-                <span>{ch.title[gameLang]}</span>
+            <div className="p-4 rounded-xl bg-amber-50/75 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-800/60 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-amber-800 dark:text-amber-300">
+                  <BookOpen className="w-4 h-4 shrink-0" />
+                  <span>{ch.title[gameLang]}</span>
+                </div>
+                <button
+                  type="button"
+                  data-testid="listen-story-chapter-btn"
+                  onClick={() => {
+                    soundEngine.unlock();
+                    speakCurrentChapter();
+                  }}
+                  className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-amber-300 dark:border-amber-700/70 bg-white dark:bg-[#13161C] text-amber-800 dark:text-amber-300 hover:border-amber-500 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>{arenaCopy.listenChapter}</span>
+                </button>
               </div>
               <p className="text-sm text-slate-800 dark:text-slate-100 leading-relaxed">
                 {ch.story[gameLang]}

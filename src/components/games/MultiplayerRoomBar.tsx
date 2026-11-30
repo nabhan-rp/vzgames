@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Bot, Check, Copy, KeyRound, LogOut, Pause, Play, RotateCcw, ShieldCheck, Users, Wifi, WifiOff } from 'lucide-react';
 import { useGamePauseController } from '../../context/GamePauseContext';
 import { useMultiplayerAuth } from '../../context/MultiplayerAuthContext';
+import { ARENA_CHROME_I18N } from '../../data/allGamesI18n';
 import { MULTIPLAYER_BAR_I18N } from '../../data/culturalGamesI18n';
 import type { GameLanguage, Language } from '../../types/games';
 import type { RoomSeat, RoomSnapshot } from '../../utils/multiplayerEngine';
@@ -68,8 +69,11 @@ export function MultiplayerRoomBar({
   const onlineTabLabel = isMultiParty ? copy.onlineParty(maxPlayers) : copy.online2p;
   const localTabLabel = isMultiParty ? copy.localParty : copy.local2p;
 
+  const arenaChrome = ARENA_CHROME_I18N[lang as GameLanguage] || ARENA_CHROME_I18N.id;
+
   return (
     <div
+      dir={lang === 'ar' ? 'rtl' : undefined}
       data-testid="multiplayer-mode-bar"
       className="p-3 sm:p-3.5 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] space-y-3 min-w-0 max-w-full"
     >
@@ -269,13 +273,7 @@ export function MultiplayerRoomBar({
                     <Pause className="w-3.5 h-3.5" />
                   )}
                   <span>
-                    {activeOnlinePause.pauseState
-                      ? lang === 'en'
-                        ? 'Resume'
-                        : 'Lanjutkan'
-                      : lang === 'en'
-                      ? 'Pause'
-                      : 'Jeda'}
+                    {activeOnlinePause.pauseState ? arenaChrome.resume : arenaChrome.pause}
                   </span>
                 </button>
               )}
