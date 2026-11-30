@@ -1530,24 +1530,140 @@ export const IN_GAME_PHRASE_BOOK: Record<string, FiveLangMap> = {
   tembak: { id: 'Tembak', en: 'Fire', jv: 'Tembak', su: 'Témbak', ar: 'إطلاق' },
   serang: { id: 'Serang', en: 'Attack', jv: 'Serang', su: 'Serang', ar: 'هجوم' },
   bertahan: { id: 'Bertahan', en: 'Defend', jv: 'Bertahan', su: 'Bertahan', ar: 'دفاع' },
+  'lintasan baru': { id: 'Lintasan Baru', en: 'New Track', jv: 'Lintasan Anyar', su: 'Lintasan Anyar', ar: 'مسار جديد' },
+  'new track': { id: 'Lintasan Baru', en: 'New Track', jv: 'Lintasan Anyar', su: 'Lintasan Anyar', ar: 'مسار جديد' },
+  'mode buka petak': { id: 'Mode Buka Petak', en: 'Open Cell Mode', jv: 'Mode Bukak Kothak', su: 'Mode Buka Kotak', ar: 'وضع فتح الخانة' },
+  'open cell mode': { id: 'Mode Buka Petak', en: 'Open Cell Mode', jv: 'Mode Bukak Kothak', su: 'Mode Buka Kotak', ar: 'وضع فتح الخانة' },
+  'mode bendera': { id: 'Mode Bendera', en: 'Flag Mode', jv: 'Mode Gendera', su: 'Mode Bandéra', ar: 'وضع العلم' },
+  'flag mode': { id: 'Mode Bendera', en: 'Flag Mode', jv: 'Mode Gendera', su: 'Mode Bandéra', ar: 'وضع العلم' },
+  'papan baru': { id: 'Papan Baru', en: 'New Board', jv: 'Papan Anyar', su: 'Papan Anyar', ar: 'لوحة جديدة' },
+  'new board': { id: 'Papan Baru', en: 'New Board', jv: 'Papan Anyar', su: 'Papan Anyar', ar: 'لوحة جديدة' },
+  'anda (hitam)': { id: 'Anda (Hitam)', en: 'You (Dark)', jv: 'Panjenengan (Ireng)', su: 'Anjeun (Hideung)', ar: 'أنت (الأسود)' },
+  'you (dark)': { id: 'Anda (Hitam)', en: 'You (Dark)', jv: 'Panjenengan (Ireng)', su: 'Anjeun (Hideung)', ar: 'أنت (الأسود)' },
+  'bot (putih)': { id: 'Bot (Putih)', en: 'Bot (Light)', jv: 'Bot (Putih)', su: 'Bot (Bodas)', ar: 'البوت (الأبيض)' },
+  'bot (light)': { id: 'Bot (Putih)', en: 'Bot (Light)', jv: 'Bot (Putih)', su: 'Bot (Bodas)', ar: 'البوت (الأبيض)' },
+  santai: { id: 'Santai', en: 'Easy', jv: 'Santai', su: 'Santai', ar: 'سهل' },
+  taktis: { id: 'Taktis', en: 'Medium', jv: 'Taktis', su: 'Taktis', ar: 'تكتيكي' },
+  ahli: { id: 'Ahli', en: 'Expert', jv: 'Ahli', su: 'Ahli', ar: 'خبير' },
+  expert: { id: 'Ahli', en: 'Expert', jv: 'Ahli', su: 'Ahli', ar: 'خبير' },
+  normal: { id: 'Normal', en: 'Normal', jv: 'Normal', su: 'Normal', ar: 'عادي' },
+  ulang: { id: 'Ulang', en: 'Reset', jv: 'Baleni', su: 'Ulangan', ar: 'إعادة' },
+  'mulai ulang': { id: 'Mulai Ulang', en: 'Restart', jv: 'Wiwiti Maneh', su: 'Mimitian Deui', ar: 'إعادة البدء' },
+  'permainan baru': { id: 'Permainan Baru', en: 'New Game', jv: 'Dolanan Anyar', su: 'Kaulinan Anyar', ar: 'لعبة جديدة' },
+  'new game': { id: 'Permainan Baru', en: 'New Game', jv: 'Dolanan Anyar', su: 'Kaulinan Anyar', ar: 'لعبة جديدة' },
+  'mulai game': { id: 'Mulai Game', en: 'Start Game', jv: 'Wiwiti Dolanan', su: 'Mimitian Kaulinan', ar: 'ابدأ اللعبة' },
+  'skor akhir': { id: 'Skor Akhir', en: 'Final Score', jv: 'Skor Pungkasan', su: 'Skor Tungtung', ar: 'النتيجة النهائية' },
+  'final score': { id: 'Skor Akhir', en: 'Final Score', jv: 'Skor Pungkasan', su: 'Skor Tungtung', ar: 'النتيجة النهائية' },
+  'skor anda': { id: 'Skor Anda', en: 'Your Score', jv: 'Skor Panjenengan', su: 'Skor Anjeun', ar: 'نتيجتك' },
+  'your score': { id: 'Skor Anda', en: 'Your Score', jv: 'Skor Panjenengan', su: 'Skor Anjeun', ar: 'نتيجتك' },
+  'skor bot': { id: 'Skor Bot', en: 'Bot Score', jv: 'Skor Bot', su: 'Skor Bot', ar: 'نتيجة البوت' },
+  'waktu tersisa': { id: 'Waktu Tersisa', en: 'Time Left', jv: 'Wektu Sisa', su: 'Waktu Sésa', ar: 'الوقت المتبقي' },
+  'time left': { id: 'Waktu Tersisa', en: 'Time Left', jv: 'Wektu Sisa', su: 'Waktu Sésa', ar: 'الوقت المتبقي' },
+  'langkah tersisa': { id: 'Langkah Tersisa', en: 'Moves Left', jv: 'Jangkah Sisa', su: 'Léngkah Sésa', ar: 'الحركات المتبقية' },
+  'moves left': { id: 'Langkah Tersisa', en: 'Moves Left', jv: 'Jangkah Sisa', su: 'Léngkah Sésa', ar: 'الحركات المتبقية' },
+  'nyawa tersisa': { id: 'Nyawa Tersisa', en: 'Lives Left', jv: 'Nyawa Sisa', su: 'Nyawa Sésa', ar: 'الأرواح المتبقية' },
+  'coba lagi': { id: 'Coba Lagi', en: 'Try Again', jv: 'Coba Maneh', su: 'Coba Deui', ar: 'حاول مجدداً' },
+  'try again': { id: 'Coba Lagi', en: 'Try Again', jv: 'Coba Maneh', su: 'Coba Deui', ar: 'حاول مجدداً' },
+  lewati: { id: 'Lewati', en: 'Skip', jv: 'Liwati', su: 'Liwatkeun', ar: 'تخطي' },
+  skip: { id: 'Lewati', en: 'Skip', jv: 'Liwati', su: 'Liwatkeun', ar: 'تخطي' },
+  jawab: { id: 'Jawab', en: 'Answer', jv: 'Wangsuli', su: 'Jawab', ar: 'إجابة' },
+  answer: { id: 'Jawab', en: 'Answer', jv: 'Wangsuli', su: 'Jawab', ar: 'إجابة' },
+  'kirim jawaban': { id: 'Kirim Jawaban', en: 'Submit Answer', jv: 'Kirim Wangsulan', su: 'Kirim Jawaban', ar: 'إرسال الإجابة' },
+  'submit answer': { id: 'Kirim Jawaban', en: 'Submit Answer', jv: 'Kirim Wangsulan', su: 'Kirim Jawaban', ar: 'إرسال الإجابة' },
+  acak: { id: 'Acak', en: 'Shuffle', jv: 'Acak', su: 'Acak', ar: 'خلط' },
+  shuffle: { id: 'Acak', en: 'Shuffle', jv: 'Acak', su: 'Acak', ar: 'خلط' },
+  tahan: { id: 'Tahan', en: 'Hold', jv: 'Tahan', su: 'Tahan', ar: 'تثبيت' },
+  hold: { id: 'Tahan', en: 'Hold', jv: 'Tahan', su: 'Tahan', ar: 'تثبيت' },
+  lompat: { id: 'Lompat', en: 'Jump', jv: 'Mlumpat', su: 'Luncat', ar: 'قفز' },
+  jump: { id: 'Lompat', en: 'Jump', jv: 'Mlumpat', su: 'Luncat', ar: 'قفز' },
+  kecepatan: { id: 'Kecepatan', en: 'Speed', jv: 'Kacepetan', su: 'Kagancangan', ar: 'السرعة' },
+  speed: { id: 'Kecepatan', en: 'Speed', jv: 'Kacepetan', su: 'Kagancangan', ar: 'السرعة' },
+  jarak: { id: 'Jarak', en: 'Distance', jv: 'Jarak', su: 'Jarak', ar: 'المسافة' },
+  distance: { id: 'Jarak', en: 'Distance', jv: 'Jarak', su: 'Jarak', ar: 'المسافة' },
+  kesehatan: { id: 'Kesehatan', en: 'Health', jv: 'Kasarasan', su: 'Kaséhatan', ar: 'الصحة' },
+  health: { id: 'Kesehatan', en: 'Health', jv: 'Kasarasan', su: 'Kaséhatan', ar: 'الصحة' },
+  musuh: { id: 'Musuh', en: 'Enemies', jv: 'Mungsuh', su: 'Musuh', ar: 'الأعداء' },
+  enemies: { id: 'Musuh', en: 'Enemies', jv: 'Mungsuh', su: 'Musuh', ar: 'الأعداء' },
+  upgrade: { id: 'Tingkatkan', en: 'Upgrade', jv: 'Undhakake', su: 'Tingkatkeun', ar: 'ترقية' },
+  tingkatkan: { id: 'Tingkatkan', en: 'Upgrade', jv: 'Undhakake', su: 'Tingkatkeun', ar: 'ترقية' },
+  beli: { id: 'Beli', en: 'Buy', jv: 'Tuku', su: 'Meuli', ar: 'شراء' },
+  buy: { id: 'Beli', en: 'Buy', jv: 'Tuku', su: 'Meuli', ar: 'شراء' },
+  jual: { id: 'Jual', en: 'Sell', jv: 'Adol', su: 'Ngajual', ar: 'بيع' },
+  sell: { id: 'Jual', en: 'Sell', jv: 'Adol', su: 'Ngajual', ar: 'بيع' },
+  bangun: { id: 'Bangun', en: 'Build', jv: 'Bangun', su: 'Wangun', ar: 'بناء' },
+  build: { id: 'Bangun', en: 'Build', jv: 'Bangun', su: 'Wangun', ar: 'بناء' },
+  hit: { id: 'Tambah Kartu', en: 'Hit', jv: 'Tambah Kertu', su: 'Tambah Kartu', ar: 'اسحب بطاقة' },
+  stand: { id: 'Tahan', en: 'Stand', jv: 'Cukup', su: 'Cekap', ar: 'توقف' },
+  deal: { id: 'Bagikan', en: 'Deal', jv: 'Bagi Kertu', su: 'Bagikeun', ar: 'توزيع' },
+  'bagikan kartu': { id: 'Bagikan Kartu', en: 'Deal Cards', jv: 'Bagi Kertu', su: 'Bagikeun Kartu', ar: 'توزيع البطاقات' },
+  'deal cards': { id: 'Bagikan Kartu', en: 'Deal Cards', jv: 'Bagi Kertu', su: 'Bagikeun Kartu', ar: 'توزيع البطاقات' },
+  pemenang: { id: 'Pemenang', en: 'Winner', jv: 'Pemenang', su: 'Nu Meunang', ar: 'الفائز' },
+  winner: { id: 'Pemenang', en: 'Winner', jv: 'Pemenang', su: 'Nu Meunang', ar: 'الفائز' },
+  babak: { id: 'Babak', en: 'Stage', jv: 'Babak', su: 'Babak', ar: 'المرحلة' },
+  stage: { id: 'Babak', en: 'Stage', jv: 'Babak', su: 'Babak', ar: 'المرحلة' },
+  soal: { id: 'Soal', en: 'Question', jv: 'Pitakon', su: 'Patarosan', ar: 'السؤال' },
+  question: { id: 'Soal', en: 'Question', jv: 'Pitakon', su: 'Patarosan', ar: 'السؤال' },
+  pertanyaan: { id: 'Pertanyaan', en: 'Question', jv: 'Pitakon', su: 'Patarosan', ar: 'السؤال' },
+  siap: { id: 'Siap', en: 'Ready', jv: 'Siap', su: 'Siap', ar: 'جاهز' },
+  ready: { id: 'Siap', en: 'Ready', jv: 'Siap', su: 'Siap', ar: 'جاهز' },
+  selesai: { id: 'Selesai', en: 'Done', jv: 'Rampung', su: 'Réngsé', ar: 'تم' },
+  done: { id: 'Selesai', en: 'Done', jv: 'Rampung', su: 'Réngsé', ar: 'تم' },
+  pilih: { id: 'Pilih', en: 'Select', jv: 'Pilih', su: 'Pilih', ar: 'اختر' },
+  select: { id: 'Pilih', en: 'Select', jv: 'Pilih', su: 'Pilih', ar: 'اختر' },
+  batal: { id: 'Batal', en: 'Cancel', jv: 'Batal', su: 'Bolay', ar: 'إلغاء' },
+  cancel: { id: 'Batal', en: 'Cancel', jv: 'Batal', su: 'Bolay', ar: 'إلغاء' },
+  simpan: { id: 'Simpan', en: 'Save', jv: 'Simpen', su: 'Simpen', ar: 'حفظ' },
+  save: { id: 'Simpan', en: 'Save', jv: 'Simpen', su: 'Simpen', ar: 'حفظ' },
+  tutup: { id: 'Tutup', en: 'Close', jv: 'Tutup', su: 'Tutup', ar: 'إغلاق' },
+  close: { id: 'Tutup', en: 'Close', jv: 'Tutup', su: 'Tutup', ar: 'إغلاق' },
+  'cara main': { id: 'Cara Main', en: 'How to Play', jv: 'Cara Dolanan', su: 'Cara Ulin', ar: 'طريقة اللعب' },
+  'how to play': { id: 'Cara Main', en: 'How to Play', jv: 'Cara Dolanan', su: 'Cara Ulin', ar: 'طريقة اللعب' },
+  aturan: { id: 'Aturan', en: 'Rules', jv: 'Aturan', su: 'Aturan', ar: 'القواعد' },
+  rules: { id: 'Aturan', en: 'Rules', jv: 'Aturan', su: 'Aturan', ar: 'القواعد' },
+  'target skor': { id: 'Target Skor', en: 'Target Score', jv: 'Target Skor', su: 'Targét Skor', ar: 'النتيجة المستهدفة' },
+  'lanjut ronde': { id: 'Lanjut Ronde', en: 'Next Round', jv: 'Ronde Sabanjure', su: 'Ronde Salajengna', ar: 'الجولة التالية' },
+  'next round': { id: 'Lanjut Ronde', en: 'Next Round', jv: 'Ronde Sabanjure', su: 'Ronde Salajengna', ar: 'الجولة التالية' },
+  'benar!': { id: 'Benar!', en: 'Correct!', jv: 'Bener!', su: 'Bener!', ar: 'صحيح!' },
+  'salah!': { id: 'Salah!', en: 'Wrong!', jv: 'Salah!', su: 'Salah!', ar: 'خطأ!' },
+  'menang!': { id: 'Menang!', en: 'Victory!', jv: 'Menang!', su: 'Meunang!', ar: 'فوز!' },
+  'kalah!': { id: 'Kalah!', en: 'Defeat!', jv: 'Kalah!', su: 'Éléh!', ar: 'خسارة!' },
 };
 
 const DYNAMIC_PREFIX_PATTERNS: { regex: RegExp; key: string }[] = [
+  { regex: /^(skor akhir|final score)(\s*[:·]?\s*[\d.,/+\-%]*)$/i, key: 'skor akhir' },
+  { regex: /^(skor tertinggi|high score)(\s*[:·]?\s*[\d.,/+\-%]*)$/i, key: 'skor tertinggi' },
+  { regex: /^(skor anda|your score)(\s*[:·]?\s*[\d.,/+\-%]*)$/i, key: 'skor anda' },
+  { regex: /^(skor bot|bot score)(\s*[:·]?\s*[\d.,/+\-%]*)$/i, key: 'skor bot' },
   { regex: /^(skor|score)(\s*[:·]?\s*[\d.,/+\-%a-zA-Z]*)$/i, key: 'skor' },
-  { regex: /^(terbaik|best)(\s*[:·]?\s*[\d.,/+\-%]*)$/i, key: 'terbaik' },
+  { regex: /^(tertinggi|terbaik|best)(\s*[:·]?\s*[\d.,/+\-%]*)$/i, key: 'tertinggi' },
+  { regex: /^(rekor|record)(\s*[:·]?\s*[\d.,/+\-%]*)$/i, key: 'rekor' },
+  { regex: /^(langkah tersisa|moves left)(\s*[:·]?\s*[\d.,/+\-%]*)$/i, key: 'langkah tersisa' },
   { regex: /^(langkah|moves?)(\s*[:·]?\s*[\d.,/+\-%]*)$/i, key: 'langkah' },
+  { regex: /^(waktu tersisa|time left)(\s*[:·]?\s*[\d.:/msd]+)$/i, key: 'waktu tersisa' },
   { regex: /^(waktu|time)(\s*[:·]?\s*[\d.:/msd]+)$/i, key: 'waktu' },
+  { regex: /^(nyawa tersisa|lives left)(\s*[:·]?\s*[\d.,/+\-%♥❤]*)$/i, key: 'nyawa tersisa' },
   { regex: /^(nyawa|lives?)(\s*[:·]?\s*[\d.,/+\-%♥❤]*)$/i, key: 'nyawa' },
   { regex: /^(ronde|round)(\s*[:·]?\s*[\d.,/]+)$/i, key: 'ronde' },
+  { regex: /^(babak|stage)(\s*[:·]?\s*[\d.,/]+)$/i, key: 'babak' },
+  { regex: /^(soal|pertanyaan|question)(\s*[:·#]?\s*[\d.,/]+)$/i, key: 'soal' },
   { regex: /^(level)(\s*[:·]?\s*[\d.,/]+)$/i, key: 'level' },
   { regex: /^(kombo|combo)(\s*[:·]?\s*x?[\d.,/+]+)$/i, key: 'kombo' },
   { regex: /^(target)(\s*[:·]?\s*[\d.,/]+)$/i, key: 'target' },
   { regex: /^(gelombang|wave)(\s*[:·]?\s*[\d.,/]+)$/i, key: 'gelombang' },
+  { regex: /^(poin|points?)(\s*[:·]?\s*[\d.,/+]+)$/i, key: 'poin' },
+  { regex: /^(koin|coins?)(\s*[:·]?\s*[\d.,/+]+)$/i, key: 'koin' },
+  { regex: /^(bintang|stars?)(\s*[:·]?\s*[\d.,/+]+)$/i, key: 'bintang' },
   { regex: /^(emas|gold)(\s*[:·]?\s*[\d.,/+]+)$/i, key: 'emas' },
   { regex: /^(energi|energy)(\s*[:·]?\s*[\d.,/]+)$/i, key: 'energi' },
   { regex: /^(perisai|shield)(\s*[:·]?\s*[\d.,/]+)$/i, key: 'perisai' },
+  { regex: /^(kesehatan|health)(\s*[:·]?\s*[\d.,/%]+)$/i, key: 'kesehatan' },
+  { regex: /^(kecepatan|speed)(\s*[:·]?\s*[\d.,/a-zA-Z]+)$/i, key: 'kecepatan' },
+  { regex: /^(jarak|distance)(\s*[:·]?\s*[\d.,/a-zA-Z]+)$/i, key: 'jarak' },
   { regex: /^(akurasi|accuracy)(\s*[:·]?\s*[\d.,/%]+)$/i, key: 'akurasi' },
+  { regex: /^(percobaan|attempts?)(\s*[:·]?\s*[\d.,/]+)$/i, key: 'percobaan' },
+  { regex: /^(pasangan|pairs?)(\s*[:·]?\s*[\d.,/]+)$/i, key: 'pasangan' },
   { regex: /^(sisa ranjau|mines left)(\s*[:·]?\s*[\d.,/]+)$/i, key: 'sisa ranjau' },
+  { regex: /^(total)(\s*[:·]?\s*[\d.,/+]+)$/i, key: 'total' },
 ];
 
 /**
@@ -1592,3 +1708,39 @@ export function translateInGameText(rawText: string, targetLang: GameLanguage): 
 
   return rawText;
 }
+
+/**
+ * Returns true if the text is already predominantly in the target script (e.g. Arabic letters).
+ */
+export function isAlreadyInTargetScript(text: string, targetLang: GameLanguage): boolean {
+  if (targetLang === 'ar') {
+    const hasArabic = /[\u0600-\u06FF]/.test(text);
+    const hasLatinWords = /[A-Za-z]{3,}/.test(text);
+    return hasArabic && !hasLatinWords;
+  }
+  return false;
+}
+
+/**
+ * Determines whether a visible DOM text node inside one of the 65 classic games
+ * should be sent to the server-cached Gemini batch translator when not covered by the static phrase book.
+ */
+export function shouldRequestServerTranslation(rawText: string, targetLang: GameLanguage): boolean {
+  if (targetLang === 'id' || targetLang === 'en') return false;
+  const trimmed = rawText.trim();
+  if (!trimmed || trimmed.length < 2 || trimmed.length > 260) return false;
+  // Skip pure numbers, punctuation, symbols, single puzzle tiles, or emoji-only nodes
+  if (/^[\d\s.,:%+\-×÷=()/!?#♥❤★☆♦♠♣•·|<>[\]{}~`^_$@&*]+$/.test(trimmed)) return false;
+  // Skip short ALL-CAPS puzzle tokens or codes (e.g. "WASD", "P1", "2P", "OK", "HP", "AI", "MP")
+  if (/^[A-Z0-9]{1,4}$/.test(trimmed)) return false;
+  // Skip URLs, domains, version strings (v1.0.5), and keyboard shortcuts
+  if (/^(https?:\/\/|v\d+\.\d+|[a-z0-9-]+\.vz\.gay)/i.test(trimmed)) return false;
+  // Skip if already in target script
+  if (isAlreadyInTargetScript(trimmed, targetLang)) return false;
+  // Skip if static phrase book already translated it
+  const staticOut = translateInGameText(trimmed, targetLang);
+  if (staticOut !== trimmed) return false;
+  // Must contain at least one alphabetic word of length >= 2
+  return /[A-Za-zÀ-ÿ]{2,}/.test(trimmed);
+}
+

@@ -81,14 +81,27 @@ import {
   type RoomSeat,
 } from '../src/utils/multiplayerEngine';
 import {
+  TRANSLATE_FALLBACK_MODEL_NAME,
+  TRANSLATE_MODEL_NAME,
+  TTS_FALLBACK_MODEL_NAME,
   TTS_MODEL_NAME,
+  TtsProviderHealthTracker,
   VOICEOVER_TTS_PROFILES,
   buildAzureSsml,
-  buildTtsCacheHash,
+  buildI18nCacheHash,
+  buildSharedTtsCacheHash,
+  ensurePlayableWavBytes,
+  getConfiguredTtsProviders,
+  isUsableSecretValue,
   isValidAzureRegion,
-  resolvePreferredTtsProvider,
+  isValidWavBuffer,
+  sanitizeTranslatedOutput,
+  validateTranslateBatchRequest,
   validateTtsRequest,
+  type ActiveTtsProviderId,
 } from '../src/utils/voiceoverTtsPolicy';
+
+const workerTtsHealthTracker = new TtsProviderHealthTracker(60_000);
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -1003,7 +1016,27 @@ export default {
       );
     }
 
-    // 3b. 5-Language Neural Voiceover TTS Proxy (R2 cache -> Azure Speech / Gemini 3.8 Flash-Lite TTS)
+    // 3b. Voiceover & Translation Provider Status (boolean flags only, zero secrets)
+    if (url.pathname === '/api/voiceover/status' && request.method === 'GET') {
+      const configured = getConfiguredTtsProviders({
+        azureKey: env.AZURE_SPEECH_KEY,
+        azureRegion: env.AZURE_SPEECH_REGION,
+        geminiKey: env.GEMINI_API_KEY,
+      });
+      const ordered = workerTtsHealthTracker.getOrderedProviders(configured);
+      const azureConfigured = configured.includes('azure');
+      const geminiConfigured = configured.includes('gemini');
+      return json({
+        ok: true,
+        azureConfigured,
+        geminiConfigured,
+        orderedProviders: ordered,
+        failoverReady: azureConfigured && geminiConfigured,
+        translateReady: geminiConfigured,
+      });
+    }
+
+    // 3c. 5-Language Neural Voiceover TTS Proxy (Shared R2 Cache -> Bidirectional Azure <-> Gemini Failover)
     if (url.pathname === '/api/voiceover/tts' && request.method === 'POST') {
       const body = await request.json().catch(() => null);
       const validated = validateTtsRequest(body);
@@ -1011,12 +1044,12 @@ export default {
         return json({ ok: false, error: validated.error }, 400);
       }
 
-      const provider = resolvePreferredTtsProvider({
+      const configured = getConfiguredTtsProviders({
         azureKey: env.AZURE_SPEECH_KEY,
         azureRegion: env.AZURE_SPEECH_REGION,
         geminiKey: env.GEMINI_API_KEY,
       });
-      if (provider === 'none') {
+      if (configured.length === 0) {
         return new Response(
           JSON.stringify({ ok: false, configured: false, fallback: 'browser' }),
           {
@@ -1029,22 +1062,22 @@ export default {
         );
       }
 
-      const cacheHash = buildTtsCacheHash(provider, validated.lang, validated.text);
+      const cacheHash = buildSharedTtsCacheHash(validated.lang, validated.text);
       const r2Key = `voiceover-tts/${cacheHash}.wav`;
 
       if (env.GAMES_R2) {
         try {
           const cached = await env.GAMES_R2.get(r2Key);
           if (cached) {
-            const buf = await cached.arrayBuffer();
-            if (buf.byteLength > 44) {
-              return new Response(buf, {
+            const buf = new Uint8Array(await cached.arrayBuffer());
+            if (isValidWavBuffer(buf)) {
+              return new Response(buf.buffer as ArrayBuffer, {
                 status: 200,
                 headers: {
                   'Content-Type': 'audio/wav',
                   'Cache-Control': 'public, max-age=604800',
                   'X-Content-Type-Options': 'nosniff',
-                  'X-TTS-Provider': provider,
+                  'X-TTS-Provider': configured[0],
                   'X-TTS-Cache': 'HIT',
                 },
               });
@@ -1056,16 +1089,15 @@ export default {
       }
 
       const profile = VOICEOVER_TTS_PROFILES[validated.lang];
+      const providerOrder = workerTtsHealthTracker.getOrderedProviders(configured);
       let wavBytes: Uint8Array | null = null;
-      let activeProvider: 'azure' | 'gemini' = provider;
+      let activeProvider: ActiveTtsProviderId = providerOrder[0];
 
-      try {
-        if (provider === 'azure') {
-          const region = (env.AZURE_SPEECH_REGION || '').trim();
-          const key = (env.AZURE_SPEECH_KEY || '').trim();
-          if (!isValidAzureRegion(region)) {
-            throw new Error('Invalid AZURE_SPEECH_REGION');
-          }
+      const synthesizeAzure = async (): Promise<Uint8Array | null> => {
+        const region = (env.AZURE_SPEECH_REGION || '').trim();
+        const key = (env.AZURE_SPEECH_KEY || '').trim();
+        if (!isValidAzureRegion(region) || !isUsableSecretValue(key)) return null;
+        try {
           const azureRes = await fetch(
             `https://${encodeURIComponent(region)}.tts.speech.microsoft.com/cognitiveservices/v1`,
             {
@@ -1079,80 +1111,115 @@ export default {
               body: buildAzureSsml(validated.text, validated.lang),
             }
           );
-          if (azureRes.ok) {
-            wavBytes = new Uint8Array(await azureRes.arrayBuffer());
-            activeProvider = 'azure';
-          } else if (env.GEMINI_API_KEY?.trim()) {
-            activeProvider = 'gemini';
-          }
+          if (!azureRes.ok) return null;
+          const raw = new Uint8Array(await azureRes.arrayBuffer());
+          const playable = ensurePlayableWavBytes(raw, 'audio/wav');
+          return isValidWavBuffer(playable) ? playable : null;
+        } catch {
+          return null;
         }
+      };
 
-        if (!wavBytes && activeProvider === 'gemini' && env.GEMINI_API_KEY?.trim()) {
-          const geminiRes = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${TTS_MODEL_NAME}:generateContent`,
+      const synthesizeGemini = async (): Promise<Uint8Array | null> => {
+        const apiKey = (env.GEMINI_API_KEY || '').trim();
+        if (!isUsableSecretValue(apiKey)) return null;
+        const modelsToTry = [TTS_MODEL_NAME, TTS_FALLBACK_MODEL_NAME];
+        for (const modelName of modelsToTry) {
+          const partPayloads: Array<Record<string, unknown>> = [
             {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'x-goog-api-key': env.GEMINI_API_KEY.trim(),
-                'User-Agent': 'aistudio-build',
-              },
-              body: JSON.stringify({
-                contents: [
-                  {
-                    role: 'user',
-                    parts: [
-                      {
-                        text: validated.text,
-                        speechMetadata: { style: profile.geminiStylePrompt },
+              text: validated.text,
+              speechMetadata: { style: profile.geminiStylePrompt },
+            },
+            {
+              text: `Speak naturally in ${profile.languageNameEn}: ${validated.text}`,
+            },
+          ];
+          for (const partPayload of partPayloads) {
+            try {
+              const geminiRes = await fetch(
+                `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`,
+                {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'x-goog-api-key': apiKey,
+                    'User-Agent': 'aistudio-build',
+                  },
+                  body: JSON.stringify({
+                    contents: [{ role: 'user', parts: [partPayload] }],
+                    generationConfig: {
+                      responseModalities: ['AUDIO'],
+                      speechConfig: {
+                        voiceConfig: {
+                          prebuiltVoiceConfig: { voiceName: profile.geminiVoiceName },
+                        },
                       },
-                    ],
-                  },
-                ],
-                generationConfig: {
-                  responseModalities: ['AUDIO'],
-                  speechConfig: {
-                    voiceConfig: {
-                      prebuiltVoiceConfig: { voiceName: profile.geminiVoiceName },
                     },
-                  },
-                },
-              }),
-            }
-          );
-
-          if (geminiRes.ok) {
-            const parsed = (await geminiRes.json()) as {
-              candidates?: Array<{
-                content?: { parts?: Array<{ inlineData?: { data?: string } }> };
-              }>;
-            };
-            const b64 = parsed.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-            if (typeof b64 === 'string' && b64.length > 0) {
-              const binaryStr = atob(b64);
-              const bytes = new Uint8Array(binaryStr.length);
-              for (let i = 0; i < binaryStr.length; i += 1) {
-                bytes[i] = binaryStr.charCodeAt(i);
+                  }),
+                }
+              );
+              if (!geminiRes.ok) continue;
+              const parsed = (await geminiRes.json()) as {
+                candidates?: Array<{
+                  content?: {
+                    parts?: Array<{ inlineData?: { data?: string; mimeType?: string } }>;
+                  };
+                }>;
+              };
+              const parts = parsed.candidates?.[0]?.content?.parts || [];
+              const inline = parts.find(
+                (p) => typeof p?.inlineData?.data === 'string' && p.inlineData.data.length > 0
+              )?.inlineData;
+              if (typeof inline?.data === 'string' && inline.data.length > 0) {
+                const binaryStr = atob(inline.data);
+                const rawBytes = new Uint8Array(binaryStr.length);
+                for (let i = 0; i < binaryStr.length; i += 1) {
+                  rawBytes[i] = binaryStr.charCodeAt(i);
+                }
+                const playable = ensurePlayableWavBytes(rawBytes, inline.mimeType);
+                if (isValidWavBuffer(playable)) {
+                  return playable;
+                }
               }
-              wavBytes = bytes;
+            } catch {
+              // try next format / model
             }
           }
         }
-      } catch {
-        wavBytes = null;
+        return null;
+      };
+
+      for (const candidate of providerOrder) {
+        const result = candidate === 'azure' ? await synthesizeAzure() : await synthesizeGemini();
+        if (result && isValidWavBuffer(result)) {
+          wavBytes = result;
+          activeProvider = candidate;
+          workerTtsHealthTracker.markSuccess(candidate);
+          break;
+        }
+        workerTtsHealthTracker.markFailure(candidate);
       }
 
-      if (!wavBytes || wavBytes.byteLength <= 44) {
-        return json(
-          { ok: false, error: 'Unable to synthesize neural voiceover.', fallback: 'browser' },
-          503
+      if (!wavBytes || !isValidWavBuffer(wavBytes)) {
+        return new Response(
+          JSON.stringify({
+            ok: false,
+            error: 'Unable to synthesize neural voiceover.',
+            fallback: 'browser',
+          }),
+          {
+            status: 503,
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'X-TTS-Fallback': 'browser',
+            },
+          }
         );
       }
 
       if (env.GAMES_R2) {
         try {
-          const finalKey = `voiceover-tts/${buildTtsCacheHash(activeProvider, validated.lang, validated.text)}.wav`;
-          await env.GAMES_R2.put(finalKey, wavBytes, {
+          await env.GAMES_R2.put(r2Key, wavBytes, {
             httpMetadata: { contentType: 'audio/wav' },
           });
         } catch {
@@ -1169,6 +1236,146 @@ export default {
           'X-TTS-Provider': activeProvider,
           'X-TTS-Cache': 'MISS',
         },
+      });
+    }
+
+    // 3d. R2-Cached 5-Language In-Game Batch Translation Proxy (Gemini)
+    if (url.pathname === '/api/i18n/translate' && request.method === 'POST') {
+      const body = await request.json().catch(() => null);
+      const validated = validateTranslateBatchRequest(body);
+      if (!validated.ok) {
+        return json({ ok: false, error: validated.error }, 400);
+      }
+
+      const { targetLang, texts } = validated;
+      const translations: Record<string, string> = {};
+      const missingTexts: string[] = [];
+      let cachedCount = 0;
+
+      if (env.GAMES_R2) {
+        await Promise.all(
+          texts.map(async (src) => {
+            try {
+              const key = `i18n-cache/${buildI18nCacheHash(targetLang, src)}.txt`;
+              const obj = await env.GAMES_R2!.get(key);
+              if (obj) {
+                const txt = (await obj.text()).trim();
+                if (txt) {
+                  translations[src] = txt;
+                  cachedCount += 1;
+                  return;
+                }
+              }
+            } catch {
+              // treat as miss
+            }
+            missingTexts.push(src);
+          })
+        );
+      } else {
+        missingTexts.push(...texts);
+      }
+
+      if (missingTexts.length === 0) {
+        return json({ ok: true, targetLang, translations, cachedCount, generatedCount: 0 });
+      }
+
+      const apiKey = (env.GEMINI_API_KEY || '').trim();
+      if (!isUsableSecretValue(apiKey)) {
+        return json({
+          ok: cachedCount > 0,
+          configured: false,
+          targetLang,
+          translations,
+          cachedCount,
+          generatedCount: 0,
+        });
+      }
+
+      const targetProfile = VOICEOVER_TTS_PROFILES[targetLang];
+      const systemInstruction =
+        `You are an expert video game UI localizer. Translate each Indonesian/English game interface string into natural, concise ${targetProfile.languageNameEn}. ` +
+        `Rules: preserve all numbers, punctuation, score formats, keyboard shortcuts (WASD, Esc, Space), and brand names (VZ Games). Return an array of the exact same length and order as the input array. Do not add HTML tags or explanations.`;
+
+      let generatedList: string[] | null = null;
+      for (const modelName of [TRANSLATE_MODEL_NAME, TRANSLATE_FALLBACK_MODEL_NAME]) {
+        try {
+          const geminiRes = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`,
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': apiKey,
+                'User-Agent': 'aistudio-build',
+              },
+              body: JSON.stringify({
+                systemInstruction: { parts: [{ text: systemInstruction }] },
+                contents: [{ role: 'user', parts: [{ text: JSON.stringify(missingTexts) }] }],
+                generationConfig: {
+                  responseMimeType: 'application/json',
+                  responseSchema: {
+                    type: 'OBJECT',
+                    properties: {
+                      translations: {
+                        type: 'ARRAY',
+                        items: { type: 'STRING' },
+                      },
+                    },
+                    required: ['translations'],
+                  },
+                },
+              }),
+            }
+          );
+          if (!geminiRes.ok) continue;
+          const parsedResp = (await geminiRes.json()) as {
+            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+          };
+          const rawJson = (parsedResp.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+          const parsedJson = JSON.parse(rawJson) as { translations?: unknown };
+          if (
+            Array.isArray(parsedJson.translations) &&
+            parsedJson.translations.length === missingTexts.length
+          ) {
+            generatedList = parsedJson.translations.map((item, idx) =>
+              sanitizeTranslatedOutput(item, missingTexts[idx])
+            );
+            break;
+          }
+        } catch {
+          // try fallback model
+        }
+      }
+
+      let generatedCount = 0;
+      if (generatedList) {
+        const writePromises: Promise<unknown>[] = [];
+        for (let i = 0; i < missingTexts.length; i += 1) {
+          const src = missingTexts[i];
+          const tr = generatedList[i];
+          translations[src] = tr;
+          generatedCount += 1;
+          if (env.GAMES_R2) {
+            const key = `i18n-cache/${buildI18nCacheHash(targetLang, src)}.txt`;
+            writePromises.push(
+              env.GAMES_R2
+                .put(key, tr, { httpMetadata: { contentType: 'text/plain; charset=utf-8' } })
+                .catch(() => {})
+            );
+          }
+        }
+        if (writePromises.length > 0) {
+          await Promise.all(writePromises);
+        }
+      }
+
+      return json({
+        ok: true,
+        targetLang,
+        translations,
+        cachedCount,
+        generatedCount,
       });
     }
 

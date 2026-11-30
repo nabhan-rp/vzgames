@@ -179,8 +179,7 @@ export function AudioMixerControl({
       descEn: 'In-game & menu speech (ID, EN, JV, SU, AR)',
       icon: Mic,
       onTest: () => {
-        soundEngine.unlock();
-        soundEngine.speakCue('menu_audio_test', { priority: 'high', forceMenuNarration: true });
+        soundEngine.testVoiceover();
       },
     },
     {
@@ -333,37 +332,50 @@ export function AudioMixerControl({
 
       {/* Localized Voiceover Controls: Language Override, Menu Narration & BGM Ducking */}
       <div className="pt-3 border-t border-slate-100 dark:border-[#1E232F] space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
+        <div className="space-y-1.5">
           <label
             htmlFor="audio-voice-lang-select"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200"
           >
             <Languages className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
             <span>{lang === 'id' ? 'Bahasa Voiceover' : 'Voice Language'}</span>
           </label>
-          <select
-            id="audio-voice-lang-select"
-            data-testid="audio-voice-lang-select"
-            value={mixer.voiceLang}
-            onChange={(e) => {
-              const next = e.target.value as VoiceLanguagePreference;
-              soundEngine.unlock();
-              soundEngine.setVoiceLanguage(next);
-              soundEngine.speakCue('language_switched', { priority: 'high', forceMenuNarration: true });
-            }}
-            className="min-h-[34px] sm:min-h-[28px] px-2 py-1 rounded-lg bg-slate-50 dark:bg-[#171B24] border border-slate-200 dark:border-[#2A3040] text-xs font-medium text-slate-800 dark:text-slate-100 cursor-pointer"
-          >
-            <option value="auto">
-              {lang === 'id'
-                ? `Otomatis (${VOICEOVER_LANGUAGE_PROFILES[mixer.contextLang].shortLabel})`
-                : `Auto (${VOICEOVER_LANGUAGE_PROFILES[mixer.contextLang].shortLabel})`}
-            </option>
-            {VOICEOVER_LANGUAGES.map((code) => (
-              <option key={code} value={code}>
-                {VOICEOVER_LANGUAGE_PROFILES[code].label} ({VOICEOVER_LANGUAGE_PROFILES[code].shortLabel})
+          <div className="flex items-center gap-2">
+            <select
+              id="audio-voice-lang-select"
+              data-testid="audio-voice-lang-select"
+              value={mixer.voiceLang}
+              onChange={(e) => {
+                const next = e.target.value as VoiceLanguagePreference;
+                soundEngine.unlock();
+                soundEngine.setVoiceLanguage(next);
+                soundEngine.speakCue('language_switched', { priority: 'high', forceMenuNarration: true });
+              }}
+              className="flex-1 min-w-0 min-h-[34px] sm:min-h-[30px] px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-[#171B24] border border-slate-200 dark:border-[#2A3040] text-xs font-medium text-slate-800 dark:text-slate-100 cursor-pointer"
+            >
+              <option value="auto">
+                {lang === 'id'
+                  ? `Otomatis (${VOICEOVER_LANGUAGE_PROFILES[mixer.contextLang].shortLabel})`
+                  : `Auto (${VOICEOVER_LANGUAGE_PROFILES[mixer.contextLang].shortLabel})`}
               </option>
-            ))}
-          </select>
+              {VOICEOVER_LANGUAGES.map((code) => (
+                <option key={code} value={code}>
+                  {VOICEOVER_LANGUAGE_PROFILES[code].label} ({VOICEOVER_LANGUAGE_PROFILES[code].shortLabel})
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              data-testid="audio-mixer-test-voice-btn"
+              disabled={mixer.muted.master || mixer.muted.voice || mixer.volumes.voice <= 0}
+              onClick={() => {
+                soundEngine.testVoiceover();
+              }}
+              className="min-h-[34px] sm:min-h-[30px] px-3 py-1 rounded-lg border border-blue-200 dark:border-blue-800/70 bg-blue-50/70 dark:bg-blue-950/40 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 disabled:opacity-40 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              {lang === 'id' ? 'Tes Suara' : 'Test Voice'}
+            </button>
+          </div>
         </div>
 
         {mixer.voiceSpeaking && mixer.activeVoiceText && (
@@ -499,7 +511,7 @@ export function AudioMixerControl({
                     }
                   : { top: '64px', right: '16px', width: '320px' }
               }
-              className="fixed z-[70] rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] shadow-xl p-4 space-y-3 overflow-y-auto"
+              className="fixed z-[70] rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] shadow-xl p-4 space-y-3 overflow-y-auto overflow-x-hidden"
             >
               {mixerBody}
             </div>

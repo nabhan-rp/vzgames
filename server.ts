@@ -72,15 +72,26 @@ import {
   toPublicSharedCollection,
 } from './src/utils/userLibraryPolicy';
 
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, Type } from '@google/genai';
 import {
+  TRANSLATE_FALLBACK_MODEL_NAME,
+  TRANSLATE_MODEL_NAME,
+  TTS_FALLBACK_MODEL_NAME,
   TTS_MODEL_NAME,
+  TtsProviderHealthTracker,
   VOICEOVER_TTS_PROFILES,
   buildAzureSsml,
-  buildTtsCacheHash,
+  buildI18nCacheHash,
+  buildSharedTtsCacheHash,
+  ensurePlayableWavBytes,
+  getConfiguredTtsProviders,
+  isUsableSecretValue,
   isValidAzureRegion,
-  resolvePreferredTtsProvider,
+  isValidWavBuffer,
+  sanitizeTranslatedOutput,
+  validateTranslateBatchRequest,
   validateTtsRequest,
+  type ActiveTtsProviderId,
 } from './src/utils/voiceoverTtsPolicy';
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -93,19 +104,35 @@ const ADMIN_OWNER_EMAIL = (
 const DATA_DIR = path.resolve(process.cwd(), '.vz-games-data');
 const STORE_FILE = path.resolve(DATA_DIR, 'store.json');
 const TTS_CACHE_DIR = path.resolve(DATA_DIR, 'tts-cache');
+const I18N_CACHE_DIR = path.resolve(DATA_DIR, 'i18n-cache');
 
 let cachedGeminiClient: GoogleGenAI | null = null;
-function getGeminiTtsClient(): GoogleGenAI | null {
+let cachedGeminiTtsClient: GoogleGenAI | null = null;
+let cachedGeminiKeySnapshot = '';
+function getGeminiServerClient(): GoogleGenAI | null {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-  if (!apiKey) return null;
-  if (!cachedGeminiClient) {
+  if (!isUsableSecretValue(apiKey)) return null;
+  if (!cachedGeminiClient || cachedGeminiKeySnapshot !== apiKey) {
+    cachedGeminiKeySnapshot = apiKey;
     cachedGeminiClient = new GoogleGenAI({
       apiKey,
       httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
     });
+    cachedGeminiTtsClient = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: { apiVersion: 'v1beta', headers: { 'User-Agent': 'aistudio-build' } },
+    });
   }
   return cachedGeminiClient;
 }
+
+function getGeminiTtsServerClient(): GoogleGenAI | null {
+  getGeminiServerClient();
+  return cachedGeminiTtsClient;
+}
+
+const ttsHealthTracker = new TtsProviderHealthTracker(60_000);
 
 const ttsRateBuckets = new Map<string, { count: number; resetAt: number }>();
 function checkTtsRateLimit(ip: string): boolean {
@@ -114,6 +141,22 @@ function checkTtsRateLimit(ip: string): boolean {
   const bucket = ttsRateBuckets.get(key);
   if (!bucket || now >= bucket.resetAt) {
     ttsRateBuckets.set(key, { count: 1, resetAt: now + 60_000 });
+    return true;
+  }
+  if (bucket.count >= 30) {
+    return false;
+  }
+  bucket.count += 1;
+  return true;
+}
+
+const i18nRateBuckets = new Map<string, { count: number; resetAt: number }>();
+function checkI18nRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const key = ip || 'local';
+  const bucket = i18nRateBuckets.get(key);
+  if (!bucket || now >= bucket.resetAt) {
+    i18nRateBuckets.set(key, { count: 1, resetAt: now + 60_000 });
     return true;
   }
   if (bucket.count >= 30) {
@@ -288,6 +331,25 @@ async function startServer() {
   // -------------------------------------------------------------------------
   // 5-Language Neural Voiceover TTS Proxy (Azure Speech F0 / Gemini 3.8 Flash-Lite TTS)
   // -------------------------------------------------------------------------
+  app.get('/api/voiceover/status', (_req, res) => {
+    const configured = getConfiguredTtsProviders({
+      azureKey: process.env.AZURE_SPEECH_KEY,
+      azureRegion: process.env.AZURE_SPEECH_REGION,
+      geminiKey: process.env.GEMINI_API_KEY,
+    });
+    const ordered = ttsHealthTracker.getOrderedProviders(configured);
+    const azureConfigured = configured.includes('azure');
+    const geminiConfigured = configured.includes('gemini');
+    res.json({
+      ok: true,
+      azureConfigured,
+      geminiConfigured,
+      orderedProviders: ordered,
+      failoverReady: azureConfigured && geminiConfigured,
+      translateReady: geminiConfigured,
+    });
+  });
+
   app.post('/api/voiceover/tts', async (req, res) => {
     const validated = validateTtsRequest(req.body);
     if (!validated.ok) {
@@ -295,13 +357,13 @@ async function startServer() {
       return;
     }
 
-    const provider = resolvePreferredTtsProvider({
+    const configured = getConfiguredTtsProviders({
       azureKey: process.env.AZURE_SPEECH_KEY,
       azureRegion: process.env.AZURE_SPEECH_REGION,
       geminiKey: process.env.GEMINI_API_KEY,
     });
 
-    if (provider === 'none') {
+    if (configured.length === 0) {
       res.setHeader('X-TTS-Fallback', 'browser');
       res.status(200).json({
         ok: false,
@@ -311,22 +373,22 @@ async function startServer() {
       return;
     }
 
-    const cacheHash = buildTtsCacheHash(provider, validated.lang, validated.text);
+    const cacheHash = buildSharedTtsCacheHash(validated.lang, validated.text);
     const cacheFile = path.resolve(TTS_CACHE_DIR, `${cacheHash}.wav`);
     if (!cacheFile.startsWith(TTS_CACHE_DIR + path.sep)) {
       res.status(400).json({ ok: false, error: 'Invalid cache path' });
       return;
     }
 
-    // Permanent local disk cache hit (zero API cost on repeat cues)
+    // Permanent local disk cache hit (shared across Azure & Gemini — zero API cost on repeat cues)
     try {
       if (fs.existsSync(cacheFile)) {
         const cachedWav = fs.readFileSync(cacheFile);
-        if (cachedWav.byteLength > 44) {
+        if (isValidWavBuffer(cachedWav)) {
           res.setHeader('Content-Type', 'audio/wav');
           res.setHeader('Cache-Control', 'public, max-age=604800');
           res.setHeader('X-Content-Type-Options', 'nosniff');
-          res.setHeader('X-TTS-Provider', provider);
+          res.setHeader('X-TTS-Provider', configured[0]);
           res.setHeader('X-TTS-Cache', 'HIT');
           res.send(cachedWav);
           return;
@@ -346,17 +408,17 @@ async function startServer() {
     }
 
     const profile = VOICEOVER_TTS_PROFILES[validated.lang];
+    const providerOrder = ttsHealthTracker.getOrderedProviders(configured);
     let wavBuffer: Buffer | null = null;
-    let activeProvider: 'azure' | 'gemini' = provider;
+    let activeProvider: ActiveTtsProviderId = providerOrder[0];
 
-    try {
-      if (provider === 'azure') {
-        const region = (process.env.AZURE_SPEECH_REGION || '').trim();
-        const key = (process.env.AZURE_SPEECH_KEY || '').trim();
-        if (!isValidAzureRegion(region)) {
-          throw new Error('Invalid AZURE_SPEECH_REGION format');
-        }
-        const ssml = buildAzureSsml(validated.text, validated.lang);
+    const synthesizeAzure = async (): Promise<Buffer | null> => {
+      const region = (process.env.AZURE_SPEECH_REGION || '').trim();
+      const key = (process.env.AZURE_SPEECH_KEY || '').trim();
+      if (!isValidAzureRegion(region) || !isUsableSecretValue(key)) return null;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 9_000);
+      try {
         const azureRes = await fetch(
           `https://${encodeURIComponent(region)}.tts.speech.microsoft.com/cognitiveservices/v1`,
           {
@@ -367,61 +429,84 @@ async function startServer() {
               'X-Microsoft-OutputFormat': 'riff-24khz-16bit-mono-pcm',
               'User-Agent': 'vz-games-voiceover',
             },
-            body: ssml,
+            body: buildAzureSsml(validated.text, validated.lang),
+            signal: controller.signal,
           }
         );
-        if (azureRes.ok) {
-          wavBuffer = Buffer.from(await azureRes.arrayBuffer());
-          activeProvider = 'azure';
-        } else if (process.env.GEMINI_API_KEY?.trim()) {
-          // Graceful fallback to Gemini if Azure fails/exhausts quota
-          activeProvider = 'gemini';
-        }
+        if (!azureRes.ok) return null;
+        const raw = new Uint8Array(await azureRes.arrayBuffer());
+        const playable = ensurePlayableWavBytes(raw, 'audio/wav');
+        return isValidWavBuffer(playable) ? Buffer.from(playable) : null;
+      } catch {
+        return null;
+      } finally {
+        clearTimeout(timer);
       }
+    };
 
-      if (!wavBuffer && activeProvider === 'gemini') {
-        const ai = getGeminiTtsClient();
-        if (ai) {
-          const response = await ai.models.generateContent({
-            model: TTS_MODEL_NAME,
-            contents: [
-              {
-                role: 'user',
-                parts: [
-                  {
-                    text: validated.text,
-                    speechMetadata: {
-                      style: profile.geminiStylePrompt,
+    const synthesizeGemini = async (): Promise<Buffer | null> => {
+      const ai = getGeminiTtsServerClient();
+      if (!ai) return null;
+      const modelsToTry = [TTS_MODEL_NAME, TTS_FALLBACK_MODEL_NAME];
+      for (const modelName of modelsToTry) {
+        const attempts: Array<Record<string, unknown>> = [
+          {
+            text: validated.text,
+            speechMetadata: { style: profile.geminiStylePrompt },
+          },
+          {
+            text: `Speak naturally in ${profile.languageNameEn}: ${validated.text}`,
+          },
+        ];
+        for (const partPayload of attempts) {
+          try {
+            const response = await ai.models.generateContent({
+              model: modelName,
+              contents: [{ role: 'user', parts: [partPayload] }],
+              config: {
+                responseModalities: ['AUDIO'],
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: {
+                      voiceName: profile.geminiVoiceName,
                     },
-                  } as Record<string, unknown>,
-                ],
-              },
-            ],
-            config: {
-              responseModalities: ['AUDIO'],
-              speechConfig: {
-                voiceConfig: {
-                  prebuiltVoiceConfig: {
-                    voiceName: profile.geminiVoiceName,
                   },
                 },
               },
-            },
-          });
-
-          const audioBase64 =
-            response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-          if (typeof audioBase64 === 'string' && audioBase64.length > 0) {
-            // Unary gemini-3.8-flash-lite-tts returns a complete audio/wav file directly
-            wavBuffer = Buffer.from(audioBase64, 'base64');
+            });
+            const parts = response.candidates?.[0]?.content?.parts || [];
+            const inline = parts.find(
+              (p) => typeof p?.inlineData?.data === 'string' && p.inlineData.data.length > 0
+            )?.inlineData;
+            if (typeof inline?.data === 'string' && inline.data.length > 0) {
+              const rawBytes = new Uint8Array(Buffer.from(inline.data, 'base64'));
+              const playable = ensurePlayableWavBytes(rawBytes, inline.mimeType);
+              if (isValidWavBuffer(playable)) {
+                return Buffer.from(playable);
+              }
+            }
+          } catch {
+            // try next payload format or fallback model
           }
         }
       }
-    } catch {
-      wavBuffer = null;
+      return null;
+    };
+
+    // Bidirectional automatic failover: Azure <-> Gemini
+    for (const candidate of providerOrder) {
+      const result = candidate === 'azure' ? await synthesizeAzure() : await synthesizeGemini();
+      if (result && isValidWavBuffer(result)) {
+        wavBuffer = result;
+        activeProvider = candidate;
+        ttsHealthTracker.markSuccess(candidate);
+        break;
+      }
+      ttsHealthTracker.markFailure(candidate);
     }
 
-    if (!wavBuffer || wavBuffer.byteLength <= 44) {
+    if (!wavBuffer || !isValidWavBuffer(wavBuffer)) {
+      res.setHeader('X-TTS-Fallback', 'browser');
       res.status(503).json({
         ok: false,
         error: 'Unable to synthesize neural voiceover at the moment.',
@@ -434,10 +519,8 @@ async function startServer() {
       if (!fs.existsSync(TTS_CACHE_DIR)) {
         fs.mkdirSync(TTS_CACHE_DIR, { recursive: true });
       }
-      const finalHash = buildTtsCacheHash(activeProvider, validated.lang, validated.text);
-      const finalFile = path.resolve(TTS_CACHE_DIR, `${finalHash}.wav`);
-      if (finalFile.startsWith(TTS_CACHE_DIR + path.sep)) {
-        fs.writeFileSync(finalFile, wavBuffer);
+      if (cacheFile.startsWith(TTS_CACHE_DIR + path.sep)) {
+        fs.writeFileSync(cacheFile, wavBuffer);
       }
     } catch {
       // ignore disk cache write failure
@@ -449,6 +532,149 @@ async function startServer() {
     res.setHeader('X-TTS-Provider', activeProvider);
     res.setHeader('X-TTS-Cache', 'MISS');
     res.send(wavBuffer);
+  });
+
+  // -------------------------------------------------------------------------
+  // Server-Cached 5-Language In-Game Batch Translation (Gemini + Disk Cache)
+  // -------------------------------------------------------------------------
+  app.post('/api/i18n/translate', async (req, res) => {
+    const validated = validateTranslateBatchRequest(req.body);
+    if (!validated.ok) {
+      res.status(400).json({ ok: false, error: validated.error });
+      return;
+    }
+
+    const { targetLang, texts } = validated;
+    const translations: Record<string, string> = {};
+    const missingTexts: string[] = [];
+    let cachedCount = 0;
+
+    for (const src of texts) {
+      const hash = buildI18nCacheHash(targetLang, src);
+      const cacheFile = path.resolve(I18N_CACHE_DIR, `${hash}.txt`);
+      if (cacheFile.startsWith(I18N_CACHE_DIR + path.sep) && fs.existsSync(cacheFile)) {
+        try {
+          const cached = fs.readFileSync(cacheFile, 'utf-8').trim();
+          if (cached) {
+            translations[src] = cached;
+            cachedCount += 1;
+            continue;
+          }
+        } catch {
+          // regenerate below
+        }
+      }
+      missingTexts.push(src);
+    }
+
+    if (missingTexts.length === 0) {
+      res.json({
+        ok: true,
+        targetLang,
+        translations,
+        cachedCount,
+        generatedCount: 0,
+      });
+      return;
+    }
+
+    const ai = getGeminiServerClient();
+    if (!ai) {
+      res.status(200).json({
+        ok: cachedCount > 0,
+        configured: false,
+        targetLang,
+        translations,
+        cachedCount,
+        generatedCount: 0,
+      });
+      return;
+    }
+
+    const clientIp =
+      String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'local')
+        .split(',')[0]
+        .trim();
+    if (!checkI18nRateLimit(clientIp)) {
+      res.status(429).json({
+        ok: false,
+        error: 'Too many translation requests. Please retry shortly.',
+      });
+      return;
+    }
+
+    const targetProfile = VOICEOVER_TTS_PROFILES[targetLang];
+    const systemInstruction =
+      `You are an expert video game UI localizer. Translate each Indonesian/English game interface string into natural, concise ${targetProfile.languageNameEn}. ` +
+      `Rules: preserve all numbers, punctuation, score formats, keyboard shortcuts (WASD, Esc, Space), and brand names (VZ Games). Return an array of the exact same length and order as the input array. Do not add HTML tags or explanations.`;
+
+    let generatedList: string[] | null = null;
+    for (const modelName of [TRANSLATE_MODEL_NAME, TRANSLATE_FALLBACK_MODEL_NAME]) {
+      try {
+        const response = await ai.models.generateContent({
+          model: modelName,
+          contents: JSON.stringify(missingTexts),
+          config: {
+            systemInstruction,
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                translations: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                },
+              },
+              required: ['translations'],
+            },
+          },
+        });
+        const rawJson = (response.text || '').trim();
+        const parsed = JSON.parse(rawJson) as { translations?: unknown };
+        if (Array.isArray(parsed.translations) && parsed.translations.length === missingTexts.length) {
+          generatedList = parsed.translations.map((item, idx) =>
+            sanitizeTranslatedOutput(item, missingTexts[idx])
+          );
+          break;
+        }
+      } catch {
+        // try fallback model
+      }
+    }
+
+    let generatedCount = 0;
+    if (generatedList) {
+      try {
+        if (!fs.existsSync(I18N_CACHE_DIR)) {
+          fs.mkdirSync(I18N_CACHE_DIR, { recursive: true });
+        }
+      } catch {
+        // ignore mkdir error
+      }
+      for (let i = 0; i < missingTexts.length; i += 1) {
+        const src = missingTexts[i];
+        const tr = generatedList[i];
+        translations[src] = tr;
+        generatedCount += 1;
+        const hash = buildI18nCacheHash(targetLang, src);
+        const cacheFile = path.resolve(I18N_CACHE_DIR, `${hash}.txt`);
+        if (cacheFile.startsWith(I18N_CACHE_DIR + path.sep)) {
+          try {
+            fs.writeFileSync(cacheFile, tr, 'utf-8');
+          } catch {
+            // ignore disk write failure
+          }
+        }
+      }
+    }
+
+    res.json({
+      ok: true,
+      targetLang,
+      translations,
+      cachedCount,
+      generatedCount,
+    });
   });
 
   app.get('/api/admin/stack-status', async (req, res) => {

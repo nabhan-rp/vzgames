@@ -22,7 +22,7 @@ import {
   type EnqueueResult,
   type QueuedVoiceItem,
 } from './voiceoverQueue';
-import { buildTtsCacheHash, sanitizeTtsText } from './voiceoverTtsPolicy';
+import { buildSharedTtsCacheHash, sanitizeTtsText } from './voiceoverTtsPolicy';
 
 export type AudioChannel = 'master' | 'ui' | 'sfx' | 'bgm' | 'voice';
 
@@ -647,6 +647,21 @@ class GameSoundEngine {
     });
   }
 
+  /**
+   * 1-click voice test for the Audio Mixer: clears any stale TTS backoff so a newly configured
+   * Azure/Gemini key is tested immediately in the active language (including Arabic).
+   */
+  testVoiceover(explicitLang?: GameLanguage): EnqueueResult {
+    this.unlock();
+    this.serverTtsBackoffUntil = 0;
+    return this.speakCue('menu_audio_test', {
+      lang: explicitLang,
+      priority: 'critical',
+      forceMenuNarration: true,
+      cooldownMs: 0,
+    });
+  }
+
   stopVoiceover(): void {
     this.voiceQueue.clearAll();
     this.cancelActiveVoicePlaybackOnly();
@@ -789,7 +804,7 @@ class GameSoundEngine {
     const cleanText = sanitizeTtsText(text);
     if (!cleanText) return null;
 
-    const memKey = buildTtsCacheHash('gemini', lang, cleanText);
+    const memKey = buildSharedTtsCacheHash(lang, cleanText);
     const cachedMem = this.ttsBlobCache.get(memKey);
     if (cachedMem) return cachedMem;
 
@@ -798,7 +813,7 @@ class GameSoundEngine {
     // Level 2: Persistent Browser Cache API
     try {
       if ('caches' in window) {
-        const cache = await window.caches.open('vz-voiceover-tts-v1');
+        const cache = await window.caches.open('vz-voiceover-tts-v2');
         const hit = await cache.match(cacheStorageUrl);
         if (hit && hit.ok) {
           const blob = await hit.blob();
@@ -859,7 +874,7 @@ class GameSoundEngine {
 
       try {
         if ('caches' in window) {
-          const cache = await window.caches.open('vz-voiceover-tts-v1');
+          const cache = await window.caches.open('vz-voiceover-tts-v2');
           await cache.put(cacheStorageUrl, clonedForCache);
         }
       } catch {
@@ -945,7 +960,10 @@ class GameSoundEngine {
   ): void {
     const profile = VOICEOVER_LANGUAGE_PROFILES[item.lang];
 
-    // Tier 3: Web Speech API synthesis (uses matched OS voice or explicit BCP-47 lang fallback)
+    // Tier 3: Web Speech API synthesis
+    // IMPORTANT: For Arabic (non-Latin script), ONLY call speechSynthesis when a genuine Arabic
+    // OS voice (ar-*) is installed. Passing Arabic text to a Latin-only default voice produces
+    // complete silence without firing onerror on Windows/Linux/Android browsers.
     if (
       typeof window !== 'undefined' &&
       'speechSynthesis' in window &&
@@ -960,7 +978,12 @@ class GameSoundEngine {
           return 0;
         }
       })();
-      if (matchedVoice || voicesCount > 0 || !this.speechVoicesLoaded) {
+      const canSpeakScript =
+        item.lang === 'ar'
+          ? Boolean(matchedVoice)
+          : Boolean(matchedVoice || voicesCount > 0 || !this.speechVoicesLoaded);
+
+      if (canSpeakScript) {
         try {
           const utterance = new SpeechSynthesisUtterance(item.text);
           if (matchedVoice) {
@@ -973,14 +996,43 @@ class GameSoundEngine {
           utterance.rate = profile.rate;
           utterance.pitch =
             item.priority === 'critical' ? Math.min(1.2, profile.pitch + 0.06) : profile.pitch;
-          utterance.onend = onDone;
-          utterance.onerror = () => {
-            if (token !== this.voicePlaybackToken) return;
+
+          let started = false;
+          let fallbackTriggered = false;
+          const fallbackToTone = () => {
+            if (fallbackTriggered || token !== this.voicePlaybackToken) return;
+            fallbackTriggered = true;
+            if (startWatchdog) clearTimeout(startWatchdog);
+            try {
+              window.speechSynthesis.cancel();
+            } catch {
+              // ignore
+            }
             this.playVoiceTonalCadence(item, token, onDone);
           };
+
+          const startWatchdog = setTimeout(() => {
+            if (!started && token === this.voicePlaybackToken && !window.speechSynthesis.speaking) {
+              fallbackToTone();
+            }
+          }, 1500);
+
+          utterance.onstart = () => {
+            started = true;
+            clearTimeout(startWatchdog);
+          };
+          utterance.onend = () => {
+            clearTimeout(startWatchdog);
+            if (!fallbackTriggered) onDone();
+          };
+          utterance.onerror = fallbackToTone;
+
           this.setActiveVoiceSource('speech-synthesis', token);
           const maxWaitMs = Math.min(18_000, Math.max(6_500, item.text.length * 110));
-          this.activeVoiceTimer = setTimeout(onDone, maxWaitMs);
+          this.activeVoiceTimer = setTimeout(() => {
+            clearTimeout(startWatchdog);
+            onDone();
+          }, maxWaitMs);
           window.speechSynthesis.speak(utterance);
           return;
         } catch {
@@ -989,7 +1041,7 @@ class GameSoundEngine {
       }
     }
 
-    // Tier 4: Language-distinct warm melodic tonal fallback cadence
+    // Tier 4: Language-distinct warm melodic tonal fallback cadence (guarantees audible feedback)
     this.playVoiceTonalCadence(item, token, onDone);
   }
 

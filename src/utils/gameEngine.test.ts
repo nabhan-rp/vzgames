@@ -35,20 +35,30 @@ import {
   PAUSE_OVERLAY_I18N,
   getBuiltinGameHint,
   getBuiltinGameTitle,
+  isAlreadyInTargetScript,
+  shouldRequestServerTranslation,
   translateInGameText,
 } from '../data/allGamesI18n';
 import {
   TTS_ALLOWED_LANGUAGES,
   TTS_MAX_TEXT_LENGTH,
   TTS_MODEL_NAME,
+  TtsProviderHealthTracker,
   VOICEOVER_TTS_PROFILES,
   buildAzureSsml,
+  buildI18nCacheHash,
+  buildSharedTtsCacheHash,
   buildTtsCacheHash,
+  ensurePlayableWavBytes,
   escapeSsmlXml,
+  getConfiguredTtsProviders,
   isSupportedTtsLanguage,
   isValidAzureRegion,
+  isValidWavBuffer,
   resolvePreferredTtsProvider,
+  sanitizeTranslatedOutput,
   sanitizeTtsText,
+  validateTranslateBatchRequest,
   validateTtsRequest,
 } from './voiceoverTtsPolicy';
 import { VoiceoverPriorityQueueManager } from './voiceoverQueue';
@@ -3411,4 +3421,79 @@ test('soundEngine: exposes active voiceover telemetry fields, arena toggle, and 
   assert.equal(after.activeVoiceText, null);
   assert.equal(after.activeVoiceSource, null);
 });
+
+test('ttsFailover & wavNormalizer & i18nBatchPolicy: bidirectional failover, PCM-to-WAV wrapping, batch validation, and Arabic testVoiceover', () => {
+  // 1. Bidirectional failover ordering & cooldown recovery
+  const configured = getConfiguredTtsProviders({
+    azureKey: 'real-azure-key',
+    azureRegion: 'southeastasia',
+    geminiKey: 'real-gemini-key',
+  });
+  assert.deepEqual(configured, ['azure', 'gemini']);
+
+  const health = new TtsProviderHealthTracker(60_000);
+  const t0 = 1_000_000;
+  assert.deepEqual(health.getOrderedProviders(configured, t0), ['azure', 'gemini']);
+
+  // Azure fails -> immediately switches priority to Gemini while keeping Azure as backup
+  health.markFailure('azure', t0);
+  assert.deepEqual(health.getOrderedProviders(configured, t0 + 1_000), ['gemini', 'azure']);
+
+  // Cooldown expires -> Azure restored as primary
+  assert.deepEqual(health.getOrderedProviders(configured, t0 + 61_000), ['azure', 'gemini']);
+
+  // Gemini fails -> stays Azure first, Gemini backup
+  health.markFailure('gemini', t0 + 61_000);
+  assert.deepEqual(health.getOrderedProviders(configured, t0 + 62_000), ['azure', 'gemini']);
+  assert.equal(health.isCoolingDown('gemini', t0 + 62_000), true);
+  health.markSuccess('gemini');
+  assert.equal(health.isCoolingDown('gemini', t0 + 62_000), false);
+
+  // 2. Raw PCM-to-WAV RIFF wrapper produces valid 44-byte WAV header & preserves existing WAV
+  const rawPcm = new Uint8Array(64);
+  assert.equal(isValidWavBuffer(rawPcm), false);
+  const wrapped = ensurePlayableWavBytes(rawPcm, 'audio/L16;codec=pcm;rate=24000');
+  assert.equal(wrapped.byteLength, 44 + 64);
+  assert.equal(isValidWavBuffer(wrapped), true);
+  // Idempotent on already-valid WAV
+  const wrappedAgain = ensurePlayableWavBytes(wrapped, 'audio/wav');
+  assert.equal(wrappedAgain.byteLength, wrapped.byteLength);
+
+  // 3. Shared cache hash is deterministic and safe
+  const sh1 = buildSharedTtsCacheHash('ar', 'مرحباً بك في ساحة الألعاب');
+  const sh2 = buildSharedTtsCacheHash('ar', '  مرحباً بك في ساحة الألعاب  ');
+  assert.equal(sh1, sh2);
+  assert.match(sh1, /^tts_ar_[a-f0-9]+$/);
+
+  // 4. Batch translation validation & sanitization
+  const validBatch = validateTranslateBatchRequest({
+    targetLang: 'ar',
+    texts: ['Dorong Turbo (+18 Huruf)', 'Dorong Turbo (+18 Huruf)', '123', 'A', 'Pilih jalur terbaik!'],
+  });
+  assert.equal(validBatch.ok, true);
+  if (validBatch.ok) {
+    assert.equal(validBatch.targetLang, 'ar');
+    assert.deepEqual(validBatch.texts, ['Dorong Turbo (+18 Huruf)', 'Pilih jalur terbaik!']);
+  }
+  assert.equal(validateTranslateBatchRequest({ targetLang: 'fr', texts: ['Hello'] }).ok, false);
+  assert.equal(validateTranslateBatchRequest({ targetLang: 'ar', texts: ['123', 'A'] }).ok, false);
+  assert.equal(sanitizeTranslatedOutput('<b>مرحباً</b>\n بالعالم', 'fallback'), 'مرحباً بالعالم');
+  assert.match(buildI18nCacheHash('ar', 'Pilih jalur terbaik!'), /^tr_ar_[a-f0-9]+$/);
+
+  // 5. Server translation eligibility filters
+  assert.equal(isAlreadyInTargetScript('النتيجة النهائية', 'ar'), true);
+  assert.equal(shouldRequestServerTranslation('النتيجة النهائية', 'ar'), false);
+  assert.equal(shouldRequestServerTranslation('Skor', 'ar'), false); // handled by static phrase book
+  assert.equal(shouldRequestServerTranslation('WASD', 'ar'), false); // short shortcut token
+  assert.equal(shouldRequestServerTranslation('Dorong Turbo (+18 Huruf)', 'ar'), true);
+
+  // 6. soundEngine.testVoiceover works cleanly in Arabic
+  soundEngine.resetMixer();
+  soundEngine.setVoiceLanguage('ar');
+  const testRes = soundEngine.testVoiceover('ar');
+  assert.equal(testRes.accepted, true);
+  assert.equal(soundEngine.getState().activeVoiceLang, 'ar');
+  soundEngine.stopVoiceover();
+});
+
 

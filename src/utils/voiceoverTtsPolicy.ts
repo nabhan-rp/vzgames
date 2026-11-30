@@ -1,13 +1,23 @@
 import type { GameLanguage } from '../types/games';
 
 export const TTS_MODEL_NAME = 'gemini-3.8-flash-lite-tts';
+export const TTS_FALLBACK_MODEL_NAME = 'gemini-3.8-flash-tts';
+export const TRANSLATE_MODEL_NAME = 'gemini-3.1-flash-lite';
+export const TRANSLATE_FALLBACK_MODEL_NAME = 'gemini-4-hydrogen';
+
 export const TTS_MAX_TEXT_LENGTH = 280;
 export const TTS_ALLOWED_LANGUAGES: readonly GameLanguage[] = ['id', 'en', 'jv', 'su', 'ar'];
 
+export const I18N_MAX_BATCH_ITEMS = 40;
+export const I18N_MAX_ITEM_LENGTH = 260;
+export const I18N_MAX_TOTAL_CHARS = 4500;
+
 export type TtsProviderId = 'azure' | 'gemini' | 'none';
+export type ActiveTtsProviderId = 'azure' | 'gemini';
 
 export interface VoiceoverTtsLanguageConfig {
   lang: GameLanguage;
+  languageNameEn: string;
   geminiVoiceName: 'Kore' | 'Zephyr' | 'Puck' | 'Charon' | 'Fenrir';
   geminiStylePrompt: string;
   azureVoiceName: string;
@@ -17,6 +27,7 @@ export interface VoiceoverTtsLanguageConfig {
 export const VOICEOVER_TTS_PROFILES: Record<GameLanguage, VoiceoverTtsLanguageConfig> = {
   id: {
     lang: 'id',
+    languageNameEn: 'Indonesian (Bahasa Indonesia)',
     geminiVoiceName: 'Kore',
     geminiStylePrompt:
       'Clear, warm, natural native Indonesian game narrator speaking standard Bahasa Indonesia with friendly pacing.',
@@ -25,6 +36,7 @@ export const VOICEOVER_TTS_PROFILES: Record<GameLanguage, VoiceoverTtsLanguageCo
   },
   en: {
     lang: 'en',
+    languageNameEn: 'English',
     geminiVoiceName: 'Zephyr',
     geminiStylePrompt:
       'Clear, upbeat, natural English arcade game announcer with crisp articulation and warm tone.',
@@ -33,6 +45,7 @@ export const VOICEOVER_TTS_PROFILES: Record<GameLanguage, VoiceoverTtsLanguageCo
   },
   jv: {
     lang: 'jv',
+    languageNameEn: 'Javanese (Basa Jawa)',
     geminiVoiceName: 'Puck',
     geminiStylePrompt:
       'Authentic, warm native Javanese (Basa Jawa) speaker from Central Java with natural Javanese pronunciation, soft vowel intonation, and respectful game narrator cadence.',
@@ -41,6 +54,7 @@ export const VOICEOVER_TTS_PROFILES: Record<GameLanguage, VoiceoverTtsLanguageCo
   },
   su: {
     lang: 'su',
+    languageNameEn: 'Sundanese (Basa Sunda)',
     geminiVoiceName: 'Kore',
     geminiStylePrompt:
       'Authentic, friendly native Sundanese (Basa Sunda) speaker from West Java with natural Sundanese pronunciation, melodic Priangan intonation, and clear articulation.',
@@ -49,6 +63,7 @@ export const VOICEOVER_TTS_PROFILES: Record<GameLanguage, VoiceoverTtsLanguageCo
   },
   ar: {
     lang: 'ar',
+    languageNameEn: 'Modern Standard Arabic (العربية الفصحى)',
     geminiVoiceName: 'Charon',
     geminiStylePrompt:
       'Fluent, articulate Modern Standard Arabic (Fusha) game narrator with warm, clear classical pronunciation.',
@@ -128,10 +143,10 @@ export function buildAzureSsml(text: string, lang: GameLanguage): string {
   return `<speak version="1.0" xml:lang="${profile.azureXmlLang}"><voice name="${profile.azureVoiceName}">${safeText}</voice></speak>`;
 }
 
-function isUsableSecretValue(value?: string): boolean {
+export function isUsableSecretValue(value?: string): boolean {
   const trimmed = (value || '').trim();
   if (!trimmed) return false;
-  if (/^(MY_GEMINI_API_KEY|YOUR_|REPLACE_|CHANGEME)/i.test(trimmed)) return false;
+  if (/^(MY_GEMINI_API_KEY|YOUR_|REPLACE_|CHANGEME|EXAMPLE)/i.test(trimmed)) return false;
   return true;
 }
 
@@ -140,10 +155,26 @@ export function resolvePreferredTtsProvider(env: {
   azureRegion?: string;
   geminiKey?: string;
 }): TtsProviderId {
-  const hasAzure = Boolean(isUsableSecretValue(env.azureKey) && env.azureRegion?.trim());
+  const hasAzure = Boolean(isUsableSecretValue(env.azureKey) && env.azureRegion?.trim() && isValidAzureRegion(env.azureRegion));
   if (hasAzure) return 'azure';
   if (isUsableSecretValue(env.geminiKey)) return 'gemini';
   return 'none';
+}
+
+export function getConfiguredTtsProviders(env: {
+  azureKey?: string;
+  azureRegion?: string;
+  geminiKey?: string;
+}): ActiveTtsProviderId[] {
+  const list: ActiveTtsProviderId[] = [];
+  const hasAzure = Boolean(
+    isUsableSecretValue(env.azureKey) &&
+      env.azureRegion?.trim() &&
+      isValidAzureRegion(env.azureRegion)
+  );
+  if (hasAzure) list.push('azure');
+  if (isUsableSecretValue(env.geminiKey)) list.push('gemini');
+  return list;
 }
 
 export function isValidAzureRegion(region: string): boolean {
@@ -151,12 +182,134 @@ export function isValidAzureRegion(region: string): boolean {
 }
 
 /**
- * Deterministic portable cache key (safe for filenames, R2 keys, and browser Cache API URLs).
+ * Tracks temporary provider outages/rate-limits so bidirectional failover (Azure <-> Gemini)
+ * routes immediately to the healthy provider during a 60-second cooldown, while still keeping
+ * the cooling-down provider as a last-resort backup if both are needed.
  */
-export function buildTtsCacheHash(provider: TtsProviderId, lang: GameLanguage, text: string): string {
-  const profile = VOICEOVER_TTS_PROFILES[lang];
-  const voiceTag = provider === 'azure' ? profile.azureVoiceName : profile.geminiVoiceName;
-  const canonical = `v1|${provider}|${lang}|${voiceTag}|${sanitizeTtsText(text)}`;
+export class TtsProviderHealthTracker {
+  private cooldownUntil = new Map<ActiveTtsProviderId, number>();
+  private readonly cooldownMs: number;
+
+  constructor(cooldownMs = 60_000) {
+    this.cooldownMs = cooldownMs;
+  }
+
+  markFailure(provider: ActiveTtsProviderId, now = Date.now()): void {
+    this.cooldownUntil.set(provider, now + this.cooldownMs);
+  }
+
+  markSuccess(provider: ActiveTtsProviderId): void {
+    this.cooldownUntil.delete(provider);
+  }
+
+  isCoolingDown(provider: ActiveTtsProviderId, now = Date.now()): boolean {
+    const until = this.cooldownUntil.get(provider);
+    if (!until) return false;
+    if (now >= until) {
+      this.cooldownUntil.delete(provider);
+      return false;
+    }
+    return true;
+  }
+
+  getOrderedProviders(
+    configured: readonly ActiveTtsProviderId[],
+    now = Date.now()
+  ): ActiveTtsProviderId[] {
+    const healthy: ActiveTtsProviderId[] = [];
+    const cooling: ActiveTtsProviderId[] = [];
+    for (const p of configured) {
+      if (this.isCoolingDown(p, now)) {
+        cooling.push(p);
+      } else {
+        healthy.push(p);
+      }
+    }
+    return [...healthy, ...cooling];
+  }
+}
+
+/**
+ * Checks whether raw bytes start with a valid RIFF....WAVE header and contain audio payload.
+ */
+export function isValidWavBuffer(bytes: Uint8Array): boolean {
+  if (!bytes || bytes.byteLength <= 44) return false;
+  return (
+    bytes[0] === 0x52 && // R
+    bytes[1] === 0x49 && // I
+    bytes[2] === 0x46 && // F
+    bytes[3] === 0x46 && // F
+    bytes[8] === 0x57 && // W
+    bytes[9] === 0x41 && // A
+    bytes[10] === 0x56 && // V
+    bytes[11] === 0x45 // E
+  );
+}
+
+/**
+ * Wraps headerless 16-bit mono PCM (e.g., audio/L16;codec=pcm;rate=24000) into a standards-compliant
+ * 44-byte RIFF WAV container. If the bytes already have a RIFF/WAVE header, returns them untouched.
+ */
+export function ensurePlayableWavBytes(rawBytes: Uint8Array, mimeType?: string): Uint8Array {
+  if (isValidWavBuffer(rawBytes)) {
+    return rawBytes;
+  }
+  if (!rawBytes || rawBytes.byteLength < 32) {
+    return rawBytes;
+  }
+  // Parse sample rate from mimeType like "audio/L16;codec=pcm;rate=24000", defaulting to 24000 Hz
+  let sampleRate = 24_000;
+  if (mimeType) {
+    const rateMatch = /rate=(\d{4,6})/i.exec(mimeType);
+    if (rateMatch) {
+      const parsed = Number(rateMatch[1]);
+      if (Number.isFinite(parsed) && parsed >= 8_000 && parsed <= 96_000) {
+        sampleRate = parsed;
+      }
+    }
+  }
+  const numChannels = 1;
+  const bitsPerSample = 16;
+  const byteRate = sampleRate * numChannels * (bitsPerSample / 8);
+  const blockAlign = numChannels * (bitsPerSample / 8);
+  const dataSize = rawBytes.byteLength;
+  const wav = new Uint8Array(44 + dataSize);
+  const view = new DataView(wav.buffer);
+
+  // "RIFF"
+  wav[0] = 0x52;
+  wav[1] = 0x49;
+  wav[2] = 0x46;
+  wav[3] = 0x46;
+  view.setUint32(4, 36 + dataSize, true);
+  // "WAVE"
+  wav[8] = 0x57;
+  wav[9] = 0x41;
+  wav[10] = 0x56;
+  wav[11] = 0x45;
+  // "fmt "
+  wav[12] = 0x66;
+  wav[13] = 0x6d;
+  wav[14] = 0x74;
+  wav[15] = 0x20;
+  view.setUint32(16, 16, true); // PCM chunk size
+  view.setUint16(20, 1, true); // AudioFormat = 1 (PCM)
+  view.setUint16(22, numChannels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, byteRate, true);
+  view.setUint16(32, blockAlign, true);
+  view.setUint16(34, bitsPerSample, true);
+  // "data"
+  wav[36] = 0x64;
+  wav[37] = 0x61;
+  wav[38] = 0x74;
+  wav[39] = 0x61;
+  view.setUint32(40, dataSize, true);
+  wav.set(rawBytes, 44);
+  return wav;
+}
+
+function hashCanonicalString(canonical: string): string {
   let h1 = 0xdeadbeef ^ canonical.length;
   let h2 = 0x41c6ce57 ^ canonical.length;
   for (let i = 0; i < canonical.length; i += 1) {
@@ -168,5 +321,106 @@ export function buildTtsCacheHash(provider: TtsProviderId, lang: GameLanguage, t
   h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
   const hex1 = (h1 >>> 0).toString(16).padStart(8, '0');
   const hex2 = (h2 >>> 0).toString(16).padStart(8, '0');
-  return `${provider}_${lang}_${hex1}${hex2}`;
+  return `${hex1}${hex2}`;
+}
+
+/**
+ * Deterministic portable cache key (safe for filenames, R2 keys, and browser Cache API URLs).
+ */
+export function buildTtsCacheHash(provider: TtsProviderId, lang: GameLanguage, text: string): string {
+  const profile = VOICEOVER_TTS_PROFILES[lang];
+  const voiceTag = provider === 'azure' ? profile.azureVoiceName : profile.geminiVoiceName;
+  const canonical = `v1|${provider}|${lang}|${voiceTag}|${sanitizeTtsText(text)}`;
+  return `${provider}_${lang}_${hashCanonicalString(canonical)}`;
+}
+
+/**
+ * Provider-agnostic shared cache key so audio generated by either Azure or Gemini
+ * is reused permanently across failovers without double-billing.
+ */
+export function buildSharedTtsCacheHash(lang: GameLanguage, text: string): string {
+  const canonical = `v2|shared|${lang}|${sanitizeTtsText(text)}`;
+  return `tts_${lang}_${hashCanonicalString(canonical)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Server-Cached In-Game Batch Translation Policy (POST /api/i18n/translate)
+// ---------------------------------------------------------------------------
+
+export interface ValidatedTranslateBatchRequest {
+  ok: true;
+  targetLang: GameLanguage;
+  texts: string[];
+}
+
+export interface InvalidTranslateBatchRequest {
+  ok: false;
+  error: string;
+}
+
+export function sanitizeI18nText(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, I18N_MAX_ITEM_LENGTH);
+}
+
+export function validateTranslateBatchRequest(
+  payload: unknown
+): ValidatedTranslateBatchRequest | InvalidTranslateBatchRequest {
+  if (!payload || typeof payload !== 'object') {
+    return { ok: false, error: 'Invalid translation request payload' };
+  }
+  const obj = payload as Record<string, unknown>;
+  const rawLang = typeof obj.targetLang === 'string' ? obj.targetLang.trim().toLowerCase() : '';
+  if (!isSupportedTtsLanguage(rawLang)) {
+    return { ok: false, error: 'Unsupported target language (must be id, en, jv, su, or ar)' };
+  }
+  if (!Array.isArray(obj.texts) || obj.texts.length === 0) {
+    return { ok: false, error: 'texts must be a non-empty array of strings' };
+  }
+
+  const deduped: string[] = [];
+  const seen = new Set<string>();
+  let totalChars = 0;
+
+  for (const item of obj.texts) {
+    if (deduped.length >= I18N_MAX_BATCH_ITEMS) break;
+    const clean = sanitizeI18nText(item);
+    if (!clean || clean.length <= 1) continue;
+    if (/^[\d\s.,:%+\-×÷=()/!?#]+$/.test(clean)) continue;
+    if (seen.has(clean)) continue;
+    if (totalChars + clean.length > I18N_MAX_TOTAL_CHARS) break;
+    seen.add(clean);
+    deduped.push(clean);
+    totalChars += clean.length;
+  }
+
+  if (deduped.length === 0) {
+    return { ok: false, error: 'No translatable text items provided' };
+  }
+
+  return {
+    ok: true,
+    targetLang: rawLang,
+    texts: deduped,
+  };
+}
+
+export function buildI18nCacheHash(targetLang: GameLanguage, text: string): string {
+  const canonical = `i18n_v1|${targetLang}|${sanitizeI18nText(text)}`;
+  return `tr_${targetLang}_${hashCanonicalString(canonical)}`;
+}
+
+export function sanitizeTranslatedOutput(raw: unknown, fallback: string): string {
+  if (typeof raw !== 'string') return fallback;
+  const cleaned = raw
+    .replace(/<[^>]*>/g, '')
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, I18N_MAX_ITEM_LENGTH + 40);
+  return cleaned || fallback;
 }
