@@ -184,9 +184,12 @@ export function normalizeAudiences(input: unknown): AudienceSegment[] {
 
 /**
  * UI rule for Creator Studio audience selector:
- * - Selecting 'all_ages' automatically selects all segments and locks individual age buttons.
- * - While 'all_ages' is active, individual age buttons ('teens', 'adults', 'seniors') cannot be unselected.
- * - Clicking 'all_ages' again unlocks individual age buttons (leaving teens/adults/seniors selected and toggleable).
+ * - Default is 'all_ages' (all segments), and every specific age button remains directly clickable.
+ * - Clicking any specific age ('kids', 'teens', 'adults', 'seniors') while 'all_ages' is active
+ *   automatically deactivates 'all_ages' and selects that specific age.
+ * - While specific ages are active, users can freely toggle multiple segments in canonical order.
+ * - Selecting all 4 individual ages promotes back to 'all_ages'; deselecting the last remaining
+ *   specific age safely falls back to 'all_ages' so the audience list is never empty.
  */
 export function toggleAudienceSelection(
   current: AudienceSegment[],
@@ -195,21 +198,27 @@ export function toggleAudienceSelection(
   const isAllAgesActive = current.includes('all_ages');
 
   if (clicked === 'all_ages') {
-    if (isAllAgesActive) {
-      return [...INDIVIDUAL_AGE_SEGMENTS];
-    }
     return [...ALL_AGE_SEGMENTS];
   }
 
-  // Individual age segments are locked while 'all_ages' is enabled
   if (isAllAgesActive) {
+    return [clicked];
+  }
+
+  const nextSet = new Set<AudienceSegment>(
+    current.filter((x) => x !== 'all_ages' && ALLOWED_AUDIENCES.has(x))
+  );
+  if (nextSet.has(clicked)) {
+    nextSet.delete(clicked);
+  } else {
+    nextSet.add(clicked);
+  }
+
+  if (nextSet.size === 0 || INDIVIDUAL_AGE_SEGMENTS.every((seg) => nextSet.has(seg))) {
     return [...ALL_AGE_SEGMENTS];
   }
 
-  if (current.includes(clicked)) {
-    return current.length > 1 ? current.filter((x) => x !== clicked) : current;
-  }
-  return [...current, clicked];
+  return INDIVIDUAL_AGE_SEGMENTS.filter((seg) => nextSet.has(seg));
 }
 
 function asString(val: unknown, fallback = ''): string {

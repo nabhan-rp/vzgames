@@ -874,7 +874,7 @@ export function CreatorStudioView({
     }
   };
 
-  const isAllAgesLocked = audiences.includes('all_ages');
+  const isAllAgesActive = audiences.includes('all_ages');
 
   const toggleAudience = (seg: AudienceSegment) => {
     setAudiences((prev) => toggleAudienceSelection(prev, seg));
@@ -2247,24 +2247,24 @@ export function CreatorStudioView({
                     <span className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                       {t.studio.fieldAudience}
                     </span>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap gap-2" role="group" aria-label={t.studio.fieldAudience}>
                       {(['all_ages', 'kids', 'teens', 'adults', 'seniors'] as AudienceSegment[]).map(
                         (seg) => {
-                          const isSelected = audiences.includes(seg);
-                          const isLockedChild = isAllAgesLocked && seg !== 'all_ages';
+                          const isActive =
+                            seg === 'all_ages'
+                              ? isAllAgesActive
+                              : !isAllAgesActive && audiences.includes(seg);
                           return (
                             <button
                               key={seg}
                               type="button"
-                              disabled={isLockedChild}
-                              aria-pressed={isSelected}
+                              data-testid={`studio-audience-${seg}`}
+                              aria-pressed={isActive}
                               onClick={() => toggleAudience(seg)}
-                              className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
-                                isLockedChild
-                                  ? 'bg-slate-200 dark:bg-[#1E2430] border-slate-300 dark:border-[#2E3545] text-slate-500 dark:text-slate-400 cursor-not-allowed opacity-75'
-                                  : isSelected
-                                  ? 'bg-slate-900 dark:bg-blue-600 text-white border-transparent cursor-pointer'
-                                  : 'bg-[#FAFAFA] dark:bg-[#0B0D11] border-slate-200 dark:border-[#2A3040] text-slate-600 dark:text-slate-300 cursor-pointer'
+                              className={`min-h-[40px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
+                                isActive
+                                  ? 'bg-slate-900 dark:bg-blue-600 text-white border-transparent'
+                                  : 'bg-[#FAFAFA] dark:bg-[#0B0D11] border-slate-200 dark:border-[#2A3040] text-slate-700 dark:text-slate-200 hover:border-blue-500 hover:text-slate-900 dark:hover:text-white'
                               }`}
                             >
                               {t.hub.audiences[seg]}
@@ -2273,6 +2273,11 @@ export function CreatorStudioView({
                         }
                       )}
                     </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {lang === 'id'
+                        ? 'Klik usia spesifik untuk menonaktifkan Semua Usia secara otomatis, atau pilih beberapa kelompok usia sekaligus.'
+                        : 'Click any specific age to switch from All Ages automatically, or combine multiple age groups.'}
+                    </p>
                     <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 pt-1 cursor-pointer">
                       <input
                         type="checkbox"

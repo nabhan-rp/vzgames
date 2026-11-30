@@ -681,20 +681,35 @@ test('mergeCatalogWithSeeds retains all built-in seed games alongside D1 communi
   assert.ok(merged.some((g) => g.slug === 'kata-nusantara'));
 });
 
-test('toggleAudienceSelection auto-selects and locks individual ages when all_ages is enabled', () => {
-  const locked = toggleAudienceSelection(['teens', 'adults'], 'all_ages');
-  assert.deepEqual(locked, ['all_ages', 'kids', 'teens', 'adults', 'seniors']);
+test('toggleAudienceSelection switches directly from all_ages to specific ages without locking and auto-syncs', () => {
+  const allAges = toggleAudienceSelection(['teens', 'adults'], 'all_ages');
+  assert.deepEqual(allAges, ['all_ages', 'kids', 'teens', 'adults', 'seniors']);
 
-  // Clicking kids/teens/adults/seniors while all_ages is active must remain locked
-  assert.deepEqual(toggleAudienceSelection(locked, 'kids'), ['all_ages', 'kids', 'teens', 'adults', 'seniors']);
-  assert.deepEqual(toggleAudienceSelection(locked, 'teens'), ['all_ages', 'kids', 'teens', 'adults', 'seniors']);
-  assert.deepEqual(toggleAudienceSelection(locked, 'adults'), ['all_ages', 'kids', 'teens', 'adults', 'seniors']);
-  assert.deepEqual(toggleAudienceSelection(locked, 'seniors'), ['all_ages', 'kids', 'teens', 'adults', 'seniors']);
+  // Clicking any specific age while all_ages is active switches directly to that specific age
+  assert.deepEqual(toggleAudienceSelection(allAges, 'kids'), ['kids']);
+  assert.deepEqual(toggleAudienceSelection(allAges, 'teens'), ['teens']);
+  assert.deepEqual(toggleAudienceSelection(allAges, 'adults'), ['adults']);
+  const seniorsOnly = toggleAudienceSelection(allAges, 'seniors');
+  assert.deepEqual(seniorsOnly, ['seniors']);
 
-  // Clicking all_ages again unlocks individual age selection
-  const unlocked = toggleAudienceSelection(locked, 'all_ages');
-  assert.deepEqual(unlocked, ['kids', 'teens', 'adults', 'seniors']);
-  assert.deepEqual(toggleAudienceSelection(unlocked, 'seniors'), ['kids', 'teens', 'adults']);
+  // Combining multiple specific ages preserves canonical order
+  const adultsAndSeniors = toggleAudienceSelection(seniorsOnly, 'adults');
+  assert.deepEqual(adultsAndSeniors, ['adults', 'seniors']);
+
+  // Selecting all 4 individual ages promotes back to all_ages
+  const plusTeens = toggleAudienceSelection(adultsAndSeniors, 'teens');
+  assert.deepEqual(plusTeens, ['teens', 'adults', 'seniors']);
+  const promotedAll = toggleAudienceSelection(plusTeens, 'kids');
+  assert.deepEqual(promotedAll, ['all_ages', 'kids', 'teens', 'adults', 'seniors']);
+
+  // Deselecting the last remaining specific age safely falls back to all_ages
+  assert.deepEqual(toggleAudienceSelection(seniorsOnly, 'seniors'), [
+    'all_ages',
+    'kids',
+    'teens',
+    'adults',
+    'seniors',
+  ]);
 });
 
 test('normalizeScoreEntry maps snake_case D1 score rows and clamps out-of-range scores', () => {
