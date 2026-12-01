@@ -89,9 +89,10 @@ import {
   VOICEOVER_TTS_PROFILES,
   buildAzureSsml,
   buildI18nCacheHash,
-  buildSharedTtsCacheHash,
+  buildProviderTtsCacheHash,
   ensurePlayableWavBytes,
   getConfiguredTtsProviders,
+  getGeminiVoiceName,
   isUsableSecretValue,
   isValidAzureRegion,
   isValidWavBuffer,
@@ -1062,36 +1063,33 @@ export default {
         );
       }
 
-      const cacheHash = buildSharedTtsCacheHash(validated.lang, validated.text);
-      const r2Key = `voiceover-tts/${cacheHash}.wav`;
-
-      if (env.GAMES_R2) {
-        try {
-          const cached = await env.GAMES_R2.get(r2Key);
-          if (cached) {
-            const buf = new Uint8Array(await cached.arrayBuffer());
-            if (isValidWavBuffer(buf)) {
-              return new Response(buf.buffer as ArrayBuffer, {
-                status: 200,
-                headers: {
-                  'Content-Type': 'audio/wav',
-                  'Cache-Control': 'public, max-age=604800',
-                  'X-Content-Type-Options': 'nosniff',
-                  'X-TTS-Provider': configured[0],
-                  'X-TTS-Cache': 'HIT',
-                },
-              });
-            }
-          }
-        } catch {
-          // continue to synthesize
-        }
-      }
-
       const profile = VOICEOVER_TTS_PROFILES[validated.lang];
       const providerOrder = workerTtsHealthTracker.getOrderedProviders(configured);
       let wavBytes: Uint8Array | null = null;
       let activeProvider: ActiveTtsProviderId = providerOrder[0];
+      let servedFromCache = false;
+
+      const buildR2Key = (provider: ActiveTtsProviderId): string => {
+        const cacheHash = buildProviderTtsCacheHash(
+          provider,
+          validated.lang,
+          validated.text,
+          validated.voiceGender
+        );
+        return `voiceover-tts/${cacheHash}.wav`;
+      };
+
+      const readProviderR2Cache = async (provider: ActiveTtsProviderId): Promise<Uint8Array | null> => {
+        if (!env.GAMES_R2) return null;
+        try {
+          const cached = await env.GAMES_R2.get(buildR2Key(provider));
+          if (!cached) return null;
+          const buf = new Uint8Array(await cached.arrayBuffer());
+          return isValidWavBuffer(buf) ? buf : null;
+        } catch {
+          return null;
+        }
+      };
 
       const synthesizeAzure = async (): Promise<Uint8Array | null> => {
         const region = (env.AZURE_SPEECH_REGION || '').trim();
@@ -1108,7 +1106,7 @@ export default {
                 'X-Microsoft-OutputFormat': 'riff-24khz-16bit-mono-pcm',
                 'User-Agent': 'vz-games-voiceover',
               },
-              body: buildAzureSsml(validated.text, validated.lang),
+              body: buildAzureSsml(validated.text, validated.lang, validated.voiceGender),
             }
           );
           if (!azureRes.ok) return null;
@@ -1124,11 +1122,13 @@ export default {
         const apiKey = (env.GEMINI_API_KEY || '').trim();
         if (!isUsableSecretValue(apiKey)) return null;
         const modelsToTry = [TTS_MODEL_NAME, TTS_FALLBACK_MODEL_NAME];
+        const geminiVoiceName = getGeminiVoiceName(validated.lang, validated.voiceGender);
+        const genderHint = validated.voiceGender === 'male' ? 'male' : 'female';
         for (const modelName of modelsToTry) {
           const partPayloads: Array<Record<string, unknown>> = [
             {
               text: validated.text,
-              speechMetadata: { style: profile.geminiStylePrompt },
+              speechMetadata: { style: `${profile.geminiStylePrompt} Natural ${genderHint} speaker.` },
             },
             {
               text: `Speak naturally in ${profile.languageNameEn}: ${validated.text}`,
@@ -1151,7 +1151,7 @@ export default {
                       responseModalities: ['AUDIO'],
                       speechConfig: {
                         voiceConfig: {
-                          prebuiltVoiceConfig: { voiceName: profile.geminiVoiceName },
+                          prebuiltVoiceConfig: { voiceName: geminiVoiceName },
                         },
                       },
                     },
@@ -1189,7 +1189,16 @@ export default {
         return null;
       };
 
+      // Provider-isolated cache & bidirectional failover: Azure (native) <-> Gemini (backup)
       for (const candidate of providerOrder) {
+        const cachedBytes = await readProviderR2Cache(candidate);
+        if (cachedBytes) {
+          wavBytes = cachedBytes;
+          activeProvider = candidate;
+          servedFromCache = true;
+          break;
+        }
+
         const result = candidate === 'azure' ? await synthesizeAzure() : await synthesizeGemini();
         if (result && isValidWavBuffer(result)) {
           wavBytes = result;
@@ -1217,9 +1226,9 @@ export default {
         );
       }
 
-      if (env.GAMES_R2) {
+      if (!servedFromCache && env.GAMES_R2) {
         try {
-          await env.GAMES_R2.put(r2Key, wavBytes, {
+          await env.GAMES_R2.put(buildR2Key(activeProvider), wavBytes, {
             httpMetadata: { contentType: 'audio/wav' },
           });
         } catch {
@@ -1234,7 +1243,8 @@ export default {
           'Cache-Control': 'public, max-age=604800',
           'X-Content-Type-Options': 'nosniff',
           'X-TTS-Provider': activeProvider,
-          'X-TTS-Cache': 'MISS',
+          'X-TTS-Voice-Gender': validated.voiceGender,
+          'X-TTS-Cache': servedFromCache ? 'HIT' : 'MISS',
         },
       });
     }

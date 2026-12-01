@@ -14,13 +14,26 @@ export const I18N_MAX_TOTAL_CHARS = 4500;
 
 export type TtsProviderId = 'azure' | 'gemini' | 'none';
 export type ActiveTtsProviderId = 'azure' | 'gemini';
+export type VoiceGender = 'female' | 'male';
+export type GeminiPrebuiltVoiceName = 'Kore' | 'Zephyr' | 'Puck' | 'Charon' | 'Fenrir';
+
+export const VOICE_GENDERS: readonly VoiceGender[] = ['female', 'male'];
+
+export function normalizeVoiceGender(raw: unknown): VoiceGender {
+  if (typeof raw === 'string' && raw.trim().toLowerCase() === 'male') {
+    return 'male';
+  }
+  return 'female';
+}
 
 export interface VoiceoverTtsLanguageConfig {
   lang: GameLanguage;
   languageNameEn: string;
-  geminiVoiceName: 'Kore' | 'Zephyr' | 'Puck' | 'Charon' | 'Fenrir';
+  geminiVoiceName: GeminiPrebuiltVoiceName;
+  geminiVoices: Record<VoiceGender, GeminiPrebuiltVoiceName>;
   geminiStylePrompt: string;
   azureVoiceName: string;
+  azureVoices: Record<VoiceGender, string>;
   azureXmlLang: string;
 }
 
@@ -29,53 +42,107 @@ export const VOICEOVER_TTS_PROFILES: Record<GameLanguage, VoiceoverTtsLanguageCo
     lang: 'id',
     languageNameEn: 'Indonesian (Bahasa Indonesia)',
     geminiVoiceName: 'Kore',
+    geminiVoices: {
+      female: 'Kore',
+      male: 'Fenrir',
+    },
     geminiStylePrompt:
       'Clear, warm, natural native Indonesian game narrator speaking standard Bahasa Indonesia with friendly pacing.',
     azureVoiceName: 'id-ID-GadisNeural',
+    azureVoices: {
+      female: 'id-ID-GadisNeural',
+      male: 'id-ID-ArdiNeural',
+    },
     azureXmlLang: 'id-ID',
   },
   en: {
     lang: 'en',
     languageNameEn: 'English',
     geminiVoiceName: 'Zephyr',
+    geminiVoices: {
+      female: 'Zephyr',
+      male: 'Puck',
+    },
     geminiStylePrompt:
       'Clear, upbeat, natural English arcade game announcer with crisp articulation and warm tone.',
     azureVoiceName: 'en-US-JennyNeural',
+    azureVoices: {
+      female: 'en-US-JennyNeural',
+      male: 'en-US-GuyNeural',
+    },
     azureXmlLang: 'en-US',
   },
   jv: {
     lang: 'jv',
     languageNameEn: 'Javanese (Basa Jawa)',
-    geminiVoiceName: 'Puck',
+    geminiVoiceName: 'Kore',
+    geminiVoices: {
+      female: 'Kore',
+      male: 'Charon',
+    },
     geminiStylePrompt:
       'Authentic, warm native Javanese (Basa Jawa) speaker from Central Java with natural Javanese pronunciation, soft vowel intonation, and respectful game narrator cadence.',
     azureVoiceName: 'jv-ID-SitiNeural',
+    azureVoices: {
+      female: 'jv-ID-SitiNeural',
+      male: 'jv-ID-DimasNeural',
+    },
     azureXmlLang: 'jv-ID',
   },
   su: {
     lang: 'su',
     languageNameEn: 'Sundanese (Basa Sunda)',
     geminiVoiceName: 'Kore',
+    geminiVoices: {
+      female: 'Kore',
+      male: 'Puck',
+    },
     geminiStylePrompt:
       'Authentic, friendly native Sundanese (Basa Sunda) speaker from West Java with natural Sundanese pronunciation, melodic Priangan intonation, and clear articulation.',
     azureVoiceName: 'su-ID-TutiNeural',
+    azureVoices: {
+      female: 'su-ID-TutiNeural',
+      male: 'su-ID-JajangNeural',
+    },
     azureXmlLang: 'su-ID',
   },
   ar: {
     lang: 'ar',
     languageNameEn: 'Modern Standard Arabic (العربية الفصحى)',
-    geminiVoiceName: 'Charon',
+    geminiVoiceName: 'Kore',
+    geminiVoices: {
+      female: 'Kore',
+      male: 'Charon',
+    },
     geminiStylePrompt:
       'Fluent, articulate Modern Standard Arabic (Fusha) game narrator with warm, clear classical pronunciation.',
     azureVoiceName: 'ar-SA-ZariyahNeural',
+    azureVoices: {
+      female: 'ar-SA-ZariyahNeural',
+      male: 'ar-SA-HamedNeural',
+    },
     azureXmlLang: 'ar-SA',
   },
 };
+
+export function getAzureVoiceName(lang: GameLanguage, voiceGender: VoiceGender = 'female'): string {
+  const profile = VOICEOVER_TTS_PROFILES[lang];
+  return profile.azureVoices[normalizeVoiceGender(voiceGender)] || profile.azureVoiceName;
+}
+
+export function getGeminiVoiceName(
+  lang: GameLanguage,
+  voiceGender: VoiceGender = 'female'
+): GeminiPrebuiltVoiceName {
+  const profile = VOICEOVER_TTS_PROFILES[lang];
+  return profile.geminiVoices[normalizeVoiceGender(voiceGender)] || profile.geminiVoiceName;
+}
 
 export interface ValidatedTtsRequest {
   ok: true;
   lang: GameLanguage;
   text: string;
+  voiceGender: VoiceGender;
   cueId?: string;
 }
 
@@ -115,6 +182,8 @@ export function validateTtsRequest(payload: unknown): ValidatedTtsRequest | Inva
     return { ok: false, error: 'Voiceover text must not be empty' };
   }
 
+  const voiceGender = normalizeVoiceGender(obj.voiceGender);
+
   const cueId =
     typeof obj.cueId === 'string' && /^[a-z0-9_-]{1,64}$/i.test(obj.cueId.trim())
       ? obj.cueId.trim()
@@ -124,6 +193,7 @@ export function validateTtsRequest(payload: unknown): ValidatedTtsRequest | Inva
     ok: true,
     lang: rawLang,
     text,
+    voiceGender,
     cueId,
   };
 }
@@ -137,10 +207,15 @@ export function escapeSsmlXml(text: string): string {
     .replace(/'/g, '&apos;');
 }
 
-export function buildAzureSsml(text: string, lang: GameLanguage): string {
+export function buildAzureSsml(
+  text: string,
+  lang: GameLanguage,
+  voiceGender: VoiceGender = 'female'
+): string {
   const profile = VOICEOVER_TTS_PROFILES[lang];
+  const voiceName = getAzureVoiceName(lang, voiceGender);
   const safeText = escapeSsmlXml(sanitizeTtsText(text));
-  return `<speak version="1.0" xml:lang="${profile.azureXmlLang}"><voice name="${profile.azureVoiceName}">${safeText}</voice></speak>`;
+  return `<speak version="1.0" xml:lang="${profile.azureXmlLang}"><voice name="${voiceName}">${safeText}</voice></speak>`;
 }
 
 export function isUsableSecretValue(value?: string): boolean {
@@ -335,12 +410,43 @@ export function buildTtsCacheHash(provider: TtsProviderId, lang: GameLanguage, t
 }
 
 /**
- * Provider-agnostic shared cache key so audio generated by either Azure or Gemini
- * is reused permanently across failovers without double-billing.
+ * Provider-agnostic shared cache key (retained for legacy reference/tests).
  */
 export function buildSharedTtsCacheHash(lang: GameLanguage, text: string): string {
   const canonical = `v2|shared|${lang}|${sanitizeTtsText(text)}`;
   return `tts_${lang}_${hashCanonicalString(canonical)}`;
+}
+
+/**
+ * Provider- and gender-isolated v3 cache key so Azure Neural audio and Gemini TTS failover audio
+ * never overwrite or contaminate each other in R2 / disk cache.
+ */
+export function buildProviderTtsCacheHash(
+  provider: ActiveTtsProviderId,
+  lang: GameLanguage,
+  text: string,
+  voiceGender: VoiceGender = 'female'
+): string {
+  const safeGender = normalizeVoiceGender(voiceGender);
+  const voiceTag =
+    provider === 'azure'
+      ? getAzureVoiceName(lang, safeGender)
+      : getGeminiVoiceName(lang, safeGender);
+  const canonical = `v3|${provider}|${safeGender}|${lang}|${voiceTag}|${sanitizeTtsText(text)}`;
+  return `${provider}_v3_${safeGender}_${lang}_${hashCanonicalString(canonical)}`;
+}
+
+/**
+ * Client-side v3 browser Cache API key scoped by language, voice gender, and text.
+ */
+export function buildClientTtsCacheKey(
+  lang: GameLanguage,
+  text: string,
+  voiceGender: VoiceGender = 'female'
+): string {
+  const safeGender = normalizeVoiceGender(voiceGender);
+  const canonical = `client_v3|${safeGender}|${lang}|${sanitizeTtsText(text)}`;
+  return `client_v3_${safeGender}_${lang}_${hashCanonicalString(canonical)}`;
 }
 
 // ---------------------------------------------------------------------------

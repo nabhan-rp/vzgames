@@ -46,15 +46,20 @@ import {
   TtsProviderHealthTracker,
   VOICEOVER_TTS_PROFILES,
   buildAzureSsml,
+  buildClientTtsCacheKey,
   buildI18nCacheHash,
+  buildProviderTtsCacheHash,
   buildSharedTtsCacheHash,
   buildTtsCacheHash,
   ensurePlayableWavBytes,
   escapeSsmlXml,
+  getAzureVoiceName,
   getConfiguredTtsProviders,
+  getGeminiVoiceName,
   isSupportedTtsLanguage,
   isValidAzureRegion,
   isValidWavBuffer,
+  normalizeVoiceGender,
   resolvePreferredTtsProvider,
   sanitizeTranslatedOutput,
   sanitizeTtsText,
@@ -3495,5 +3500,82 @@ test('ttsFailover & wavNormalizer & i18nBatchPolicy: bidirectional failover, PCM
   assert.equal(soundEngine.getState().activeVoiceLang, 'ar');
   soundEngine.stopVoiceover();
 });
+
+test('ttsGenderedVoices & v3CacheIsolation & englishOsVoiceBlock: verifies 10 Azure voices, isolated caches, and blocks English OS fallback on non-English', async () => {
+  // 1. All 10 official Azure Neural voices (female & male across 5 languages)
+  assert.equal(getAzureVoiceName('id', 'female'), 'id-ID-GadisNeural');
+  assert.equal(getAzureVoiceName('id', 'male'), 'id-ID-ArdiNeural');
+  assert.equal(getAzureVoiceName('en', 'female'), 'en-US-JennyNeural');
+  assert.equal(getAzureVoiceName('en', 'male'), 'en-US-GuyNeural');
+  assert.equal(getAzureVoiceName('jv', 'female'), 'jv-ID-SitiNeural');
+  assert.equal(getAzureVoiceName('jv', 'male'), 'jv-ID-DimasNeural');
+  assert.equal(getAzureVoiceName('su', 'female'), 'su-ID-TutiNeural');
+  assert.equal(getAzureVoiceName('su', 'male'), 'su-ID-JajangNeural');
+  assert.equal(getAzureVoiceName('ar', 'female'), 'ar-SA-ZariyahNeural');
+  assert.equal(getAzureVoiceName('ar', 'male'), 'ar-SA-HamedNeural');
+
+  assert.match(buildAzureSsml('Sugeng rawuh', 'jv', 'male'), /name="jv-ID-DimasNeural"/);
+  assert.match(buildAzureSsml('مرحباً', 'ar', 'male'), /name="ar-SA-HamedNeural"/);
+  assert.notEqual(getGeminiVoiceName('id', 'female'), getGeminiVoiceName('id', 'male'));
+
+  // 2. Strict voiceGender validation/coercion (never accepts arbitrary injection)
+  assert.equal(normalizeVoiceGender('male'), 'male');
+  assert.equal(normalizeVoiceGender('female'), 'female');
+  assert.equal(normalizeVoiceGender('<script>bad</script>'), 'female');
+  const reqMale = validateTtsRequest({ lang: 'jv', text: 'Sugeng rawuh', voiceGender: 'male' });
+  assert.equal(reqMale.ok, true);
+  if (reqMale.ok) assert.equal(reqMale.voiceGender, 'male');
+  const reqInjected = validateTtsRequest({ lang: 'id', text: 'Halo', voiceGender: 'en-US-Evil' });
+  assert.equal(reqInjected.ok, true);
+  if (reqInjected.ok) assert.equal(reqInjected.voiceGender, 'female');
+
+  // 3. Provider- and gender-isolated v3 cache hashes prevent Azure/Gemini cross-contamination
+  const hAzureFemale = buildProviderTtsCacheHash('azure', 'jv', 'Sugeng rawuh', 'female');
+  const hGeminiFemale = buildProviderTtsCacheHash('gemini', 'jv', 'Sugeng rawuh', 'female');
+  const hAzureMale = buildProviderTtsCacheHash('azure', 'jv', 'Sugeng rawuh', 'male');
+  assert.notEqual(hAzureFemale, hGeminiFemale);
+  assert.notEqual(hAzureFemale, hAzureMale);
+  assert.match(hAzureFemale, /^azure_v3_female_jv_[a-f0-9]+$/);
+  assert.match(hGeminiFemale, /^gemini_v3_female_jv_[a-f0-9]+$/);
+  assert.notEqual(
+    buildClientTtsCacheKey('ar', 'مرحباً', 'female'),
+    buildClientTtsCacheKey('ar', 'مرحباً', 'male')
+  );
+
+  // 4. soundEngine gender state & clearVoiceoverCache
+  soundEngine.resetMixer();
+  assert.equal(soundEngine.getState().voiceGender, 'female');
+  soundEngine.setVoiceGender('male');
+  assert.equal(soundEngine.getState().voiceGender, 'male');
+  const clearedCount = await soundEngine.clearVoiceoverCache();
+  assert.equal(typeof clearedCount, 'number');
+
+  // 5. English OS voice is strictly blocked from matching id, jv, su, ar
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  try {
+    (globalThis as { window?: unknown }).window = {
+      speechSynthesis: {
+        getVoices: () => [
+          { name: 'Google US English', lang: 'en-US' },
+          { name: 'Google UK English', lang: 'en-GB' },
+        ],
+        cancel: () => {},
+      },
+    };
+    assert.equal(soundEngine.pickMatchingSpeechVoice('id'), null);
+    assert.equal(soundEngine.pickMatchingSpeechVoice('jv'), null);
+    assert.equal(soundEngine.pickMatchingSpeechVoice('su'), null);
+    assert.equal(soundEngine.pickMatchingSpeechVoice('ar'), null);
+    assert.equal(soundEngine.pickMatchingSpeechVoice('en')?.lang, 'en-US');
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
+    soundEngine.resetMixer();
+  }
+});
+
 
 

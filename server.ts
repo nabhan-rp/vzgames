@@ -82,9 +82,10 @@ import {
   VOICEOVER_TTS_PROFILES,
   buildAzureSsml,
   buildI18nCacheHash,
-  buildSharedTtsCacheHash,
+  buildProviderTtsCacheHash,
   ensurePlayableWavBytes,
   getConfiguredTtsProviders,
+  getGeminiVoiceName,
   isUsableSecretValue,
   isValidAzureRegion,
   isValidWavBuffer,
@@ -373,29 +374,51 @@ async function startServer() {
       return;
     }
 
-    const cacheHash = buildSharedTtsCacheHash(validated.lang, validated.text);
-    const cacheFile = path.resolve(TTS_CACHE_DIR, `${cacheHash}.wav`);
-    if (!cacheFile.startsWith(TTS_CACHE_DIR + path.sep)) {
-      res.status(400).json({ ok: false, error: 'Invalid cache path' });
-      return;
-    }
+    const profile = VOICEOVER_TTS_PROFILES[validated.lang];
+    const providerOrder = ttsHealthTracker.getOrderedProviders(configured);
+    let wavBuffer: Buffer | null = null;
+    let activeProvider: ActiveTtsProviderId = providerOrder[0];
+    let servedFromCache = false;
 
-    // Permanent local disk cache hit (shared across Azure & Gemini — zero API cost on repeat cues)
-    try {
-      if (fs.existsSync(cacheFile)) {
-        const cachedWav = fs.readFileSync(cacheFile);
-        if (isValidWavBuffer(cachedWav)) {
-          res.setHeader('Content-Type', 'audio/wav');
-          res.setHeader('Cache-Control', 'public, max-age=604800');
-          res.setHeader('X-Content-Type-Options', 'nosniff');
-          res.setHeader('X-TTS-Provider', configured[0]);
-          res.setHeader('X-TTS-Cache', 'HIT');
-          res.send(cachedWav);
-          return;
+    const resolveProviderCacheFile = (provider: ActiveTtsProviderId): string | null => {
+      const cacheHash = buildProviderTtsCacheHash(
+        provider,
+        validated.lang,
+        validated.text,
+        validated.voiceGender
+      );
+      const target = path.resolve(TTS_CACHE_DIR, `${cacheHash}.wav`);
+      if (!target.startsWith(TTS_CACHE_DIR + path.sep)) return null;
+      return target;
+    };
+
+    const readProviderDiskCache = (provider: ActiveTtsProviderId): Buffer | null => {
+      const file = resolveProviderCacheFile(provider);
+      if (!file) return null;
+      try {
+        if (fs.existsSync(file)) {
+          const cachedWav = fs.readFileSync(file);
+          if (isValidWavBuffer(cachedWav)) {
+            return cachedWav;
+          }
         }
+      } catch {
+        // fall through to synthesize
       }
-    } catch {
-      // fall through to regenerate
+      return null;
+    };
+
+    // Fast path: check primary healthy provider disk cache before rate-limiting
+    const primaryCacheHit = readProviderDiskCache(providerOrder[0]);
+    if (primaryCacheHit) {
+      res.setHeader('Content-Type', 'audio/wav');
+      res.setHeader('Cache-Control', 'public, max-age=604800');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('X-TTS-Provider', providerOrder[0]);
+      res.setHeader('X-TTS-Voice-Gender', validated.voiceGender);
+      res.setHeader('X-TTS-Cache', 'HIT');
+      res.send(primaryCacheHit);
+      return;
     }
 
     const clientIp =
@@ -406,11 +429,6 @@ async function startServer() {
       res.status(429).json({ ok: false, error: 'Too many voiceover synthesis requests. Please retry shortly.' });
       return;
     }
-
-    const profile = VOICEOVER_TTS_PROFILES[validated.lang];
-    const providerOrder = ttsHealthTracker.getOrderedProviders(configured);
-    let wavBuffer: Buffer | null = null;
-    let activeProvider: ActiveTtsProviderId = providerOrder[0];
 
     const synthesizeAzure = async (): Promise<Buffer | null> => {
       const region = (process.env.AZURE_SPEECH_REGION || '').trim();
@@ -429,7 +447,7 @@ async function startServer() {
               'X-Microsoft-OutputFormat': 'riff-24khz-16bit-mono-pcm',
               'User-Agent': 'vz-games-voiceover',
             },
-            body: buildAzureSsml(validated.text, validated.lang),
+            body: buildAzureSsml(validated.text, validated.lang, validated.voiceGender),
             signal: controller.signal,
           }
         );
@@ -448,11 +466,13 @@ async function startServer() {
       const ai = getGeminiTtsServerClient();
       if (!ai) return null;
       const modelsToTry = [TTS_MODEL_NAME, TTS_FALLBACK_MODEL_NAME];
+      const geminiVoiceName = getGeminiVoiceName(validated.lang, validated.voiceGender);
+      const genderHint = validated.voiceGender === 'male' ? 'male' : 'female';
       for (const modelName of modelsToTry) {
         const attempts: Array<Record<string, unknown>> = [
           {
             text: validated.text,
-            speechMetadata: { style: profile.geminiStylePrompt },
+            speechMetadata: { style: `${profile.geminiStylePrompt} Natural ${genderHint} speaker.` },
           },
           {
             text: `Speak naturally in ${profile.languageNameEn}: ${validated.text}`,
@@ -468,7 +488,7 @@ async function startServer() {
                 speechConfig: {
                   voiceConfig: {
                     prebuiltVoiceConfig: {
-                      voiceName: profile.geminiVoiceName,
+                      voiceName: geminiVoiceName,
                     },
                   },
                 },
@@ -493,8 +513,16 @@ async function startServer() {
       return null;
     };
 
-    // Bidirectional automatic failover: Azure <-> Gemini
+    // Provider-isolated cache & bidirectional automatic failover: Azure <-> Gemini
     for (const candidate of providerOrder) {
+      const candidateCached = readProviderDiskCache(candidate);
+      if (candidateCached) {
+        wavBuffer = candidateCached;
+        activeProvider = candidate;
+        servedFromCache = true;
+        break;
+      }
+
       const result = candidate === 'azure' ? await synthesizeAzure() : await synthesizeGemini();
       if (result && isValidWavBuffer(result)) {
         wavBuffer = result;
@@ -515,22 +543,26 @@ async function startServer() {
       return;
     }
 
-    try {
-      if (!fs.existsSync(TTS_CACHE_DIR)) {
-        fs.mkdirSync(TTS_CACHE_DIR, { recursive: true });
+    if (!servedFromCache) {
+      const targetCacheFile = resolveProviderCacheFile(activeProvider);
+      try {
+        if (!fs.existsSync(TTS_CACHE_DIR)) {
+          fs.mkdirSync(TTS_CACHE_DIR, { recursive: true });
+        }
+        if (targetCacheFile && targetCacheFile.startsWith(TTS_CACHE_DIR + path.sep)) {
+          fs.writeFileSync(targetCacheFile, wavBuffer);
+        }
+      } catch {
+        // ignore disk cache write failure
       }
-      if (cacheFile.startsWith(TTS_CACHE_DIR + path.sep)) {
-        fs.writeFileSync(cacheFile, wavBuffer);
-      }
-    } catch {
-      // ignore disk cache write failure
     }
 
     res.setHeader('Content-Type', 'audio/wav');
     res.setHeader('Cache-Control', 'public, max-age=604800');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-TTS-Provider', activeProvider);
-    res.setHeader('X-TTS-Cache', 'MISS');
+    res.setHeader('X-TTS-Voice-Gender', validated.voiceGender);
+    res.setHeader('X-TTS-Cache', servedFromCache ? 'HIT' : 'MISS');
     res.send(wavBuffer);
   });
 

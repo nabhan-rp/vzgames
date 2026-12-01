@@ -8,6 +8,7 @@ import {
   RotateCcw,
   Sliders,
   Sparkles,
+  Trash2,
   Volume2,
   VolumeX,
   X,
@@ -24,6 +25,7 @@ import {
   type AudioMixerState,
   type VoiceLanguagePreference,
 } from '../utils/soundEngine';
+import type { VoiceGender } from '../utils/voiceoverTtsPolicy';
 
 interface AudioMixerControlProps {
   lang: Language;
@@ -44,12 +46,22 @@ export function AudioMixerControl({
     typeof window !== 'undefined' ? window.innerWidth < MOBILE_SHEET_BREAKPOINT : false
   );
   const [popoverPos, setPopoverPos] = useState<PopoverPositionResult | null>(null);
+  const [cacheResetNotice, setCacheResetNotice] = useState(false);
 
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const cacheResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     return soundEngine.subscribe((next) => setMixer(next));
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (cacheResetTimerRef.current) {
+        clearTimeout(cacheResetTimerRef.current);
+      }
+    };
   }, []);
 
   const updateLayout = useCallback(() => {
@@ -371,11 +383,101 @@ export function AudioMixerControl({
               onClick={() => {
                 soundEngine.testVoiceover();
               }}
-              className="min-h-[34px] sm:min-h-[30px] px-3 py-1 rounded-lg border border-blue-200 dark:border-blue-800/70 bg-blue-50/70 dark:bg-blue-950/40 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 disabled:opacity-40 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[44px] sm:min-h-[30px] px-3 py-1 rounded-lg border border-blue-200 dark:border-blue-800/70 bg-blue-50/70 dark:bg-blue-950/40 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 disabled:opacity-40 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               {lang === 'id' ? 'Tes Suara' : 'Test Voice'}
             </button>
           </div>
+        </div>
+
+        {/* Voice Character (Female / Male) */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
+              {lang === 'id' ? 'Karakter Suara' : 'Voice Character'}
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              {lang === 'id' ? 'Pilihan narator Wanita / Pria' : 'Female / Male narrator voice'}
+            </div>
+          </div>
+          <div
+            role="group"
+            aria-label={lang === 'id' ? 'Pilih karakter suara' : 'Select voice character'}
+            className="inline-grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-[#171B24] border border-slate-200 dark:border-[#2A3040] shrink-0"
+          >
+            {(['female', 'male'] as VoiceGender[]).map((genderOpt) => {
+              const active = mixer.voiceGender === genderOpt;
+              return (
+                <button
+                  key={genderOpt}
+                  type="button"
+                  data-testid={`audio-voice-gender-${genderOpt}`}
+                  aria-pressed={active}
+                  onClick={() => {
+                    soundEngine.unlock();
+                    soundEngine.setVoiceGender(genderOpt);
+                    soundEngine.testVoiceover();
+                  }}
+                  className={`min-h-[40px] sm:min-h-[26px] px-2.5 py-0.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    active
+                      ? 'bg-white dark:bg-blue-600 text-slate-900 dark:text-white shadow-sm'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {genderOpt === 'female'
+                    ? lang === 'id'
+                      ? 'Wanita'
+                      : 'Female'
+                    : lang === 'id'
+                    ? 'Pria'
+                    : 'Male'}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Clear Voiceover Cache (v1/v2/v3) */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
+              {lang === 'id' ? 'Cache Suara Lokal' : 'Local Voice Cache'}
+            </div>
+            <div
+              data-testid="audio-voice-cache-status"
+              className={`text-[11px] truncate ${
+                cacheResetNotice
+                  ? 'text-blue-700 dark:text-blue-300 font-medium'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              {cacheResetNotice
+                ? lang === 'id'
+                  ? 'Cache dibersihkan · siap muat suara baru'
+                  : 'Cache cleared · ready for fresh audio'
+                : lang === 'id'
+                ? 'Hapus klip lama agar aksen selalu segar'
+                : 'Clear stored clips to refresh voice accent'}
+            </div>
+          </div>
+          <button
+            type="button"
+            data-testid="audio-clear-voice-cache-btn"
+            onClick={() => {
+              soundEngine.unlock();
+              void soundEngine.clearVoiceoverCache().then(() => {
+                setCacheResetNotice(true);
+                if (cacheResetTimerRef.current) clearTimeout(cacheResetTimerRef.current);
+                cacheResetTimerRef.current = setTimeout(() => {
+                  setCacheResetNotice(false);
+                }, 2400);
+              });
+            }}
+            className="min-h-[40px] sm:min-h-[28px] px-2.5 py-1 inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-[#2A3040] bg-slate-50 dark:bg-[#171B24] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Trash2 className="w-3.5 h-3.5 shrink-0" />
+            <span>{lang === 'id' ? 'Reset Cache' : 'Clear Cache'}</span>
+          </button>
         </div>
 
         {mixer.voiceSpeaking && mixer.activeVoiceText && (
@@ -490,7 +592,7 @@ export function AudioMixerControl({
                 aria-modal="true"
                 aria-label={lang === 'id' ? 'Mixer Volume Audio' : 'Audio Volume Mixer'}
                 data-testid="audio-mixer-panel"
-                className="w-full max-w-md rounded-t-2xl bg-white dark:bg-[#13161C] border-t border-x border-slate-200 dark:border-[#232732] shadow-2xl px-4 pt-3 pb-safe-sheet max-h-[85dvh] overflow-y-auto space-y-3"
+                className="w-full max-w-md rounded-t-2xl bg-white dark:bg-[#13161C] border-t border-x border-slate-200 dark:border-[#232732] shadow-2xl px-4 pt-3 pb-safe-sheet max-h-[85dvh] overflow-y-auto overflow-x-hidden space-y-3"
               >
                 {mixerBody}
               </div>

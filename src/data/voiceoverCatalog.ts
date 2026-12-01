@@ -85,7 +85,7 @@ export const VOICEOVER_LANGUAGE_PROFILES: Record<GameLanguage, VoiceoverLanguage
     label: 'Jawa',
     shortLabel: 'JV',
     bcp47Primary: 'jv-ID',
-    bcp47Fallbacks: ['jv', 'id-ID', 'id'],
+    bcp47Fallbacks: ['jv', 'jw-ID', 'jw', 'id-ID', 'id'],
     rate: 0.94,
     pitch: 0.96,
     cadenceHz: [293.66, 329.63, 440.0, 523.25], // Slendro-inspired pentatonic cadence
