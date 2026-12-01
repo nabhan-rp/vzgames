@@ -66,6 +66,19 @@ import {
   validateTranslateBatchRequest,
   validateTtsRequest,
 } from './voiceoverTtsPolicy';
+import {
+  AI_AND_SEARCH_CRAWLERS,
+  BUILTIN_GAMES_CATALOG,
+  VZ_ECOSYSTEM_SERVICES,
+  buildLlmsFullTxt,
+  buildLlmsTxt,
+  buildPortalRootJsonLd,
+  buildRobotsTxt,
+  buildSitemapXml,
+  injectSeoIntoHtmlDocument,
+  resolveLlmsDocumentKind,
+  resolveRouteSeoFromUrl,
+} from './seoManager';
 import { VoiceoverPriorityQueueManager } from './voiceoverQueue';
 import {
   deriveAccountPartitionKey,
@@ -3576,6 +3589,128 @@ test('ttsGenderedVoices & v3CacheIsolation & englishOsVoiceBlock: verifies 10 Az
     soundEngine.resetMixer();
   }
 });
+
+test('seoManager & Edge SSR SEO & AI Crawler Discovery: resolves per-route canonicals, 96-game JSON-LD, crawlable catalog HTML, robots.txt, sitemap.xml, and llms.txt/llvm.txt', () => {
+  // 1. All 96 built-in games are indexed in BUILTIN_GAMES_CATALOG and root JSON-LD
+  assert.equal(BUILTIN_GAMES_CATALOG.length, 96);
+  const rootLd = buildPortalRootJsonLd('games.vz.gay') as {
+    '@graph': Array<Record<string, unknown>>;
+  };
+  const itemListNode = rootLd['@graph'].find((n) => n['@type'] === 'ItemList')!;
+  assert.equal(itemListNode.numberOfItems, 96);
+  assert.equal((itemListNode.itemListElement as unknown[]).length, 96);
+
+  // 2. Per-route SEO resolver produces exact canonicals and robots headers
+  const homeSeo = resolveRouteSeoFromUrl({ url: 'https://games.vz.gay/' });
+  assert.equal(homeSeo.canonicalUrl, 'https://games.vz.gay/');
+  assert.match(homeSeo.xRobotsTag, /index, follow/);
+
+  const gameSeo = resolveRouteSeoFromUrl({ url: 'https://games.vz.gay/play/benteng-nusantara' });
+  assert.equal(gameSeo.canonicalUrl, 'https://games.vz.gay/play/benteng-nusantara');
+  assert.match(gameSeo.title, /Benteng Nusantara/i);
+  assert.ok(gameSeo.jsonLd);
+  assert.equal(gameSeo.jsonLd?.['@type'], 'VideoGame');
+  assert.deepEqual(gameSeo.jsonLd?.inLanguage, ['id', 'en', 'jv', 'su', 'ar']);
+
+  const modSeo = resolveRouteSeoFromUrl({ url: 'https://games.vz.gay/moderation' });
+  assert.equal(modSeo.robots, 'noindex, nofollow');
+  assert.equal(modSeo.xRobotsTag, 'noindex, nofollow');
+
+  const standaloneSeo = resolveRouteSeoFromUrl({ url: 'https://super-orb.game.vz.gay/' });
+  assert.equal(standaloneSeo.activeView, 'standalone_host');
+  assert.equal(standaloneSeo.canonicalUrl, 'https://super-orb.game.vz.gay');
+
+  // 3. SSR HTML Document Injection rewrites canonical, title, JSON-LD, GSC tag, and crawlable 96-game catalog
+  const sampleTemplate = `<!doctype html>
+<html lang="id">
+  <head>
+    <title>Default</title>
+    <meta name="description" content="Default desc" />
+    <meta name="keywords" content="Default kw" />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://games.vz.gay/" />
+    <meta property="og:url" content="https://games.vz.gay/" />
+    <meta property="og:title" content="Default" />
+    <meta property="og:description" content="Default desc" />
+    <meta name="twitter:title" content="Default" />
+    <meta name="twitter:description" content="Default desc" />
+    <script type="application/ld+json">{}</script>
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>`;
+
+  const injected = injectSeoIntoHtmlDocument(sampleTemplate, {
+    url: 'https://games.vz.gay/play/benteng-nusantara',
+    portalDomain: 'games.vz.gay',
+    googleSiteVerification: 'gsc-verify-token-123',
+  });
+  assert.match(
+    injected.html,
+    /<link rel="canonical" href="https:\/\/games\.vz\.gay\/play\/benteng-nusantara" \/>/
+  );
+  assert.match(
+    injected.html,
+    /<meta name="google-site-verification" content="gsc-verify-token-123" \/>/
+  );
+  assert.match(injected.html, /href="\/llms\.txt"/);
+  assert.match(injected.html, /href="\/llms-full\.txt"/);
+  assert.match(injected.html, /id="vz-dynamic-seo-jsonld"/);
+  assert.match(injected.html, /id="vz-ssr-seo-catalog"/);
+  assert.match(injected.html, /"numberOfItems":96/);
+
+  // 4. LLMs & LLVM alias path resolution
+  assert.equal(resolveLlmsDocumentKind('/llms.txt'), 'llms');
+  assert.equal(resolveLlmsDocumentKind('/llvm.txt'), 'llms');
+  assert.equal(resolveLlmsDocumentKind('/.well-known/llms.txt'), 'llms');
+  assert.equal(resolveLlmsDocumentKind('/.well-known/llvm.txt'), 'llms');
+  assert.equal(resolveLlmsDocumentKind('/llms-full.txt'), 'llms-full');
+  assert.equal(resolveLlmsDocumentKind('/llvm-full.txt'), 'llms-full');
+  assert.equal(resolveLlmsDocumentKind('/.well-known/llms-full.txt'), 'llms-full');
+  assert.equal(resolveLlmsDocumentKind('/play/benteng-nusantara'), null);
+
+  // 5. robots.txt, sitemap.xml, llms.txt, and llms-full.txt content completeness
+  const robots = buildRobotsTxt('games.vz.gay');
+  for (const bot of AI_AND_SEARCH_CRAWLERS) {
+    assert.ok(robots.includes(`User-agent: ${bot}`), `robots.txt missing ${bot}`);
+  }
+  assert.ok(robots.includes('Allow: /llms.txt'));
+  assert.ok(robots.includes('Allow: /llvm.txt'));
+  assert.ok(robots.includes('Sitemap: https://games.vz.gay/sitemap.xml'));
+
+  const sitemap = buildSitemapXml({
+    portalDomain: 'games.vz.gay',
+    wildcardDomain: 'game.vz.gay',
+    extraGames: [{ slug: 'roket-mandiri', routingKind: 'standalone', standaloneApproved: true }],
+  });
+  assert.ok(sitemap.includes('<loc>https://games.vz.gay/llms.txt</loc>'));
+  assert.ok(sitemap.includes('<loc>https://games.vz.gay/llms-full.txt</loc>'));
+  assert.ok(sitemap.includes('<loc>https://roket-mandiri.game.vz.gay/</loc>'));
+  for (const g of BUILTIN_GAMES_CATALOG) {
+    assert.ok(
+      sitemap.includes(`<loc>https://games.vz.gay/play/${g.slug}</loc>`),
+      `sitemap.xml missing /play/${g.slug}`
+    );
+  }
+
+  const llms = buildLlmsTxt('games.vz.gay');
+  const llmsFull = buildLlmsFullTxt('games.vz.gay');
+  assert.ok(llms.includes('PT Galeri Langkah Bahagia Yuwana'));
+  assert.ok(llmsFull.includes('PT Galeri Langkah Bahagia Yuwana'));
+  for (const g of BUILTIN_GAMES_CATALOG) {
+    assert.ok(llms.includes(`https://games.vz.gay/play/${g.slug}`), `llms.txt missing ${g.slug}`);
+    assert.ok(
+      llmsFull.includes(`https://games.vz.gay/play/${g.slug}`),
+      `llms-full.txt missing ${g.slug}`
+    );
+  }
+  for (const svc of VZ_ECOSYSTEM_SERVICES) {
+    assert.ok(llms.includes(svc.host), `llms.txt missing ecosystem host ${svc.host}`);
+    assert.ok(llmsFull.includes(svc.host), `llms-full.txt missing ecosystem host ${svc.host}`);
+  }
+});
+
 
 
 

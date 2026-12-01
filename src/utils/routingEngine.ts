@@ -228,6 +228,12 @@ export function buildSandboxedGameDocument(params: {
   html: string;
   css: string;
   js: string;
+  description?: string;
+  canonicalUrl?: string;
+  authorName?: string;
+  category?: string;
+  robots?: string;
+  googleSiteVerification?: string;
   audioAssets?: SandboxAudioAssetInput[];
   extraFiles?: SandboxExtraFileInput[];
   initialMixer?: {
@@ -236,6 +242,48 @@ export function buildSandboxedGameDocument(params: {
   };
 }): string {
   const safeTitle = escapeHtml(params.title || 'VZ Game');
+  const safeDesc = escapeHtml(
+    (
+      params.description ||
+      `${params.title || 'VZ Game'} — Game HTML5 mandiri di ekosistem VZ Games (${PORTAL_HOST} & *.${GAME_WILDCARD_BASE}).`
+    ).slice(0, 240)
+  );
+  const safeCanonical = params.canonicalUrl ? escapeHtml(params.canonicalUrl) : '';
+  const safeRobots = escapeHtml(params.robots || 'index, follow, max-image-preview:large');
+  const safeVerification = (params.googleSiteVerification || '').trim()
+    ? escapeHtml((params.googleSiteVerification || '').trim())
+    : '';
+  const standaloneJsonLd = params.canonicalUrl
+    ? JSON.stringify({
+        '@context': 'https://schema.org',
+        '@type': 'VideoGame',
+        name: params.title || 'VZ Game',
+        description:
+          params.description ||
+          `${params.title || 'VZ Game'} — Game web interaktif di ekosistem VZ Games.`,
+        url: params.canonicalUrl,
+        image: `https://${PORTAL_HOST}/og-cover.png?v=050`,
+        inLanguage: ['id', 'en'],
+        genre: params.category || 'arcade',
+        gamePlatform: ['Web Browser', 'Mobile Web'],
+        applicationCategory: 'GameApplication',
+        operatingSystem: 'All',
+        author: {
+          '@type': 'Person',
+          name: params.authorName || 'VZ Creator',
+        },
+        publisher: {
+          '@type': 'Organization',
+          name: 'PT Galeri Langkah Bahagia Yuwana (galbay)',
+          url: 'https://vz.gay',
+        },
+        offers: {
+          '@type': 'Offer',
+          price: '0',
+          priceCurrency: 'IDR',
+        },
+      }).replace(/<\/script/gi, '<\\/script')
+    : '';
   const embedded = extractStudioProjectManifest(params.js);
   const effectiveExtraFiles = params.extraFiles ?? embedded?.extraFiles ?? [];
   const effectiveAudioAssets = params.audioAssets ?? embedded?.audioAssets ?? [];
@@ -282,7 +330,22 @@ export function buildSandboxedGameDocument(params: {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none';" />
-  <title>${safeTitle}</title>
+  <title>${safeTitle} · VZ Games</title>
+  <meta name="description" content="${safeDesc}" />
+  <meta name="robots" content="${safeRobots}" />
+  <meta name="author" content="${escapeHtml(params.authorName || 'PT Galeri Langkah Bahagia Yuwana (galbay)')}" />${
+    safeVerification
+      ? `\n  <meta name="google-site-verification" content="${safeVerification}" />`
+      : ''
+  }${
+    safeCanonical
+      ? `\n  <link rel="canonical" href="${safeCanonical}" />\n  <meta property="og:type" content="website" />\n  <meta property="og:site_name" content="VZ Games (${PORTAL_HOST})" />\n  <meta property="og:title" content="${safeTitle} · VZ Games" />\n  <meta property="og:description" content="${safeDesc}" />\n  <meta property="og:url" content="${safeCanonical}" />\n  <meta property="og:image" content="https://${PORTAL_HOST}/og-cover.png?v=050" />\n  <meta name="twitter:card" content="summary_large_image" />\n  <meta name="twitter:title" content="${safeTitle} · VZ Games" />\n  <meta name="twitter:description" content="${safeDesc}" />`
+      : ''
+  }${
+    standaloneJsonLd
+      ? `\n  <script type="application/ld+json">${standaloneJsonLd}</script>`
+      : ''
+  }
   <style>
     *, *::before, *::after { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; font-family: system-ui, -apple-system, sans-serif; }

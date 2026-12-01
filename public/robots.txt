@@ -1,0 +1,368 @@
+# VZ Games (games.vz.gay) — Robots & AI Crawler Policy
+# Managed by PT Galeri Langkah Bahagia Yuwana (galbay) · Ecosystem: https://vz.gay
+# LLMs Summary: https://games.vz.gay/llms.txt (alias: https://games.vz.gay/llvm.txt)
+# LLMs Full Reference: https://games.vz.gay/llms-full.txt (alias: https://games.vz.gay/llvm-full.txt)
+# XML Sitemap: https://games.vz.gay/sitemap.xml
+
+User-agent: *
+Allow: /
+Allow: /play/
+Allow: /studio
+Allow: /collections
+Allow: /c/
+Allow: /offline
+Allow: /routing
+Allow: /changelog
+Allow: /legal/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Allow: /.well-known/llms.txt
+Allow: /.well-known/llms-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: Googlebot
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: Googlebot-Image
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: Googlebot-Mobile
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: Google-Extended
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: GoogleOther
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: Google-InspectionTool
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: Bingbot
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: Slurp
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: DuckDuckBot
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: DuckAssistBot
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: Applebot
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: Applebot-Extended
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: GPTBot
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: OAI-SearchBot
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: ChatGPT-User
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: ClaudeBot
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: Claude-Web
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: Claude-SearchBot
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: Claude-User
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: PerplexityBot
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: Perplexity-User
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: Meta-ExternalAgent
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: Meta-ExternalFetcher
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: FacebookExternalHit
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: Twitterbot
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: LinkedInBot
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: Amazonbot
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: CCBot
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: Bytespider
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: cohere-ai
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+User-agent: YouBot
+Allow: /
+Allow: /play/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /llvm.txt
+Allow: /llvm-full.txt
+Disallow: /api/
+Disallow: /moderation
+Disallow: /cloudflare
+
+Sitemap: https://games.vz.gay/sitemap.xml

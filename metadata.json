@@ -1,6 +1,6 @@
 {
   "name": "VZ Games — Portal Mini-Games & Creator Studio (games.vz.gay)",
-  "description": "Portal 21+ mini-games web lintas usia (remaja, dewasa, lansia) di games.vz.gay — mulai dari strategi taktis, tower defense, simulasi kerajaan, hingga teka-teki santai — serta studio kreator HTML5 dengan publikasi otomatis ke *.game.vz.gay berbasis Cloudflare Edge & Auth0 SSO.",
+  "description": "Portal 96+ mini-games web lintas usia (remaja, dewasa, dan lansia) dengan dukungan 5 bahasa (Indonesia, Inggris, Jawa, Sunda, Arab), Voiceover Neural, & Multiplayer Online di games.vz.gay serta studio kreator HTML5 & PWA ke *.game.vz.gay.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

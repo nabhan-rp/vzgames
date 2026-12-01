@@ -94,6 +94,16 @@ import {
   validateTtsRequest,
   type ActiveTtsProviderId,
 } from './src/utils/voiceoverTtsPolicy';
+import {
+  BUILTIN_GAME_BY_SLUG,
+  buildLlmsFullTxt,
+  buildLlmsTxt,
+  buildRobotsTxt,
+  buildSitemapXml,
+  injectSeoIntoHtmlDocument,
+  resolveLlmsDocumentKind,
+  type SitemapExtraGameEntry,
+} from './src/utils/seoManager';
 
 const PORT = Number(process.env.PORT) || 3000;
 const AUTH0_DOMAIN = process.env.AUTH0_DOMAIN || 'accounts.vz.gay';
@@ -799,6 +809,66 @@ async function startServer() {
     );
     return { ...enforced, authorEmail: '' };
   };
+
+  // -------------------------------------------------------------------------
+  // SEO & AI Crawler Discovery Endpoints (robots.txt, sitemap.xml, llms.txt, llms-full.txt + aliases)
+  // -------------------------------------------------------------------------
+  app.get('/robots.txt', (_req, res) => {
+    const portalDomain = process.env.APP_DOMAIN || 'games.vz.gay';
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.setHeader('X-Robots-Tag', 'index, follow');
+    res.send(buildRobotsTxt(portalDomain));
+  });
+
+  app.get(
+    [
+      '/llms.txt',
+      '/llvm.txt',
+      '/.well-known/llms.txt',
+      '/.well-known/llvm.txt',
+      '/llms-full.txt',
+      '/llvm-full.txt',
+      '/.well-known/llms-full.txt',
+      '/.well-known/llvm-full.txt',
+    ],
+    (req, res) => {
+      const portalDomain = process.env.APP_DOMAIN || 'games.vz.gay';
+      const kind = resolveLlmsDocumentKind(req.path);
+      const markdown =
+        kind === 'llms-full' ? buildLlmsFullTxt(portalDomain) : buildLlmsTxt(portalDomain);
+      res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.setHeader('X-Robots-Tag', 'index, follow');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.send(markdown);
+    }
+  );
+
+  app.get('/sitemap.xml', (_req, res) => {
+    const portalDomain = process.env.APP_DOMAIN || 'games.vz.gay';
+    const wildcardDomain = process.env.GAME_WILDCARD_DOMAIN || 'game.vz.gay';
+    const extraGames: SitemapExtraGameEntry[] = store.games
+      .filter((g) => g.status === 'published' && !g.builtinKey)
+      .map((g) => {
+        const sanitized = sanitizePublicGame(g);
+        return {
+          slug: g.slug,
+          routingKind: sanitized?.routingKind || 'mini',
+          standaloneApproved: Boolean(sanitized?.standaloneApproved),
+          updatedAt: g.updatedAt,
+        };
+      });
+    const xml = buildSitemapXml({
+      portalDomain,
+      wildcardDomain,
+      extraGames,
+    });
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=600');
+    res.setHeader('X-Robots-Tag', 'index, follow');
+    res.send(xml);
+  });
 
   app.get('/api/standalone-access', async (req, res) => {
     const actor = await resolveActor(req);
@@ -1988,6 +2058,65 @@ async function startServer() {
   // -------------------------------------------------------------------------
   const httpServer = http.createServer(app);
 
+  const resolveSsrSeoContext = (reqUrl: string, hostHeader?: string) => {
+    const portalDomain = process.env.APP_DOMAIN || 'games.vz.gay';
+    const fullUrl = new URL(reqUrl || '/', `https://${hostHeader || portalDomain}`);
+    const cleanPathname = fullUrl.pathname.replace(/\/+$/, '') || '/';
+    let customGame: GameRecord | null = null;
+    let sharedCollectionTitle: string | null = null;
+
+    if (cleanPathname.startsWith('/play/')) {
+      const rawSlug = decodeURIComponent(cleanPathname.slice('/play/'.length).split('/')[0] || '');
+      const normSlug = normalizeSlug(rawSlug);
+      if (normSlug && !BUILTIN_GAME_BY_SLUG.has(normSlug)) {
+        const found = store.games.find(
+          (g) => g.slug.toLowerCase() === normSlug && g.status !== 'draft'
+        );
+        if (found) {
+          customGame = sanitizePublicGame(found);
+        }
+      }
+    } else if (cleanPathname.startsWith('/c/')) {
+      const code = sanitizeShareCode(
+        decodeURIComponent(cleanPathname.slice('/c/'.length).split('/')[0] || '')
+      );
+      if (code && isValidShareCode(code)) {
+        const foundCol = store.collections.find(
+          (c) => c.shareCode === code && c.visibility === 'public'
+        );
+        if (foundCol) {
+          sharedCollectionTitle = foundCol.title;
+        }
+      }
+    }
+
+    return {
+      fullUrl,
+      portalDomain,
+      customGame,
+      sharedCollectionTitle,
+      hostOverride: fullUrl.searchParams.get('host'),
+      googleSiteVerification: process.env.GOOGLE_SITE_VERIFICATION,
+    };
+  };
+
+  const isHtmlNavigationPath = (pathname: string): boolean => {
+    if (
+      pathname.startsWith('/api/') ||
+      pathname.startsWith('/@') ||
+      pathname.startsWith('/src/') ||
+      pathname.startsWith('/node_modules/') ||
+      pathname.startsWith('/assets/')
+    ) {
+      return false;
+    }
+    const lastSegment = pathname.split('/').pop() || '';
+    if (lastSegment.includes('.')) {
+      return false;
+    }
+    return true;
+  };
+
   if (process.env.NODE_ENV !== 'production') {
     const disableHmr = process.env.DISABLE_HMR === 'true';
     const vite = await createViteServer({
@@ -2018,12 +2147,56 @@ async function startServer() {
       });
     }
 
+    // Intercept SPA HTML page routes in dev to inject SSR SEO tags & X-Robots-Tag header
+    app.use(async (req, res, next) => {
+      if ((req.method !== 'GET' && req.method !== 'HEAD') || !isHtmlNavigationPath(req.path)) {
+        next();
+        return;
+      }
+      try {
+        const templatePath = path.resolve(process.cwd(), 'index.html');
+        const rawTemplate = fs.readFileSync(templatePath, 'utf-8');
+        const ctx = resolveSsrSeoContext(req.originalUrl, req.headers.host);
+        const { html: seoInjectedHtml, routeSeo } = injectSeoIntoHtmlDocument(rawTemplate, {
+          url: ctx.fullUrl,
+          hostOverride: ctx.hostOverride,
+          customGame: ctx.customGame,
+          sharedCollectionTitle: ctx.sharedCollectionTitle,
+          portalDomain: ctx.portalDomain,
+          googleSiteVerification: ctx.googleSiteVerification,
+        });
+        const transformedHtml = await vite.transformIndexHtml(req.originalUrl, seoInjectedHtml);
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('X-Robots-Tag', routeSeo.xRobotsTag);
+        res.status(200).send(transformedHtml);
+      } catch (err) {
+        next(err);
+      }
+    });
+
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.resolve(distDir, 'index.html'));
+    const distIndexPath = path.resolve(distDir, 'index.html');
+    app.use(express.static(distDir, { index: false }));
+    app.get('*', (req, res) => {
+      try {
+        const rawTemplate = fs.readFileSync(distIndexPath, 'utf-8');
+        const ctx = resolveSsrSeoContext(req.originalUrl, req.headers.host);
+        const { html, routeSeo } = injectSeoIntoHtmlDocument(rawTemplate, {
+          url: ctx.fullUrl,
+          hostOverride: ctx.hostOverride,
+          customGame: ctx.customGame,
+          sharedCollectionTitle: ctx.sharedCollectionTitle,
+          portalDomain: ctx.portalDomain,
+          googleSiteVerification: ctx.googleSiteVerification,
+        });
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('X-Robots-Tag', routeSeo.xRobotsTag);
+        res.status(200).send(html);
+      } catch {
+        res.sendFile(distIndexPath);
+      }
     });
   }
 

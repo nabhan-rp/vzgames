@@ -11,10 +11,18 @@ interface BrandFooterProps {
 const ECOSYSTEM_LINKS = [
   { label: 'vz.gay', href: 'https://vz.gay' },
   { label: 'play.vz.gay', href: 'https://play.vz.gay' },
+  { label: 'search.vz.gay', href: 'https://search.vz.gay' },
   { label: 'desk.vz.gay', href: 'https://desk.vz.gay' },
-  { label: 'builder.vz.gay', href: 'https://builder.vz.gay' },
   { label: 'mail.vz.gay', href: 'https://mail.vz.gay' },
+  { label: 'links.vz.gay', href: 'https://links.vz.gay' },
   { label: 'files.vz.gay', href: 'https://files.vz.gay' },
+  { label: 'builder.vz.gay', href: 'https://builder.vz.gay' },
+  { label: 'go-blog.vz.gay', href: 'https://go-blog.vz.gay' },
+  { label: 'ai.vz.gay', href: 'https://ai.vz.gay' },
+  { label: 'codeplace.vz.gay', href: 'https://codeplace.vz.gay' },
+  { label: 'app.vz.gay', href: 'https://app.vz.gay' },
+  { label: 'wonderplace.vz.gay', href: 'https://wonderplace.vz.gay' },
+  { label: 'accounts.vz.gay', href: 'https://accounts.vz.gay' },
 ];
 
 export function BrandFooter({
@@ -110,6 +118,35 @@ export function BrandFooter({
             >
               {t.footer.changelog}
             </button>
+            <div className="pt-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+              <a
+                href="/sitemap.xml"
+                className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
+              >
+                sitemap.xml
+              </a>
+              <span aria-hidden="true">·</span>
+              <a
+                href="/llms.txt"
+                className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
+              >
+                llms.txt
+              </a>
+              <span aria-hidden="true">·</span>
+              <a
+                href="/llms-full.txt"
+                className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
+              >
+                llms-full.txt
+              </a>
+              <span aria-hidden="true">·</span>
+              <a
+                href="/robots.txt"
+                className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
+              >
+                robots.txt
+              </a>
+            </div>
           </div>
         </div>
       </div>

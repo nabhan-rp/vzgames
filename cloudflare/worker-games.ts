@@ -101,6 +101,16 @@ import {
   validateTtsRequest,
   type ActiveTtsProviderId,
 } from '../src/utils/voiceoverTtsPolicy';
+import {
+  BUILTIN_GAME_BY_SLUG,
+  buildLlmsFullTxt,
+  buildLlmsTxt,
+  buildRobotsTxt,
+  buildSitemapXml,
+  injectSeoIntoHtmlDocument,
+  resolveLlmsDocumentKind,
+  type SitemapExtraGameEntry,
+} from '../src/utils/seoManager';
 
 const workerTtsHealthTracker = new TtsProviderHealthTracker(60_000);
 
@@ -181,6 +191,7 @@ export interface WorkerEnv {
   GEMINI_API_KEY?: string;
   AZURE_SPEECH_KEY?: string;
   AZURE_SPEECH_REGION?: string;
+  GOOGLE_SITE_VERIFICATION?: string;
 }
 
 interface VerifiedAuthUser {
@@ -394,18 +405,30 @@ export default {
       return new Response(null, { status: 204, headers: buildPublicCorsHeaders(request) });
     }
 
-    // 1. SEO endpoints (robots.txt & sitemap.xml)
+    // 1. SEO & AI Crawler Discovery endpoints (robots.txt, llms.txt, llms-full.txt, llvm.txt aliases)
     if (url.pathname === '/robots.txt') {
-      const body = [
-        'User-agent: *',
-        'Allow: /',
-        'Disallow: /api/',
-        'Disallow: /cloudflare',
-        'Disallow: /moderation',
-        `Sitemap: https://${env.APP_DOMAIN || 'games.vz.gay'}/sitemap.xml`,
-      ].join('\n');
-      return new Response(body, {
-        headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' },
+      const portalDomain = env.APP_DOMAIN || 'games.vz.gay';
+      return new Response(buildRobotsTxt(portalDomain), {
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'public, max-age=3600',
+          'X-Robots-Tag': 'index, follow',
+        },
+      });
+    }
+
+    const llmsKind = resolveLlmsDocumentKind(url.pathname);
+    if (llmsKind && (request.method === 'GET' || request.method === 'HEAD')) {
+      const portalDomain = env.APP_DOMAIN || 'games.vz.gay';
+      const markdown =
+        llmsKind === 'llms-full' ? buildLlmsFullTxt(portalDomain) : buildLlmsTxt(portalDomain);
+      return new Response(request.method === 'HEAD' ? null : markdown, {
+        headers: {
+          'Content-Type': 'text/markdown; charset=utf-8',
+          'Cache-Control': 'public, max-age=3600',
+          'X-Robots-Tag': 'index, follow',
+          'Access-Control-Allow-Origin': '*',
+        },
       });
     }
 
@@ -868,63 +891,71 @@ export default {
     }
 
     if (url.pathname === '/sitemap.xml') {
-      const base = `https://${env.APP_DOMAIN || 'games.vz.gay'}`;
-      const urls = [
-        `${base}/`,
-        `${base}/studio`,
-        `${base}/offline`,
-        `${base}/routing`,
-        `${base}/changelog`,
-        `${base}/legal/terms`,
-        `${base}/legal/privacy`,
-        `${base}/legal/storage`,
-        `${base}/legal/abuse`,
-        ...Array.from(ALLOWED_BUILTIN_KEYS).map((slug) => `${base}/play/${slug}`),
-      ];
+      const portalDomain = env.APP_DOMAIN || 'games.vz.gay';
+      const wildcardDomain = env.GAME_WILDCARD_DOMAIN || 'game.vz.gay';
+      const extraGames: SitemapExtraGameEntry[] = [];
       if (env.GAMES_DB) {
         try {
           const whitelist = await loadStandaloneWhitelist(env);
           const rows = await env.GAMES_DB.prepare(
-            "SELECT slug, routing_kind, author_id, author_email FROM games WHERE status = 'published' ORDER BY updated_at DESC LIMIT 200"
-          ).all<{ slug: string; routing_kind: string; author_id: string; author_email: string }>();
+            "SELECT slug, routing_kind, author_id, author_email, updated_at FROM games WHERE status = 'published' ORDER BY updated_at DESC LIMIT 200"
+          ).all<{
+            slug: string;
+            routing_kind: string;
+            author_id: string;
+            author_email: string;
+            updated_at?: string;
+          }>();
           for (const row of rows.results) {
             const approved = isGameAuthorStandaloneApproved(
               { authorId: row.author_id || '', authorEmail: row.author_email || '' },
               getAdminOwnerEmail(env),
               whitelist
             );
-            const loc =
-              row.routing_kind === 'standalone' && approved
-                ? `https://${row.slug}.${env.GAME_WILDCARD_DOMAIN || 'game.vz.gay'}/`
-                : `${base}/play/${row.slug}`;
-            if (!urls.includes(loc)) urls.push(loc);
+            extraGames.push({
+              slug: row.slug,
+              routingKind: row.routing_kind === 'standalone' ? 'standalone' : 'mini',
+              standaloneApproved: approved,
+              updatedAt: row.updated_at,
+            });
           }
         } catch {
           // Use baseline URLs if D1 not yet initialized
         }
       }
-      const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
-        .map((loc) => `  <url><loc>${loc}</loc></url>`)
-        .join('\n')}\n</urlset>`;
+      const xml = buildSitemapXml({
+        portalDomain,
+        wildcardDomain,
+        extraGames,
+      });
       return new Response(xml, {
-        headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=600' },
+        headers: {
+          'Content-Type': 'application/xml; charset=utf-8',
+          'Cache-Control': 'public, max-age=600',
+          'X-Robots-Tag': 'index, follow',
+        },
       });
     }
 
-    // 2. Standalone *.game.vz.gay Sub-Subdomain Runtime (Isolated Origin + Strict CSP)
+    // 2. Standalone *.game.vz.gay Sub-Subdomain Runtime (Isolated Origin + Strict CSP + SEO Metadata)
     if (hostContext.mode === 'standalone_game' && hostContext.gameSlug && !url.pathname.startsWith('/api/')) {
       const slug = normalizeSlug(hostContext.gameSlug);
+      const wildcardDomain = env.GAME_WILDCARD_DOMAIN || 'game.vz.gay';
       if (env.GAMES_DB) {
         try {
           const whitelist = await loadStandaloneWhitelist(env);
           const row = await env.GAMES_DB.prepare(
-            "SELECT slug, title, author_id, author_email, external_subdomain_url, r2_bundle_key, source_html, source_css, source_js, status FROM games WHERE slug = ? AND routing_kind = 'standalone' AND status != 'draft' LIMIT 1"
+            "SELECT slug, title, subtitle, description, category, author_id, author_name, author_email, external_subdomain_url, r2_bundle_key, source_html, source_css, source_js, status FROM games WHERE slug = ? AND routing_kind = 'standalone' AND status != 'draft' LIMIT 1"
           )
             .bind(slug)
             .first<{
               slug: string;
               title: string;
+              subtitle?: string;
+              description?: string;
+              category?: string;
               author_id: string;
+              author_name?: string;
               author_email: string;
               external_subdomain_url: string | null;
               r2_bundle_key: string | null;
@@ -964,11 +995,23 @@ export default {
             }
 
             if (html || js) {
-              const doc = buildSandboxedGameDocument({ title: row.title, html, css, js });
+              const canonicalStandaloneUrl = `https://${row.slug}.${wildcardDomain}/`;
+              const doc = buildSandboxedGameDocument({
+                title: row.title,
+                description: row.description || row.subtitle,
+                canonicalUrl: canonicalStandaloneUrl,
+                authorName: row.author_name || 'VZ Creator',
+                category: row.category || 'arcade',
+                googleSiteVerification: env.GOOGLE_SITE_VERIFICATION,
+                html,
+                css,
+                js,
+              });
               return new Response(doc, {
                 headers: {
                   'Content-Type': 'text/html; charset=utf-8',
                   'X-Content-Type-Options': 'nosniff',
+                  'X-Robots-Tag': 'index, follow, max-image-preview:large',
                   'Referrer-Policy': 'no-referrer',
                   'Content-Security-Policy':
                     "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; frame-ancestors 'self' https://games.vz.gay https://play.vz.gay;",
@@ -980,7 +1023,6 @@ export default {
           // Fall through safely to SPA view
         }
       }
-      return env.ASSETS.fetch(request);
     }
 
     // 2b. Cloudflare Durable Objects Multiplayer WebSocket Upgrade (/ws/multiplayer?room=CODE)
@@ -2647,7 +2689,70 @@ export default {
       return json({ error: 'API endpoint not found.' }, 404);
     }
 
-    return env.ASSETS.fetch(request);
+    const assetResponse = await env.ASSETS.fetch(request);
+    const contentType = (assetResponse.headers.get('content-type') || '').toLowerCase();
+    if (!contentType.includes('text/html') || (request.method !== 'GET' && request.method !== 'HEAD')) {
+      return assetResponse;
+    }
+
+    // Dynamic Edge SSR SEO Injection for all HTML routes (/, /play/:slug, /studio, /c/:code, etc.)
+    try {
+      const portalDomain = env.APP_DOMAIN || 'games.vz.gay';
+      const cleanPathname = url.pathname.replace(/\/+$/, '') || '/';
+      let customGame: GameRecord | null = null;
+      let sharedCollectionTitle: string | null = null;
+
+      if (cleanPathname.startsWith('/play/') && env.GAMES_DB) {
+        const rawSlug = decodeURIComponent(cleanPathname.slice('/play/'.length).split('/')[0] || '');
+        const normSlug = normalizeSlug(rawSlug);
+        if (normSlug && !BUILTIN_GAME_BY_SLUG.has(normSlug)) {
+          const row = await env.GAMES_DB.prepare(
+            "SELECT * FROM games WHERE slug = ? AND status != 'draft' LIMIT 1"
+          )
+            .bind(normSlug)
+            .first<Record<string, unknown>>();
+          if (row) {
+            const whitelist = await loadStandaloneWhitelist(env);
+            customGame = sanitizePublicWorkerGame(row, env, whitelist);
+          }
+        }
+      } else if (cleanPathname.startsWith('/c/') && env.GAMES_DB) {
+        const shareCode = sanitizeShareCode(
+          decodeURIComponent(cleanPathname.slice('/c/'.length).split('/')[0] || '')
+        );
+        if (shareCode && isValidShareCode(shareCode)) {
+          const colRow = await env.GAMES_DB.prepare(
+            "SELECT title FROM game_collections WHERE share_code = ? AND visibility = 'public' LIMIT 1"
+          )
+            .bind(shareCode)
+            .first<{ title?: string }>();
+          if (colRow?.title) {
+            sharedCollectionTitle = colRow.title;
+          }
+        }
+      }
+
+      const rawHtml = await assetResponse.text();
+      const { html, routeSeo } = injectSeoIntoHtmlDocument(rawHtml, {
+        url,
+        hostOverride: url.searchParams.get('host'),
+        customGame,
+        sharedCollectionTitle,
+        portalDomain,
+        googleSiteVerification: env.GOOGLE_SITE_VERIFICATION,
+      });
+
+      const headers = new Headers(assetResponse.headers);
+      headers.set('Content-Type', 'text/html; charset=utf-8');
+      headers.set('X-Robots-Tag', routeSeo.xRobotsTag);
+
+      return new Response(request.method === 'HEAD' ? null : html, {
+        status: assetResponse.status,
+        headers,
+      });
+    } catch {
+      return assetResponse;
+    }
   },
 };
 

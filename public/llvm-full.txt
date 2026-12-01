@@ -1,0 +1,1007 @@
+# VZ Games — Referensi Teknis & Katalog Lengkap (games.vz.gay / *.game.vz.gay)
+
+> Dokumen ini (`https://games.vz.gay/llms-full.txt`, juga tersedia di `https://games.vz.gay/llvm-full.txt` dan `https://games.vz.gay/.well-known/llms-full.txt`) adalah referensi teknis menyeluruh untuk mesin pencari, asisten AI, dan crawler LLM mengenai arsitektur, katalog 96 game, sistem multibahasa, multiplayer real-time, dan integrasi ekosistem **VZ Games** di bawah **PT Galeri Langkah Bahagia Yuwana (galbay)**.
+
+---
+
+## 1. Ikhtisar Arsitektur & Infrastruktur Edge
+- **Domain Utama Portal**: `https://games.vz.gay`
+- **Subdomain Game Mandiri (Wildcard)**: `https://<slug>.game.vz.gay`
+- **Direktori Ekosistem Terkait**: `https://play.vz.gay` (VZ Play) & `https://vz.gay` (Portal Utama)
+- **Pengelola Resmi**: PT Galeri Langkah Bahagia Yuwana (`galbay`)
+- **Versi Rilis**: `v0.9.6-beta.3`
+- **Stack Infrastruktur Cloudflare**:
+  - **Cloudflare Worker Edge**: Menangani perutean multi-host (`games.vz.gay` vs `*.game.vz.gay`), injeksi SEO SSR per-rute, proxy TTS & terjemahan, serta API katalog publik.
+  - **Cloudflare D1 (`GAMES_DB`)**: Penyimpanan relasional untuk game komunitas, papan skor (leaderboard), koleksi playlist publik (`/c/<kode>`), favorit, riwayat bermain, laporan penyalahgunaan, dan daftar putih (whitelist) subdomain mandiri.
+  - **Cloudflare KV (`GAMES_KV`)**: Cache resolusi host cepat untuk subdomain `*.game.vz.gay`.
+  - **Cloudflare R2 (`GAMES_R2`)**: Penyimpanan bundle kode sumber game kreator (`HTML/CSS/JS` + aset audio) serta cache bersama (shared edge cache) untuk audio voiceover WAV (`tts-cache/v3/*.wav`) dan kamus terjemahan 5 bahasa (`i18n-cache/v1/*.json`).
+  - **Cloudflare Durable Objects (`GAME_ROOMS` / `MultiplayerRoomDO`)**: Server WebSocket otoritatif untuk ruang permainan multiplayer real-time (2 hingga 8 pemain).
+  - **Autentikasi SSO Terpadu**: Terhubung dengan `https://accounts.vz.gay` (`myaccount.vz.gay`) untuk penerbitan game di Creator Studio, pembuatan ruang Host Multiplayer Online, dan sinkronisasi koleksi lintas perangkat.
+
+---
+
+## 2. Sistem 5 Bahasa & Hybrid Neural Voiceover TTS
+Seluruh **96 mini-game bawaan** di dalam rute `https://games.vz.gay/play/<slug>` mendukung penuh 5 bahasa baik untuk teks antarmuka dalam game maupun sulih suara (voiceover):
+1. **Bahasa Indonesia (`id` / `id-ID`)**:
+   - Suara Azure Neural: `id-ID-GadisNeural` (Wanita) & `id-ID-ArdiNeural` (Pria)
+   - Suara Gemini TTS: `Kore` (Wanita) & `Puck` (Pria)
+2. **English (`en` / `en-US`)**:
+   - Suara Azure Neural: `en-US-JennyNeural` (Wanita) & `en-US-GuyNeural` (Pria)
+   - Suara Gemini TTS: `Zephyr` (Wanita) & `Puck` (Pria)
+3. **Basa Jawa (`jv` / `jv-ID` / `jw-ID`)**:
+   - Suara Azure Neural: `jv-ID-SitiNeural` (Wanita) & `jv-ID-DimasNeural` (Pria)
+   - Suara Gemini TTS: `Leda` (Wanita) & `Charon` (Pria)
+4. **Basa Sunda (`su` / `su-ID`)**:
+   - Suara Azure Neural: `su-ID-TutiNeural` (Wanita) & `su-ID-JajangNeural` (Pria)
+   - Suara Gemini TTS: `Aoede` (Wanita) & `Orus` (Pria)
+5. **Bahasa Arab (`ar` / `ar-SA`, RTL)**:
+   - Suara Azure Neural: `ar-SA-ZariyahNeural` (Wanita) & `ar-SA-HamedNeural` (Pria)
+   - Suara Gemini TTS: `Aoede` (Wanita) & `Fenrir` (Pria)
+
+### Mekanisme Failover & Cache Audio (`POST /api/voiceover/tts`)
+- **Isolasi Cache v3**: Kunci cache SHA-256 memisahkan provider (`azure` vs `gemini`) dan karakter suara (`female` vs `male`) agar aksen tidak pernah bercampur.
+- **Bidirectional Failover**: Jika Azure Speech dan Gemini API Key keduanya dikonfigurasi, sistem memantau kesehatan tiap layanan (`TtsProviderHealthTracker`) dan otomatis beralih tanpa jeda jika salah satu layanan mengalami gangguan atau kuota habis.
+- **Pemutaran Web Audio API**: Audio WAV (24 kHz, 16-bit mono PCM RIFF) didekode melalui `AudioContext.decodeAudioData` sehingga bebas dari pemblokiran autoplay pada Chrome Android dan PWA.
+- **Perlindungan Logat Lokal**: Pada fallback `window.speechSynthesis`, sistem memblokir suara OS berbahasa Inggris (`en-*`) agar tidak pernah membacakan teks bahasa Indonesia, Jawa, Sunda, atau Arab.
+
+---
+
+## 3. Spesifikasi Lengkap 96 Mini-Game Bawaan VZ Games
+
+### Kategori: Kata & Bahasa (5 Bahasa) (`word_language` — 8 Game)
+
+#### 1. Kata Nusantara (Archipelago Wordle)
+- **Slug & URL Kanonikal**: `kata-nusantara` -> https://games.vz.gay/play/kata-nusantara
+- **Ringkasan ID**: Tebak kata 5 huruf berbahasa Indonesia & Inggris dengan petunjuk semantik — Latih perbendaharaan kata dan deduksi logis lewat teka-teki 5 huruf harian maupun bebas. Dirancang dengan ubin kontras tinggi yang nyaman dibaca remaja, dewasa, hingga lansia.
+- **Kategori**: `word_language` (Kata & Bahasa (5 Bahasa)) · **Segmen Usia**: `all_ages, adults, seniors` · **Versi**: `1.2.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Tebak kata rahasia 5 huruf dalam 6 percobaan.
+- **Guide & Rules (EN)**: Guess the secret 5-letter word in 6 attempts.
+
+#### 2. Teka-Teki Silang Mini (Daily Mini Crossword)
+- **Slug & URL Kanonikal**: `tts-mini` -> https://games.vz.gay/play/tts-mini
+- **Ringkasan ID**: 3 edisi TTS 7×7 berbahasa Indonesia lengkap dengan keyboard layar & bantuan huruf — Isi kata mendatar dan menurun dari petunjuk santai bertema alam, keseharian, dan sains. Dirancang dengan kotak besar dan tombol buka 1 huruf saat menemui kebuntuan.
+- **Kategori**: `word_language` (Kata & Bahasa (5 Bahasa)) · **Segmen Usia**: `all_ages, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Isi kata mendatar dan menurun berdasarkan petunjuk ringkas.
+- **Guide & Rules (EN)**: Fill across and down words from concise clues.
+
+#### 3. Susun Kata Ceria (Word Scramble Ladder)
+- **Slug & URL Kanonikal**: `tangga-kata-ceria` -> https://games.vz.gay/play/tangga-kata-ceria
+- **Ringkasan ID**: Eja kata seru ramah anak & remaja cukup dengan mengetuk huruf acak beserta petunjuk emoji & kategori — Asah kosakata bahasa Indonesia maupun Inggris tanpa perlu mengetik. Ketuk ubin huruf berwarna untuk menyusun kata dari petunjuk emoji dan bangun rantai skor beruntun.
+- **Kategori**: `word_language` (Kata & Bahasa (5 Bahasa)) · **Segmen Usia**: `kids, teens, all_ages` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Susun huruf acak menjadi kata yang tepat untuk naik tingkat.
+- **Guide & Rules (EN)**: Unscramble letters into the right word to climb stages.
+
+#### 4. Balap Ketik Kilat (2–6P) (Lightning Typing Race)
+- **Slug & URL Kanonikal**: `balap-ketik-cepat` -> https://games.vz.gay/play/balap-ketik-cepat
+- **Ringkasan ID**: Lintasan balap ketik kalimat Nusantara real-time 2–6 pemain dengan pelacak progres langsung — Ketik kalimat bertema Nusantara secepat dan seakurat mungkin untuk melajukan mobil balapmu ke garis finis! Mendukung multi-user 2 hingga 6 pembalap secara real-time melalui Room Kode Akses maupun latihan melawan Bot.
+- **Kategori**: `word_language` (Kata & Bahasa (5 Bahasa)) · **Segmen Usia**: `all_ages, kids, teens, adults` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 6P)
+- **Panduan & Aturan (ID)**: Ketik kalimat akurat dengan kecepatan WPM tertinggi hingga garis finis.
+- **Guide & Rules (EN)**: Type sentences accurately at top WPM speed to reach the finish line.
+
+#### 5. Sambung Kata Kilat (2–6P) (Quick Word Chain)
+- **Slug & URL Kanonikal**: `rantai-kata-duel` -> https://games.vz.gay/play/rantai-kata-duel
+- **Ringkasan ID**: Triple Mode Bahasa: estafet kata berawalan huruf terakhir kata sebelumnya — Solo, Lokal & Online — Sambung rantai kata Nusantara! Setiap kata baru wajib dimulai dengan huruf terakhir dari kata sebelumnya. Ketik kata sendiri atau gunakan rekomendasi cepat di mode Solo vs Bot, Lokal, maupun Online Room 2–6P.
+- **Kategori**: `word_language` (Kata & Bahasa (5 Bahasa)) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 6P)
+- **Panduan & Aturan (ID)**: Lanjutkan kata baru dimulai dari huruf terakhir kata sebelumnya.
+- **Guide & Rules (EN)**: Chain a new word starting with the last letter of the previous word.
+
+#### 6. Jembatan 5 Bahasa (ID·EN·JV·SU·AR) (Five-Tongue Word Bridge)
+- **Slug & URL Kanonikal**: `jembatan-lima-bahasa` -> https://games.vz.gay/play/jembatan-lima-bahasa
+- **Ringkasan ID**: Bahasa & Kata · Duel padanan kosakata Nusantara, Inggris, & Arab lintas budaya — Triple Mode 2–6P — Hubungkan makna kosakata lintas 5 bahasa: Indonesia, Inggris, Jawa, Sunda, dan Arab! Setiap babak menampilkan kata dari bahasa lain dan menantang Anda memilih padanan tepatnya dalam bahasa pilihan Anda secara cepat dan akurat.
+- **Kategori**: `word_language` (Kata & Bahasa (5 Bahasa)) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 6P)
+- **Panduan & Aturan (ID)**: Cocokkan kata budaya dari bahasa lain ke padanan yang tepat dalam bahasa pilihan Anda saat ini!
+- **Guide & Rules (EN)**: Match cultural words from another tongue to their exact meaning in your currently selected language!
+
+#### 7. Peribahasa 5 Bangsa (5 Bahasa) (Proverbs of Five Tongues)
+- **Slug & URL Kanonikal**: `peribahasa-lima-basa` -> https://games.vz.gay/play/peribahasa-lima-basa
+- **Ringkasan ID**: Bahasa & Kata · Tebak makna pepatah Indonesia, Jawa, Sunda, Inggris, & Arab — 2–6P — Selami kekayaan kebijaksanaan 5 bahasa! Tebak makna peribahasa "Rukun agawe santosa", "Silih asah silih asih", "Man jadda wajada", hingga "Ilmu padi" bersama hingga 6 pemain.
+- **Kategori**: `word_language` (Kata & Bahasa (5 Bahasa)) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 6P)
+- **Panduan & Aturan (ID)**: Pilih makna bijak atau pelengkap yang tepat untuk 6 peribahasa lintas budaya Indonesia, Inggris, Jawa, Sunda, & Arab.
+- **Guide & Rules (EN)**: Choose the true wisdom meaning for 6 classic proverbs across Indonesian, English, Javanese, Sundanese, & Arabic.
+
+#### 8. Susun Kata Rempah (5 Bahasa) (Bazaar Word Anagram)
+- **Slug & URL Kanonikal**: `susun-aksara-pasar` -> https://games.vz.gay/play/susun-aksara-pasar
+- **Ringkasan ID**: Bahasa & Kata · Anagram 6 babak menyusun ubin huruf dalam ID, EN, Jawa, Sunda, & Arab RTL — 2–6P — Susun ubin huruf acak menjadi kata budaya dan perdagangan yang tepat mengikuti petunjuk! Saat memilih Bahasa Arab, ubin huruf otomatis tampil dalam aksara Arab RTL yang jernih.
+- **Kategori**: `word_language` (Kata & Bahasa (5 Bahasa)) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 6P)
+- **Panduan & Aturan (ID)**: Ketuk huruf acak secara berurutan untuk menyusun kata budaya yang tepat dalam bahasa pilihanmu!
+- **Guide & Rules (EN)**: Tap scrambled letter tiles in order to spell each cultural word in your active language!
+
+---
+
+### Kategori: Memori & Konsentrasi (`memory_focus` — 7 Game)
+
+#### 1. Cari Kata Santai (Relaxed Word Search)
+- **Slug & URL Kanonikal**: `cari-kata` -> https://games.vz.gay/play/cari-kata
+- **Ringkasan ID**: Pencarian kata berhuruf besar dengan sistem bantuan 4 tingkat tanpa batas waktu — Permainan pencarian kata tematik yang ramah mata dengan ubin sentuh besar (>=44px), kontras tinggi, serta bantuan bertahap (huruf, arah, baris, posisi awal) tanpa tekanan timer.
+- **Kategori**: `memory_focus` (Memori & Konsentrasi) · **Segmen Usia**: `all_ages, adults, seniors` · **Versi**: `1.1.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Temukan kata tersembunyi di papan huruf besar yang ramah mata.
+- **Guide & Rules (EN)**: Find hidden words on a large, eye-friendly letter grid.
+
+#### 2. Sandi Memori Pro (Memory Sequence)
+- **Slug & URL Kanonikal**: `sandi-memori` -> https://games.vz.gay/play/sandi-memori
+- **Ringkasan ID**: Latihan memori kerja spasial & urutan nada pentatonik untuk menjaga fokus otak — Perhatikan pola ubin bernada harmonis lalu ulangi urutannya di setiap ronde. Setiap putaran menambah panjang sekuens untuk melatih daya ingat jangka pendek segala usia.
+- **Kategori**: `memory_focus` (Memori & Konsentrasi) · **Segmen Usia**: `all_ages, teens, adults, seniors` · **Versi**: `1.0.2`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Hafalkan urutan warna menyala lalu ulangi polanya dengan tepat.
+- **Guide & Rules (EN)**: Memorize the glowing color sequence and repeat the pattern accurately.
+
+#### 3. Cocok Kartu Satwa Nusantara (Wildlife Memory Match)
+- **Slug & URL Kanonikal**: `cocok-kartu-satwa` -> https://games.vz.gay/play/cocok-kartu-satwa
+- **Ringkasan ID**: Permainan memori edukatif anak & remaja berlevel 3×4, 4×4, hingga 4×5 lengkap dengan fakta satwa — Buka dan cocokkan pasangan kartu satwa kebanggaan Nusantara seperti Komodo, Orangutan, Elang Jawa, hingga Penyu Hijau sambil membuka fakta menarik setiap pasangan ditemukan.
+- **Kategori**: `memory_focus` (Memori & Konsentrasi) · **Segmen Usia**: `kids, teens, all_ages` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Buka dan pasangkan kartu satwa kembar dengan langkah sesedikit mungkin.
+- **Guide & Rules (EN)**: Flip and match twin animal cards in as few moves as possible.
+
+#### 4. Duel Memori Pasangan (2–4P) (Memory Pair Duel)
+- **Slug & URL Kanonikal**: `duel-memori-pasangan` -> https://games.vz.gay/play/duel-memori-pasangan
+- **Ringkasan ID**: Triple Mode Memori: papan 4×4 artefak Nusantara dengan bonus giliran ekstra — Solo, Lokal & Online — Adu daya ingat di papan 4×4! Setiap pasangan kartu artefak yang cocok memberi +100 poin sekaligus giliran ekstra berturut-turut. Mendukung Solo vs Bot Memori, Lokal Pass & Play, dan Online Room 2–4P.
+- **Kategori**: `memory_focus` (Memori & Konsentrasi) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 4P)
+- **Panduan & Aturan (ID)**: Temukan pasangan kartu terbanyak melawan bot atau teman.
+- **Guide & Rules (EN)**: Uncover the most matching card pairs against bot or friends.
+
+#### 5. Pola Gamelan & Oud (5 Bahasa) (Gamelan & Oud Echoes)
+- **Slug & URL Kanonikal**: `pola-gamelan-oud` -> https://games.vz.gay/play/pola-gamelan-oud
+- **Ringkasan ID**: Memori & Fokus · Ulangi melodi sintesis Bonang, Saron, Gong, Oud, Qanun & Darbuka — 5 Bahasa & Triple Mode — Latih daya ingat audio-visual melalui perpaduan nada pentatonik Gamelan dan tangga nada Hijaz Oud! Dengarkan rangkaian nada yang semakin panjang di tiap babak dan mainkan ulang dengan tepat.
+- **Kategori**: `memory_focus` (Memori & Konsentrasi) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 4P)
+- **Panduan & Aturan (ID)**: Dengarkan & ingat urutan nada Gamelan–Oud yang menyala, lalu ulangi urutannya dengan tepat!
+- **Guide & Rules (EN)**: Listen & watch the Gamelan–Oud melody sequence light up, then replay the exact notes in order!
+
+#### 6. Pasangan Motif Tenun (5 Bahasa) (Woven Motif Pairs)
+- **Slug & URL Kanonikal**: `pasangan-motif-tenun` -> https://games.vz.gay/play/pasangan-motif-tenun
+- **Ringkasan ID**: Memori & Fokus · Cocokkan 8 pasang motif Batik Parang, Songket, Zellige, & Arabesque — 2–4P — Latih daya ingat visual dengan 16 kartu motif kain dan mozaik warisan Nusantara–Timur Tengah! Temukan pasangan identik untuk meraih giliran bonus dan skor tertinggi dalam 5 bahasa.
+- **Kategori**: `memory_focus` (Memori & Konsentrasi) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 4P)
+- **Panduan & Aturan (ID)**: Buka 2 kartu kain warisan (Batik, Songket, Zellige, Tenun) dan temukan semua 8 pasangan yang cocok!
+- **Guide & Rules (EN)**: Flip 2 heritage textile cards (Batik, Songket, Zellige, Ikat) and match all 8 pairs!
+
+#### 7. Peta Bintang Pelaut (5 Bahasa) (Navigator's Star Memory)
+- **Slug & URL Kanonikal**: `jejak-bintang-pelaut` -> https://games.vz.gay/play/jejak-bintang-pelaut
+- **Ringkasan ID**: Memori & Fokus · Hafalkan formasi rasi bintang 4×4 selama 2,5 detik lalu tandai ulang — 2–4P — Asah fokus navigasi bintang para pelaut kuno! Amati rasi bintang yang menyala sebentar di langit malam 4×4, lalu ketuk ulang seluruh bintang dengan tepat di 5 babak menantang.
+- **Kategori**: `memory_focus` (Memori & Konsentrasi) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 4P)
+- **Panduan & Aturan (ID)**: Hafalkan posisi rasi bintang yang menyala di langit 4×4, lalu ketuk ulang seluruh bintangnya dengan tepat!
+- **Guide & Rules (EN)**: Memorize the flashing star constellation on the 4×4 sky chart, then tap every star accurately!
+
+---
+
+### Kategori: Arkade & Refleks Cepat (`arcade_reflex` — 10 Game)
+
+#### 1. Orbit Reflex
+- **Slug & URL Kanonikal**: `neon-orbit` -> https://games.vz.gay/play/neon-orbit
+- **Ringkasan ID**: Arcade kanvas 2D berkecepatan tinggi dengan 3 arketipe rintangan & sistem kombo — Kendalikan wahana pengorbit di jalur konsentris, kumpulkan inti energi, dan hindari Sweeper, Seeker Pulse, serta Orbital Barrier dengan telegraph visual-audio yang presisi.
+- **Kategori**: `arcade_reflex` (Arkade & Refleks Cepat) · **Segmen Usia**: `teens, adults` · **Versi**: `1.4.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Tangkap orb energi biru dan hindari meteor merah di orbit.
+- **Guide & Rules (EN)**: Catch blue energy orbs and dodge red meteors in orbit.
+
+#### 2. Ular Neon (Neon Snake)
+- **Slug & URL Kanonikal**: `ular-neon` -> https://games.vz.gay/play/ular-neon
+- **Ringkasan ID**: Arcade Snake modern dengan 3 pilihan kecepatan, buah bonus emas, & tombol D-Pad — Kendalikan ular neon mengumpulkan energi hijau dan buah bonus emas di kanvas mulus. Pilih kecepatan Santai, Normal, atau Cepat sesuai kenyamanan refleks Anda.
+- **Kategori**: `arcade_reflex` (Arkade & Refleks Cepat) · **Segmen Usia**: `all_ages, teens, adults` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Arahkan ular memakan energi tanpa menabrak dinding atau ekor sendiri.
+- **Guide & Rules (EN)**: Steer the snake to collect energy without hitting walls or yourself.
+
+#### 3. Pemecah Bata (Brick Breaker)
+- **Slug & URL Kanonikal**: `pemecah-bata` -> https://games.vz.gay/play/pemecah-bata
+- **Ringkasan ID**: Brick Breaker 3 level berkecepatan 60fps dengan bata 2-nyawa & power-up papan lebar — Pantulkan bola energi menembus 3 formasi bata penuh warna. Tangkap kapsul WIDE yang jatuh untuk memperlebar papan pantul dan menuntaskan seluruh level.
+- **Kategori**: `arcade_reflex` (Arkade & Refleks Cepat) · **Segmen Usia**: `all_ages, teens, adults` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Pantulkan bola dengan pemukul untuk menghancurkan seluruh bata.
+- **Guide & Rules (EN)**: Bounce the ball with your paddle to break every brick.
+
+#### 4. Balok Jatuh Klasik (Falling Blocks)
+- **Slug & URL Kanonikal**: `balok-jatuh` -> https://games.vz.gay/play/balok-jatuh
+- **Ringkasan ID**: Tetris 10×20 lengkap dengan bayangan jatuh (Ghost Piece), slot Hold, pratinjau Next, & kontrol sentuh HP — Susun 7 bentuk tetromino klasik di papan 10×20 untuk menghapus garis sekaligus meraih bonus Tetris 4-garis. Mendukung keyboard maupun tombol sentuh besar untuk bermain nyaman di ponsel.
+- **Kategori**: `arcade_reflex` (Arkade & Refleks Cepat) · **Segmen Usia**: `all_ages, kids, teens, adults` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Putar dan susun balok jatuh untuk melenyapkan baris penuh.
+- **Guide & Rules (EN)**: Rotate and place falling blocks to clear full rows.
+
+#### 5. Terbang Nusantara (Sky Glider Nusantara)
+- **Slug & URL Kanonikal**: `terbang-nusantara` -> https://games.vz.gay/play/terbang-nusantara
+- **Ringkasan ID**: Arcade refleks satu ketukan 60fps melintasi gerbang langit & mengumpulkan bintang emas — Ketuk layar atau tekan Spasi untuk menjaga pesawat glider Nusantara tetap melayang melewati celah pilar bambu sambil mengumpulkan bintang emas bonus.
+- **Kategori**: `arcade_reflex` (Arkade & Refleks Cepat) · **Segmen Usia**: `all_ages, kids, teens, adults` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Ketuk layar untuk terbang melewati celah pilar setinggi mungkin.
+- **Guide & Rules (EN)**: Tap to glide cleanly through pillar gaps as far as you can.
+
+#### 6. Tangkap Bintang & Buah (Star Catcher)
+- **Slug & URL Kanonikal**: `tangkap-bintang` -> https://games.vz.gay/play/tangkap-bintang
+- **Ringkasan ID**: Game ramah anak & remaja: geser keranjang untuk menangkap bintang & mangga, hindari awan petir — Geser keranjang di layar sentuh atau gunakan tombol panah untuk menangkap bintang dan buah mangga tropis demi kombo skor tertinggi sambil menghindari awan hujan petir.
+- **Kategori**: `arcade_reflex` (Arkade & Refleks Cepat) · **Segmen Usia**: `kids, teens, all_ages` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Gerakkan keranjang untuk menangkap bintang emas dan hindari rintangan.
+- **Guide & Rules (EN)**: Move your basket to catch golden stars and dodge hazards.
+
+#### 7. Tenis Neon 2P (Pong Duel) (Neon Pong Duel)
+- **Slug & URL Kanonikal**: `duel-pong-neon` -> https://games.vz.gay/play/duel-pong-neon
+- **Ringkasan ID**: Arcade kanvas 60fps 2 pemain: vs Bot, Lokal 2P (W/S vs Panah + layar sentuh), & Online 2P — Duel refleks tenis neon cepat pertama meraih 7 poin. Mainkan sendirian melawan Bot, berdua di satu keyboard/tablet dengan zona sentuh kiri-kanan, atau buat Room Online real-time.
+- **Kategori**: `arcade_reflex` (Arkade & Refleks Cepat) · **Segmen Usia**: `all_ages, kids, teens, adults` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 2P)
+- **Panduan & Aturan (ID)**: Pantulkan bola cepat untuk mencetak gol ke sisi lawan.
+- **Guide & Rules (EN)**: Deflect the fast ball to score past your opponent paddle.
+
+#### 8. Rebutan Kubah Neon (2–4P) (Neon Dome Claim)
+- **Slug & URL Kanonikal**: `rebutan-kubah-neon` -> https://games.vz.gay/play/rebutan-kubah-neon
+- **Ringkasan ID**: Triple Mode Arcade: rebut kubah energi 5×5 berpoin tertinggi — Solo vs Bot, Lokal, & Online Room — Arena refleks taktis 5×5! Klaim Inti Emas (+50) dan Kubah Turbo (+35) sebelum direbut lawan sambil menghindari Arus Korslet (-15). Mendukung mode Solo vs Bot AI, Multiplayer Lokal, serta Multiplayer Online via Durable Objects & Kode Akses.
+- **Kategori**: `arcade_reflex` (Arkade & Refleks Cepat) · **Segmen Usia**: `all_ages, kids, teens, adults` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 4P)
+- **Panduan & Aturan (ID)**: Kuasai petak energi bernilai tinggi sebelum lawan mengambilnya.
+- **Guide & Rules (EN)**: Claim high-value energy domes before opponents take them.
+
+#### 9. Lentera Kilat (5 Bahasa) (Lantern Dash Reflex)
+- **Slug & URL Kanonikal**: `lentera-kilat` -> https://games.vz.gay/play/lentera-kilat
+- **Ringkasan ID**: Arcade & Refleks · Tangkap bulan sabit & lentera bazar dengan kombo — ID, EN, Jawa, Sunda & Arab — Duel refleks di bazar malam lintas budaya! Klaim Bulan Sabit Emas (+60) dan Lentera Hangat (+35) untuk membangun kombo poin beruntun sambil menghindari Asap Pekat (-15). Mendukung 5 bahasa (termasuk RTL Arab) serta Triple Mode: Solo vs Bot, Lokal, dan Online Room 2–4P.
+- **Kategori**: `arcade_reflex` (Arkade & Refleks Cepat) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 4P)
+- **Panduan & Aturan (ID)**: Tangkap Bulan Sabit (+60) & Lentera Emas (+35) untuk membangun kombo; hindari Asap Pekat (-15)!
+- **Guide & Rules (EN)**: Catch Golden Crescents (+60) & Warm Lanterns (+35) to build combos; avoid Smoky Wisps (-15)!
+
+#### 10. Layang Angin Senja (5 Bahasa) (Dusk Wind Kite Dash)
+- **Slug & URL Kanonikal**: `layang-angin-senja` -> https://games.vz.gay/play/layang-angin-senja
+- **Ringkasan ID**: Arcade & Refleks · Tangkap pita angin termal (+60) di 4 jalur langit & hindari petir — ID/EN/JV/SU/AR · 2–4P — Adu tangkas menangkap pita angin termal dan pita emas senja di 4 jalur langit sambil menghindari badai petir. Mendukung 5 bahasa in-game (Indonesia, Inggris, Jawa, Sunda, Arab RTL) serta mode Solo vs Bot, Lokal, dan Online Room 2–4P.
+- **Kategori**: `arcade_reflex` (Arkade & Refleks Cepat) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 4P)
+- **Panduan & Aturan (ID)**: Tangkap pita angin termal (+35/+60) di 4 jalur langit dan hindari badai petir (-20)!
+- **Guide & Rules (EN)**: Catch rising thermal ribbons (+35/+60) across 4 sky lanes while dodging lightning squalls (-20)!
+
+---
+
+### Kategori: Strategi & Papan Klasik (`strategy_board` — 14 Game)
+
+#### 1. Taktik 2048+ (Tactics 2048)
+- **Slug & URL Kanonikal**: `taktik-2048` -> https://games.vz.gay/play/taktik-2048
+- **Ringkasan ID**: Strategi penggabungan angka papan 4×4 lengkap dengan fitur batal langkah (Undo) — Susun strategi penggabungan ubin pangkat dua menuju 2048 dan seterusnya. Mendukung tombol arah keyboard (WASD/Panah), tombol navigasi layar, dan 1-langkah Undo.
+- **Kategori**: `strategy_board` (Strategi & Papan Klasik) · **Segmen Usia**: `all_ages, teens, adults` · **Versi**: `1.0.5`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Geser dan gabungkan ubin angka kembar hingga mencapai 2048.
+- **Guide & Rules (EN)**: Slide and merge matching number tiles to reach 2048.
+
+#### 2. Reversi Duel
+- **Slug & URL Kanonikal**: `reversi-duel` -> https://games.vz.gay/play/reversi-duel
+- **Ringkasan ID**: Permainan papan Othello 8×8 melawan bot taktis yang mengincar sudut papan — Apit keping lawan secara horizontal, vertikal, atau diagonal untuk membalik warnanya. Dilengkapi penanda langkah sah yang jelas untuk belajar strategi dari pemula hingga mahir.
+- **Kategori**: `strategy_board` (Strategi & Papan Klasik) · **Segmen Usia**: `all_ages, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Apit keping lawan untuk membaliknya menjadi warna Anda.
+- **Guide & Rules (EN)**: Flank opponent discs to flip them into your color.
+
+#### 3. Catur Mini 5×6 (Mini Chess 6×6)
+- **Slug & URL Kanonikal**: `catur-mini` -> https://games.vz.gay/play/catur-mini
+- **Ringkasan ID**: Duel catur cepat papan 5×6 melawan bot pintar dengan promosi pion otomatis — Versi ringkas catur klasik dengan Raja, Menteri, Benteng, Kuda, dan Pion di papan 5×6. Cocok untuk sesi taktik cepat 5 menit tanpa harus menyelesaikan partai panjang.
+- **Kategori**: `strategy_board` (Strategi & Papan Klasik) · **Segmen Usia**: `all_ages, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Duel catur taktis cepat 6×6 melawan bot atau teman.
+- **Guide & Rules (EN)**: Fast 6×6 tactical chess match against AI bot or a friend.
+
+#### 4. Benteng Nusantara TD (Nusantara Tower Defense)
+- **Slug & URL Kanonikal**: `benteng-nusantara` -> https://games.vz.gay/play/benteng-nusantara
+- **Ringkasan ID**: Strategi Tower Defense 5 gelombang dengan 3 tipe menara, peningkatan level, & 3 arketipe penyerbu — Bangun dan tingkatkan Menara Panah, Meriam Lebur (AoE), serta Menara Kabut Es (Slow) di sepanjang jalur berliku untuk menahan 5 gelombang invasi menuju benteng utama.
+- **Kategori**: `strategy_board` (Strategi & Papan Klasik) · **Segmen Usia**: `all_ages, teens, adults` · **Versi**: `1.1.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Bangun dan tingkatkan menara pertahanan untuk menahan gelombang musuh.
+- **Guide & Rules (EN)**: Build and upgrade defense towers to stop incoming waves.
+
+#### 5. Dam Taktis 8×8 (Tactical Checkers)
+- **Slug & URL Kanonikal**: `dam-taktis` -> https://games.vz.gay/play/dam-taktis
+- **Ringkasan ID**: Permainan papan Draughts / Checkers 8×8 lengkap dengan aturan wajib makan beruntun & promosi Raja Dam — Hadapi bot taktis berpenalaran 2-langkah di papan 8×8. Kuasai teknik lompatan ganda/beruntun dalam satu giliran dan promosikan keping Anda menjadi Raja Dam (♔) yang bebas bergerak ke segala arah diagonal.
+- **Kategori**: `strategy_board` (Strategi & Papan Klasik) · **Segmen Usia**: `all_ages, teens, adults, seniors` · **Versi**: `1.1.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Lompati bidak lawan secara diagonal dan promosikan raja Anda.
+- **Guide & Rules (EN)**: Jump opponent pieces diagonally and crown your kings.
+
+#### 6. Congklak Nusantara (Traditional Congklak)
+- **Slug & URL Kanonikal**: `congklak-nusantara` -> https://games.vz.gay/play/congklak-nusantara
+- **Ringkasan ID**: Permainan papan tradisional 7×2 lubang dengan aturan tebar biji, giliran bonus lumbung, & nembak vs Bot — Lestarikan strategi congklak tradisional Nusantara di layar Anda. Tebar 7 biji dari tiap lubang, raih giliran bonus saat biji terakhir masuk lumbung sendiri, dan lakukan tembakan cerdas untuk menyapu biji lawan.
+- **Kategori**: `strategy_board` (Strategi & Papan Klasik) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Sebar biji congklak untuk mengisi lumbung Anda sebanyak mungkin.
+- **Guide & Rules (EN)**: Sow seeds around the board to fill your home store.
+
+#### 7. Empat Beruntun Taktis (Connect Four)
+- **Slug & URL Kanonikal**: `empat-beruntun` -> https://games.vz.gay/play/empat-beruntun
+- **Ringkasan ID**: Connect 4 papan 7×6 melawan Bot AI Minimax 3 tingkat kesulitan (Santai, Taktis, Master) — Jatuhkan keping warna secara bergantian untuk membentuk 4 garis beruntun secara mendatar, tegak, atau diagonal sambil memblokir jebakan lawan di papan taktis 7×6.
+- **Kategori**: `strategy_board` (Strategi & Papan Klasik) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Jatuhkan keping untuk menyusun 4 warna sejajar terlebih dahulu.
+- **Guide & Rules (EN)**: Drop discs to align 4 of your color in a row first.
+
+#### 8. Gomoku 11×11 (Lima Beruntun) (Gomoku Five-in-a-Row)
+- **Slug & URL Kanonikal**: `gomoku-lima-baris` -> https://games.vz.gay/play/gomoku-lima-baris
+- **Ringkasan ID**: Strategi papan klasik Gobang 11×11 melawan AI pendeteksi ancaman garpu empat-terbuka & tiga-ganda — Bentuk tepat 5 batu berurutan secara mendatar, tegak, atau diagonal di papan 11×11 sebelum Bot AI menutup jalur serangan Anda. Dilengkapi penanda langkah terakhir dan Undo.
+- **Kategori**: `strategy_board` (Strategi & Papan Klasik) · **Segmen Usia**: `all_ages, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Susun 5 batu sejajar secara mendatar, tegak, atau diagonal.
+- **Guide & Rules (EN)**: Place 5 stones in a horizontal, vertical, or diagonal line.
+
+#### 9. Perang Armada Laut 8×8 (Naval Fleet Battle)
+- **Slug & URL Kanonikal**: `perang-armada-laut` -> https://games.vz.gay/play/perang-armada-laut
+- **Ringkasan ID**: Strategi Battleship radar ganda 8×8 dengan 5 kapal perang & Bot AI pemburu target sistematis — Atur posisi 5 armada laut Anda (Kapal Induk, Perusak, Kapal Selam, Fregat, Patroli), lalu bidik radar lawan untuk menenggelamkan seluruh kapal musuh sebelum armada Anda hancur.
+- **Kategori**: `strategy_board` (Strategi & Papan Klasik) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Temukan koordinat kapal musuh dan tenggelamkan seluruh armadanya.
+- **Guide & Rules (EN)**: Locate enemy ship coordinates and sink their entire fleet.
+
+#### 10. Silang Bulat Duel (2P) (Tic-Tac-Toe Duel)
+- **Slug & URL Kanonikal**: `tic-tac-toe-duel` -> https://games.vz.gay/play/tic-tac-toe-duel
+- **Ringkasan ID**: Tic-Tac-Toe 3×3 & 5×5 (4 beruntun) dengan mode vs Bot AI, Lokal 2P, & Room Online WebSocket — Permainan klasik X vs O yang kini mendukung 3 mode sekaligus: lawan Bot Minimax tak terkalahkan, main berdua di satu perangkat, atau buat Kode Room Online 6 huruf untuk duel real-time bersama teman.
+- **Kategori**: `strategy_board` (Strategi & Papan Klasik) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 2P)
+- **Panduan & Aturan (ID)**: Susun simbol X atau O sejajar melawan bot, lokal 2P, atau online.
+- **Guide & Rules (EN)**: Align X or O symbols against AI bot, local 2P, or online.
+
+#### 11. Titik & Kotak Taktis (2P) (Dots & Boxes)
+- **Slug & URL Kanonikal**: `dots-and-boxes` -> https://games.vz.gay/play/dots-and-boxes
+- **Ringkasan ID**: Dots & Boxes 5×5 titik: tutup kotak untuk poin & giliran ekstra — vs Bot, Lokal 2P, & Online Room — Tarik garis antar titik untuk menguasai kotak terbanyak. Setiap kotak yang berhasil ditutup memberi 1 poin dan giliran tambahan! Mendukung duel Online 2P lewat kode room maupun Lokal 2P.
+- **Kategori**: `strategy_board` (Strategi & Papan Klasik) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 2P)
+- **Panduan & Aturan (ID)**: Hubungkan garis untuk menutup kotak dan rebut giliran bonus.
+- **Guide & Rules (EN)**: Connect lines to close boxes and claim bonus turns.
+
+#### 12. Penakluk Teritori 6×6 (2–4P) (Territory Conquest 6×6)
+- **Slug & URL Kanonikal**: `heksagon-penakluk` -> https://games.vz.gay/play/heksagon-penakluk
+- **Ringkasan ID**: Triple Mode Strategi: ekspansi menara & konversi petak lawan di sebelahnya — Solo, Lokal & Online — Kuasai peta 6×6! Setiap menara yang Anda tempatkan akan langsung mengonversi seluruh petak lawan yang bersinggungan menjadi wilayah Anda. Tersedia dalam mode Solo vs Bot Strategos, Lokal Pass & Play, dan Online Room 2–4P.
+- **Kategori**: `strategy_board` (Strategi & Papan Klasik) · **Segmen Usia**: `all_ages, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 4P)
+- **Panduan & Aturan (ID)**: Perluas wilayah kekuasaan Anda di papan strategi 6×6.
+- **Guide & Rules (EN)**: Expand your territory across the 6×6 strategy board.
+
+#### 13. Kafilah Jalur Sutra (5 Bahasa) (Silk Road Caravan)
+- **Slug & URL Kanonikal**: `kafilah-jalur-sutra` -> https://games.vz.gay/play/kafilah-jalur-sutra
+- **Ringkasan ID**: Strategi & Papan · Papan 6×6 berebut Oase, Pelabuhan Rempah, & rantai dagang — 5 Bahasa + RTL Arab — Strategi papan Jalur Sutra 6×6! Rebut Oase (×2) dan Pelabuhan Rempah (+40), bangun rantai kafilah yang saling terhubung, dan kepung pos lawan agar berpindah ke pihak Anda. Lengkap dalam bahasa Indonesia, Inggris, Jawa Krama, Sunda Lemes, dan Arab.
+- **Kategori**: `strategy_board` (Strategi & Papan Klasik) · **Segmen Usia**: `all_ages, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 4P)
+- **Panduan & Aturan (ID)**: Kuasai petak Oase (×2) dan Pelabuhan Rempah (+25). Pos bersebelahan membentuk rantai dagang & merebut pos lawan.
+- **Guide & Rules (EN)**: Claim Oasis tiles (×2) and Spice Ports (+25). Adjacent posts build trade chains and convert flanked rivals.
+
+#### 14. Pion Keraton & Qasr (5 Bahasa) (Palace Keep Conquest)
+- **Slug & URL Kanonikal**: `catur-benteng-keraton` -> https://games.vz.gay/play/catur-benteng-keraton
+- **Ringkasan ID**: Strategi & Papan · Ekspansi papan 5×5 dengan Pengawal, Kesatria perebut petak, & Menara Istana — 2–4P — Strategi papan klasik bernuansa Keraton dan Qasr! Tempatkan Pengawal, Kesatria yang merebut petak lawan di sebelahnya, serta Menara Istana penghasil poin sinergi dalam 5 bahasa dan Triple Mode.
+- **Kategori**: `strategy_board` (Strategi & Papan Klasik) · **Segmen Usia**: `all_ages, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 4P)
+- **Panduan & Aturan (ID)**: Tempatkan Pengawal, Kesatria (rebut petak lawan), atau Menara Istana (bonus tetangga) di papan 5×5.
+- **Guide & Rules (EN)**: Deploy Sentries, Knights (capture adjacent foes), or Citadels (neighbor bonus) on the 5×5 palace grid.
+
+---
+
+### Kategori: Teka-Teki & Logika (`logic_puzzle` — 10 Game)
+
+#### 1. Sudoku Klasik (Classic Sudoku)
+- **Slug & URL Kanonikal**: `sudoku-klasik` -> https://games.vz.gay/play/sudoku-klasik
+- **Ringkasan ID**: Pilihan papan 6×6 ramah lansia dan papan 9×9 klasik dengan deteksi konflik instan — Asah ketajaman logika harian dengan dua ukuran papan: mode Santai 6×6 berhuruf ekstra besar dan mode Klasik 9×9, lengkap dengan sorotan konflik otomatis dan petunjuk pintar.
+- **Kategori**: `logic_puzzle` (Teka-Teki & Logika) · **Segmen Usia**: `all_ages, adults, seniors` · **Versi**: `1.3.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Isi angka 1–9 tanpa berulang di tiap baris, kolom, dan kotak 3×3.
+- **Guide & Rules (EN)**: Fill digits 1–9 without repeats in every row, column, and 3×3 box.
+
+#### 2. Ranjau Logika (Logic Minesweeper)
+- **Slug & URL Kanonikal**: `ranjau-logika` -> https://games.vz.gay/play/ranjau-logika
+- **Ringkasan ID**: Minesweeper klasik berpetak aman di klik pertama dengan mode Santai 8×8 & Klasik 10×10 — Deduksi lokasi ranjau tersembunyi menggunakan petunjuk angka di sekeliling petak. Dilengkapi tombol khusus Mode Buka dan Mode Bendera agar nyaman di ponsel maupun bagi lansia.
+- **Kategori**: `logic_puzzle` (Teka-Teki & Logika) · **Segmen Usia**: `all_ages, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Buka kotak aman menggunakan petunjuk angka dan tandai ranjau.
+- **Guide & Rules (EN)**: Reveal safe tiles using number clues and flag hidden mines.
+
+#### 3. Nonogram Piksel (Pixel Nonogram)
+- **Slug & URL Kanonikal**: `nonogram-piksel` -> https://games.vz.gay/play/nonogram-piksel
+- **Ringkasan ID**: Teka-teki logika angka untuk mengungkap 6 ilustrasi piksel 5×5 & 7×7 — Gunakan petunjuk angka pada setiap baris dan kolom untuk mengisi kotak yang tepat dan menyingkap gambar piksel tersembunyi. Dilengkapi penanda kosong (X) dan bantuan.
+- **Kategori**: `logic_puzzle` (Teka-Teki & Logika) · **Segmen Usia**: `all_ages, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Warnai kotak sesuai petunjuk angka baris dan kolom untuk membentuk gambar.
+- **Guide & Rules (EN)**: Fill grid cells using row and column clues to reveal pixel art.
+
+#### 4. Jaringan Energi Kuantum (Energy Circuit)
+- **Slug & URL Kanonikal**: `jaringan-energi` -> https://games.vz.gay/play/jaringan-energi
+- **Ringkasan ID**: Teka-teki rekayasa sirkuit & aliran daya multi-sektor dengan kalkulasi arus BFS real-time — Putar konduktor lurus, siku, simpang-T, dan persilangan untuk mengalirkan daya dari generator pusat menuju seluruh terminal di 3 sektor reaktor dengan jumlah putaran seefisien mungkin.
+- **Kategori**: `logic_puzzle` (Teka-Teki & Logika) · **Segmen Usia**: `all_ages, teens, adults, seniors` · **Versi**: `1.0.5`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Putar jalur kabel agar seluruh terminal tersambung aliran daya.
+- **Guide & Rules (EN)**: Rotate cable tiles to power every terminal node.
+
+#### 5. Gudang Logika (Sokoban) (Logic Warehouse (Sokoban))
+- **Slug & URL Kanonikal**: `gudang-logika` -> https://games.vz.gay/play/gudang-logika
+- **Ringkasan ID**: 8 level puzzle dorong peti logistik dengan tombol Undo tak terbatas & D-Pad sentuh mobile — Dorong seluruh peti kargo ke titik target gudang tanpa membuat peti terjepit di sudut. Dilengkapi 8 ruangan buatan tangan, perhitungan langkah par, serta fitur Undo tanpa batas.
+- **Kategori**: `logic_puzzle` (Teka-Teki & Logika) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Dorong semua peti kayu tepat ke titik target tanpa terjebak.
+- **Guide & Rules (EN)**: Push every crate onto a target spot without getting stuck.
+
+#### 6. Lampu Logika (Lights Out) (Lights Out 5×5)
+- **Slug & URL Kanonikal**: `lampu-logika` -> https://games.vz.gay/play/lampu-logika
+- **Ringkasan ID**: 8 level puzzle sakelar 5×5 terjamin dapat dipecahkan dengan Undo & petunjuk sel berikutnya — Matikan seluruh lampu pada papan 5×5. Menekan satu sel akan membalik kondisi sel itu beserta 4 tetangganya — rancang urutan sakelar seefisien mungkin.
+- **Kategori**: `logic_puzzle` (Teka-Teki & Logika) · **Segmen Usia**: `all_ages, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Padamkan semua lampu dengan menekan pola silang secara strategis.
+- **Guide & Rules (EN)**: Turn off every light by toggling cross patterns strategically.
+
+#### 7. Pemecah Sandi Logika (2–4P) (Mastermind Codebreaker)
+- **Slug & URL Kanonikal**: `kode-rahasia-master` -> https://games.vz.gay/play/kode-rahasia-master
+- **Ringkasan ID**: Triple Mode Logika: deduksi Mastermind 4 digit sandi rahasia — Solo vs Bot, Lokal & Online Room — Pecahkan kombinasi 4 angka sandi rahasia (1–6) dengan petunjuk jumlah angka Tepat Posisi (Hijau) dan Geser Posisi (Kuning) sebelum lawan berhasil membukanya!
+- **Kategori**: `logic_puzzle` (Teka-Teki & Logika) · **Segmen Usia**: `all_ages, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 4P)
+- **Panduan & Aturan (ID)**: Pecahkan kombinasi 4 warna rahasia memakai petunjuk tepat & posisi.
+- **Guide & Rules (EN)**: Crack the secret 4-color code using exact and color clues.
+
+#### 8. Neraca Timbangan Emas (5 Bahasa) (Golden Balance Scale)
+- **Slug & URL Kanonikal**: `neraca-timbangan-emas` -> https://games.vz.gay/play/neraca-timbangan-emas
+- **Ringkasan ID**: Logika & Teka-Teki · Deduksi bobot 4 guci rempah di neraca kuno — 5 Bahasa + RTL Arab & Triple Mode — Empat guci (A–D) menyimpan bobot rahasia unik 1–6 dirham. Bandingkan piringan Kiri dan Kanan pada neraca emas untuk menganalisis selisih bobot, lalu pecahkan kombinasi pastinya sebelum lawan mendahului Anda!
+- **Kategori**: `logic_puzzle` (Teka-Teki & Logika) · **Segmen Usia**: `all_ages, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 4P)
+- **Panduan & Aturan (ID)**: 4 guci (A–D) menyimpan bobot unik 1–6 dirham. Timbang di piringan Kiri vs Kanan, lalu pecahkan bobot pastinya!
+- **Guide & Rules (EN)**: 4 jars (A–D) hold unique weights 1–6 dirhams. Compare Left vs Right pans, then declare the exact weights!
+
+#### 9. Sandi Astrolab Kuno (5 Bahasa) (Ancient Astrolabe Lock)
+- **Slug & URL Kanonikal**: `gerbang-sandi-astrolab` -> https://games.vz.gay/play/gerbang-sandi-astrolab
+- **Ringkasan ID**: Logika & Teka-Teki · Deduksi 3 cincin astronomi (0–5) dengan petunjuk selisih jumlah — 2–4P — Pecahkan kunci gerbang astrolab kuno! Putar 3 cincin angka 0–5 dan analisis jumlah cincin yang sejajar serta selisih totalnya untuk menjadi peretas sandi pertama dalam 5 bahasa.
+- **Kategori**: `logic_puzzle` (Teka-Teki & Logika) · **Segmen Usia**: `all_ages, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 4P)
+- **Panduan & Aturan (ID)**: Putar 3 cincin Astrolab (Surya, Bulan, Bintang) hingga ketiganya selaras dengan sudut langit rahasia!
+- **Guide & Rules (EN)**: Rotate the 3 brass Astrolabe rings (Sun, Moon, Star) until all 3 match the secret celestial lock!
+
+#### 10. Cermin Cahaya Menara (5 Bahasa) (Lighthouse Mirror Grid)
+- **Slug & URL Kanonikal**: `labirin-cahaya-cermin` -> https://games.vz.gay/play/labirin-cahaya-cermin
+- **Ringkasan ID**: Logika & Teka-Teki · Putar cermin / dan \ di grid 4×4 untuk memantulkan sinar ke permata — 2–4P — Teka-teki optik pemantulan cahaya! Klik petak papan 4×4 untuk memutar cermin miring (/ atau \), arahkan berkas sinar surya melewati prisma bonus menuju permata menara dalam 5 bahasa.
+- **Kategori**: `logic_puzzle` (Teka-Teki & Logika) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 4P)
+- **Panduan & Aturan (ID)**: Pasang atau putar cermin (/ atau \) di petak 4×4 agar sinar emas memantul mencapai Permata Target!
+- **Guide & Rules (EN)**: Place or rotate mirrors (/ or \) on the 4×4 grid to bounce the golden beam into the Target Gem!
+
+---
+
+### Kategori: Edukasi, Sains & Kuis (`education_quiz` — 10 Game)
+
+#### 1. Hitung Cepat (Quick Math Sprint)
+- **Slug & URL Kanonikal**: `hitung-cepat` -> https://games.vz.gay/play/hitung-cepat
+- **Ringkasan ID**: Latihan aritmetika mental dengan mode Santai tanpa timer & Tantangan 60 detik — Jaga ketajaman berhitung sehari-hari lewat soal penjumlahan, pengurangan, perkalian, dan pembagian adaptif dengan tombol angka ekstra besar.
+- **Kategori**: `education_quiz` (Edukasi, Sains & Kuis) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Jawab soal aritmetika cepat untuk membangun kombo skor.
+- **Guide & Rules (EN)**: Solve quick arithmetic problems to build a score streak.
+
+#### 2. Kuis Nusantara (Nusantara Trivia Quiz)
+- **Slug & URL Kanonikal**: `kuis-nusantara` -> https://games.vz.gay/play/kuis-nusantara
+- **Ringkasan ID**: Kuis wawasan geografi Indonesia, budaya, sejarah, dan sains dwibahasa ID/EN — Uji pengetahuan umum dalam 10 pertanyaan acak setiap sesi lengkap dengan penjelasan fakta singkat seusai menjawab. Menyenangkan untuk dimainkan sendiri maupun bersama keluarga.
+- **Kategori**: `education_quiz` (Edukasi, Sains & Kuis) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Uji wawasan budaya, geografi, dan sejarah Indonesia.
+- **Guide & Rules (EN)**: Test your knowledge of Indonesian culture, geography, and history.
+
+#### 3. Tebak Bendera & Ibu Kota (World Flags Quiz)
+- **Slug & URL Kanonikal**: `tebak-bendera-dunia` -> https://games.vz.gay/play/tebak-bendera-dunia
+- **Ringkasan ID**: Edukasi geografi ASEAN & dunia dengan bendera, petunjuk ibu kota, 3 nyawa, dan fakta negara — Kenali bendera 16 negara dunia dan kawasan ASEAN beserta ibu kota serta fakta geografi ringkasnya. Cocok untuk pelajar, keluarga, hingga pecinta trivia santai.
+- **Kategori**: `education_quiz` (Edukasi, Sains & Kuis) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Kenali bendera berbagai negara di dunia dengan cepat dan tepat.
+- **Guide & Rules (EN)**: Identify flags from around the world quickly and accurately.
+
+#### 4. Lab Unsur & Sains (Chemistry & Science Lab)
+- **Slug & URL Kanonikal**: `lab-kimia-unsur` -> https://games.vz.gay/play/lab-kimia-unsur
+- **Ringkasan ID**: Tantangan edukasi tabel periodik & rumus senyawa kimia (H₂O, CO₂, NaCl, Fe, Au) dengan fakta ilmiah — Pelajari simbol unsur kimia dan rumus senyawa penting dalam kehidupan sehari-hari lewat mode Unsur, mode Senyawa, atau Campuran lengkap dengan catatan ilmiah tiap soal.
+- **Kategori**: `education_quiz` (Edukasi, Sains & Kuis) · **Segmen Usia**: `all_ages, kids, teens, adults` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Jawab tantangan unsur kimia, rumus, dan eksperimen sains.
+- **Guide & Rules (EN)**: Answer chemistry element, formula, and science challenges.
+
+#### 5. Adu Hitung Cepat 2P (Math Duel Arena)
+- **Slug & URL Kanonikal**: `math-duel-arena` -> https://games.vz.gay/play/math-duel-arena
+- **Ringkasan ID**: Balapan 10 soal aritmatika serentak: vs Bot, Split-Screen Lokal 2P, & Online Room WebSocket — Siapa paling cepat mencapai 10 jawaban benar? Soal penjumlahan, pengurangan, dan perkalian disinkronkan secara adil untuk kedua pemain baik di layar terpisah maupun lewat Room Online.
+- **Kategori**: `education_quiz` (Edukasi, Sains & Kuis) · **Segmen Usia**: `all_ages, kids, teens, adults` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 2P)
+- **Panduan & Aturan (ID)**: Adu cepat menjawab soal hitung melawan bot atau pemain online.
+- **Guide & Rules (EN)**: Race to solve math questions against AI or online rivals.
+
+#### 6. Arena Kuis Pesta (2–8P) (Party Quiz Royale)
+- **Slug & URL Kanonikal**: `kuis-pesta-pertempuran` -> https://games.vz.gay/play/kuis-pesta-pertempuran
+- **Ringkasan ID**: Battle Royale trivia 7 ronde serentak hingga 8 pemain via Room Kode Akses & Durable Objects — Adu wawasan Nusantara, sains, dan pengetahuan umum secara serentak bersama hingga 8 pemain dalam satu Room! Host membuat room dengan akun SSO, dan teman-teman dapat langsung bergabung memakai Kode Akses 6 huruf tanpa harus login.
+- **Kategori**: `education_quiz` (Edukasi, Sains & Kuis) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 8P)
+- **Panduan & Aturan (ID)**: Jawab kuis multi-pemain secepat mungkin untuk merebut puncak klasemen.
+- **Guide & Rules (EN)**: Answer multiplayer trivia fast to top the party leaderboard.
+
+#### 7. Ekspedisi Peta Nusantara (2–6P) (Nusantara Map Expedition)
+- **Slug & URL Kanonikal**: `duel-geografi-nusantara` -> https://games.vz.gay/play/duel-geografi-nusantara
+- **Ringkasan ID**: Triple Mode Edukasi: jelajah 6 pos geografi, budaya, & keajaiban alam Indonesia — Solo, Lokal & Online — Uji wawasan geografi kepulauan Indonesia mulai dari Raja Ampat, Danau Toba, Banda Neira, hingga Sungai Mahakam dalam mode Solo vs Bot Kartografer, Lokal bergantian, maupun Room Online 2–6 penjelajah.
+- **Kategori**: `education_quiz` (Edukasi, Sains & Kuis) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 6P)
+- **Panduan & Aturan (ID)**: Tebak provinsi, ibu kota, dan ikon nusantara dalam mode solo hingga online.
+- **Guide & Rules (EN)**: Guess provinces, capitals, and landmarks from solo to online play.
+
+#### 8. Bintang Ilmu & Falak (5 Bahasa) (Star of Knowledge & Falak)
+- **Slug & URL Kanonikal**: `bintang-ilmu-falak` -> https://games.vz.gay/play/bintang-ilmu-falak
+- **Ringkasan ID**: Edukasi & Sains · Kuis astronomi falak, navigasi bahari, & warisan rempah — 5 Bahasa (ID/EN/JV/SU/AR) — Uji wawasan ilmu falak, astrolab, aljabar klasik, kapal Pinisi, hingga Kepulauan Rempah dalam 5 bahasa lengkap! Dapatkan bonus beruntun di mode Solo vs Bot Cendekia, Lokal bergantian, maupun Room Online 2–6P.
+- **Kategori**: `education_quiz` (Edukasi, Sains & Kuis) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 6P)
+- **Panduan & Aturan (ID)**: Jawab 6 pertanyaan astronomi, navigasi bahari, dan sejarah rempah seakurat mungkin untuk bonus beruntun.
+- **Guide & Rules (EN)**: Answer 6 questions on astronomy, maritime navigation, and spice heritage accurately for streak bonuses.
+
+#### 9. Ensiklopedia Rempah & Herbal (5 Bahasa) (Spice & Herb Scholar)
+- **Slug & URL Kanonikal**: `jelajah-herbal-rempah` -> https://games.vz.gay/play/jelajah-herbal-rempah
+- **Ringkasan ID**: Edukasi & Sains · Kuis 6 ronde botani, jamu, & sejarah rempah Nusantara–Timur Tengah — 2–6P — Uji pengetahuan sains botani dan warisan rempah mulai dari cengkeh Maluku, jahe bandrek, safron, habbatussauda, hingga pala Banda dalam 5 bahasa halus (ID/EN/JV/SU/AR) untuk 2–6 pemain.
+- **Kategori**: `education_quiz` (Edukasi, Sains & Kuis) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 6P)
+- **Panduan & Aturan (ID)**: Jawab 6 pertanyaan khasiat dan asal rempah Nusantara serta Timur Tengah untuk meraih gelar Cendekia.
+- **Guide & Rules (EN)**: Answer 6 questions on Nusantara & Middle Eastern spices and botanical heritage to earn Scholar points.
+
+#### 10. Hisab & Aritmetika Cepat (5 Bahasa) (Swift Al-Jabr Sprint)
+- **Slug & URL Kanonikal**: `hitung-hisab-kilat` -> https://games.vz.gay/play/hitung-hisab-kilat
+- **Ringkasan ID**: Edukasi & Sains · Duel 6 ronde aljabar Al-Jabr & aritmetika kilat beruntun — ID/EN/JV/SU/AR · 2–6P — Latih ketajaman berhitung dan aljabar klasik dalam 6 babak cepat berbonus beruntun! Tersedia penuh dalam 5 bahasa termasuk Arab RTL dengan mode Solo vs Bot, Lokal, dan Online Room 2–6P.
+- **Kategori**: `education_quiz` (Edukasi, Sains & Kuis) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 6P)
+- **Panduan & Aturan (ID)**: Pecahkan 6 soal aljabar dan aritmetika cepat secara akurat untuk mengumpulkan poin beruntun.
+- **Guide & Rules (EN)**: Solve 6 swift algebra and arithmetic challenges accurately to chain streak bonus points.
+
+---
+
+### Kategori: Kartu & Taktik Dek (`card_casino` — 8 Game)
+
+#### 1. Solitaire Santai (Relaxed Solitaire)
+- **Slug & URL Kanonikal**: `solitaire-santai` -> https://games.vz.gay/play/solitaire-santai
+- **Ringkasan ID**: Kartu Klondike klasik di atas meja hijau dengan klik mudah, Undo, & klik ganda otomatis — Permainan kartu tunggal abadi yang nyaman dimainkan dengan sekali klik tanpa harus menyeret kartu. Dilengkapi tombol Undo dan penataan otomatis ke tumpukan fondasi.
+- **Kategori**: `card_casino` (Kartu & Taktik Dek) · **Segmen Usia**: `all_ages, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Susun kartu dari As ke Raja per jenis pada tumpukan fondasi.
+- **Guide & Rules (EN)**: Stack cards from Ace to King by suit onto the foundations.
+
+#### 2. Duel Kartu Taktis (Tactical Card Duel)
+- **Slug & URL Kanonikal**: `duel-kartu-strategi` -> https://games.vz.gay/play/duel-kartu-strategi
+- **Ringkasan ID**: Pertarungan kartu deck-builder 3 babak dengan manajemen energi, perisai, racun, & pembacaan niat bos — Susun kombo kartu Serangan, Perisai, Racun, dan Fokus Batin dalam ekspedisi 3 babak melawan Penjaga Rimba, Golem Perunggu, hingga Raja Bayangan dengan telegraph niat lawan yang transparan.
+- **Kategori**: `card_casino` (Kartu & Taktik Dek) · **Segmen Usia**: `all_ages, teens, adults` · **Versi**: `1.1.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Atur energi, perisai, dan serangan kartu untuk mengalahkan bos.
+- **Guide & Rules (EN)**: Manage energy, shield, and attack cards to defeat each boss.
+
+#### 3. Kartu 21 Santai (Blackjack) (Blackjack 21)
+- **Slug & URL Kanonikal**: `blackjack-21` -> https://games.vz.gay/play/blackjack-21
+- **Ringkasan ID**: Meja kartu klasik 52 kartu berpoin virtual dengan aksi Hit, Stand, Double Down, & evaluasi As otomatis — Latih probabilitas kartu klasik mendekati angka 21 tanpa melebihi batas melawan Dealer otomatis (berhenti di 17). Menggunakan poin virtual hiburan sepenuhnya tanpa uang asli.
+- **Kategori**: `card_casino` (Kartu & Taktik Dek) · **Segmen Usia**: `all_ages, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Dekati total nilai kartu 21 tanpa melebihi batas untuk mengalahkan bandar.
+- **Guide & Rules (EN)**: Get as close to 21 as possible without busting to beat the dealer.
+
+#### 4. Kartu Warna (Uno Klasik) (Color Card Clash)
+- **Slug & URL Kanonikal**: `uno-warna-nusantara` -> https://games.vz.gay/play/uno-warna-nusantara
+- **Ringkasan ID**: Permainan kartu shedding 4 warna melawan Bot pintar lengkap dengan kartu Skip, +2, Wild, & +4 — Habiskan seluruh kartu di tangan sebelum Bot lawan! Cocokkan warna atau angka, serang dengan +2 atau +4, dan ganti warna bebas memakai kartu Wild.
+- **Kategori**: `card_casino` (Kartu & Taktik Dek) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Cocokkan warna atau angka kartu hingga kartu di tangan habis duluan.
+- **Guide & Rules (EN)**: Match card color or number to empty your hand first.
+
+#### 5. Perang Dek Elemen (2–4P) (Elemental Card War)
+- **Slug & URL Kanonikal**: `perang-kartu-tinggi` -> https://games.vz.gay/play/perang-kartu-tinggi
+- **Ringkasan ID**: Triple Mode Kartu: adu kartu elemen Api, Air, & Alam selama 5 ronde — Solo, Lokal & Online Room — Mainkan kartu berkekuatan tertinggi dari tangan Anda dengan bonus kontra elemen (Api > Alam > Air > Api memberi +3 Power) untuk menyapu pot poin di setiap ronde!
+- **Kategori**: `card_casino` (Kartu & Taktik Dek) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 4P)
+- **Panduan & Aturan (ID)**: Adu elemen Api, Air, dan Alam dalam duel kartu bergantian.
+- **Guide & Rules (EN)**: Clash Fire, Water, and Nature cards in turn-based duels.
+
+#### 6. Dek Hikayat 5 Elemen (5 Bahasa) (Five-Tome Trick Deck)
+- **Slug & URL Kanonikal**: `dek-hikayat-elemen` -> https://games.vz.gay/play/dek-hikayat-elemen
+- **Ringkasan ID**: Kartu & Dek · Trick-taking Angin, Api, Air, Pasir, & Bintang dengan kartu Truf — 5 Bahasa & Triple Mode — Permainan kartu trick-taking lintas budaya dengan 5 elemen klasik! Ikuti elemen pembuka (follow-suit) atau potong dengan kartu Truf aktif untuk menyapu poin trik selama 5 ronde di mode Solo, Lokal, dan Online 2–4P.
+- **Kategori**: `card_casino` (Kartu & Taktik Dek) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 4P)
+- **Panduan & Aturan (ID)**: Wajib ikuti elemen pembuka bila punya! Kartu Truf mengalahkan elemen lain; pemenang trik meraih poin.
+- **Guide & Rules (EN)**: Follow the lead element if you hold it! Active Trump beats all other suits; winning a trick scores points.
+
+#### 7. Lelang Kartu Sultan (5 Bahasa) (Sultan's Bazaar Auction)
+- **Slug & URL Kanonikal**: `kartu-sultan-pasar` -> https://games.vz.gay/play/kartu-sultan-pasar
+- **Ringkasan ID**: Kartu & Dek · Lelang tertutup kartu Dinar 1–9 memperebutkan pusaka 6 babak — ID/EN/JV/SU/AR · 2–4P — Setiap pemain memegang kartu Dinar 1 hingga 9 yang hanya bisa digunakan sekali! Baca nilai pusaka tiap babak dan pasang tawaran paling cerdas untuk memenangkan lelang di 5 bahasa serta mode Solo, Lokal, dan Online.
+- **Kategori**: `card_casino` (Kartu & Taktik Dek) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 4P)
+- **Panduan & Aturan (ID)**: Pilih kartu Dinar (1–9, sekali pakai) untuk menawar pusaka pasar di tiap babak. Penawar tertinggi menang!
+- **Guide & Rules (EN)**: Bid a single-use Dinar card (1–9) for each round’s bazaar relic. Highest bid claims the treasure!
+
+#### 8. Domino Bintang Timur (5 Bahasa) (Eastern Star Dominoes)
+- **Slug & URL Kanonikal**: `domino-bintang-lima` -> https://games.vz.gay/play/domino-bintang-lima
+- **Ringkasan ID**: Kartu & Dek · Domino klasik sambung kiri/kanan dengan tumpukan cadangan — ID/EN/JV/SU/AR · 2–4P — Permainan domino keluarga bernuansa hangat lintas budaya! Cocokkan nilai ubin di ujung kiri atau kanan rantai, ambil dari cadangan bila buntu, dan habiskan kartu lebih cepat dari lawan dalam 5 bahasa.
+- **Kategori**: `card_casino` (Kartu & Taktik Dek) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 4P)
+- **Panduan & Aturan (ID)**: Sambungkan ubin domino yang cocok dengan ujung kiri atau kanan rantai. Habiskan tanganmu paling cepat!
+- **Guide & Rules (EN)**: Match a domino tile to either open end of the chain. Empty your hand first or hold the fewest pips!
+
+---
+
+### Kategori: Simulasi, Kerajaan & Niaga (`simulation_tycoon` — 6 Game)
+
+#### 1. Tahta Kerajaan Nusantara (Kingdom of Nusantara)
+- **Slug & URL Kanonikal**: `kerajaan-nusantara` -> https://games.vz.gay/play/kerajaan-nusantara
+- **Ringkasan ID**: Simulasi kebijakan & tata kelola 4 pilar kerajaan (Kas, Pangan, Militer, Rakyat) selama 12 musim — Ambil keputusan strategis atas dilema panen, armada selat, pajak pasar, dan proyek infrastruktur kerajaan (Lumbung Raya & Benteng Maritim) tanpa membiarkan satu pun pilar runtuh.
+- **Kategori**: `simulation_tycoon` (Simulasi, Kerajaan & Niaga) · **Segmen Usia**: `all_ages, teens, adults, seniors` · **Versi**: `1.0.5`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Seimbangkan kas, pangan, pertahanan, dan harmoni rakyat lewat keputusan bijak.
+- **Guide & Rules (EN)**: Balance treasury, food, military, and harmony through wise decrees.
+
+#### 2. Kedai Kopi Nusantara Tycoon (Coffee Shop Tycoon)
+- **Slug & URL Kanonikal**: `warung-kopi-tycoon` -> https://games.vz.gay/play/warung-kopi-tycoon
+- **Ringkasan ID**: Simulasi bisnis 14 hari: kelola stok Biji Arabika, Susu, Gula Aren, harga dinamis, cuaca, & upgrade mesin — Bangun kedai kopi sukses dalam 14 hari operasional. Atur pembelian bahan baku, sesuaikan harga gelas dengan ramalan cuaca dan festival lokal, tingkatkan mesin espresso, serta jaga reputasi pelanggan.
+- **Kategori**: `simulation_tycoon` (Simulasi, Kerajaan & Niaga) · **Segmen Usia**: `all_ages, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Kelola stok biji kopi, harga, dan peningkatan kedai setiap hari.
+- **Guide & Rules (EN)**: Manage coffee stock, pricing, and shop upgrades each day.
+
+#### 3. Bursa Niaga Rempah (2–6P) (Spice Trade Exchange)
+- **Slug & URL Kanonikal**: `bursa-rempah-niaga` -> https://games.vz.gay/play/bursa-rempah-niaga
+- **Ringkasan ID**: Triple Mode Simulasi: perdagangan Cengkeh, Pala, & Lada selama 5 musim — Solo, Lokal & Online — Bersaing menjadi saudagar terkaya Nusantara! Baca kabar pelabuhan tiap musim, borong komoditas saat harga murah, dan jual kargo saat harga puncak di mode Solo vs Bot Syahbandar, Lokal, maupun Online Room 2–6P.
+- **Kategori**: `simulation_tycoon` (Simulasi, Kerajaan & Niaga) · **Segmen Usia**: `all_ages, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 6P)
+- **Panduan & Aturan (ID)**: Beli rendah, jual tinggi, dan kumpulkan emas terbanyak di pasar rempah.
+- **Guide & Rules (EN)**: Buy low, sell high, and amass the richest gold treasury.
+
+#### 4. Bandar Rempah & Kopi (5 Bahasa) (Harbor Bazaar Tycoon)
+- **Slug & URL Kanonikal**: `bandar-rempah-kopi` -> https://games.vz.gay/play/bandar-rempah-kopi
+- **Ringkasan ID**: Simulasi & Manajemen · Kelola Kopi, Kurma, Cengkeh, & Sutra selama 6 musim — 5 Bahasa & Triple Mode — Simulasi dagang pelabuhan lintas samudra! Kelola dirham dan stok Kopi, Kurma, Cengkeh, serta Sutra mengikuti pergantian 6 musim angin monsun untuk meraih kekayaan bersih tertinggi di mode Solo, Lokal, dan Online 2–6P.
+- **Kategori**: `simulation_tycoon` (Simulasi, Kerajaan & Niaga) · **Segmen Usia**: `all_ages, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 6P)
+- **Panduan & Aturan (ID)**: Kelola dirham & kargo Kopi, Kurma, Cengkeh, dan Sutra selama 6 musim monsun. Beli murah, jual saat puncak!
+- **Guide & Rules (EN)**: Manage dirhams & cargo of Coffee, Dates, Cloves, and Silk across 6 monsoon seasons. Buy low, sell high!
+
+#### 5. Kebun Kurma & Cengkeh (5 Bahasa) (Date & Clove Orchard)
+- **Slug & URL Kanonikal**: `kebun-kurma-cengkeh` -> https://games.vz.gay/play/kebun-kurma-cengkeh
+- **Ringkasan ID**: Simulasi & Manajemen · Kelola irigasi air, pohon Kurma, & Cengkeh selama 6 musim — 2–6P — Simulasi agribisnis lintas iklim! Baca prakiraan cuaca Monsun, Cerah, atau Kemarau untuk mengatur pengairan, menanam pohon Kurma dan Cengkeh, lalu memanen di puncak harga dalam 5 bahasa.
+- **Kategori**: `simulation_tycoon` (Simulasi, Kerajaan & Niaga) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 6P)
+- **Panduan & Aturan (ID)**: Kelola air dan bibit selama 6 musim: Siram Kebun, Tanam Kurma, Tanam Cengkeh, atau Panen Raya!
+- **Guide & Rules (EN)**: Manage water & groves across 6 seasons: Irrigate, Plant Dates, Plant Cloves, or Harvest for peak yield!
+
+#### 6. Sanggar Batik & Keramik (5 Bahasa) (Artisan Craft Atelier)
+- **Slug & URL Kanonikal**: `bengkel-batik-keramik` -> https://games.vz.gay/play/bengkel-batik-keramik
+- **Ringkasan ID**: Simulasi & Manajemen · Kumpulkan bahan, ciptakan Batik & Keramik Zellige, & gelar pameran — 2–6P — Bangun reputasi sanggar seni terkemuka! Kelola stok bahan, produksi kain Batik halus atau Keramik berglasir sesuai tren permintaan istana, dan raih prestise tertinggi dalam 6 ronde.
+- **Kategori**: `simulation_tycoon` (Simulasi, Kerajaan & Niaga) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 6P)
+- **Panduan & Aturan (ID)**: Atur bahan malam & tanah liat selama 6 babak untuk membuat Batik Sutra, Keramik Zellige, & Pameran Istana!
+- **Guide & Rules (EN)**: Manage wax & clay stock over 6 rounds to craft Silk Batik, Zellige Ceramics, and Royal Exhibitions!
+
+---
+
+### Kategori: Santai & Ramah Lansia (`casual_relax` — 10 Game)
+
+#### 1. Mahjong Solitaire Santai (Relaxed Mahjong)
+- **Slug & URL Kanonikal**: `mahjong-santuy` -> https://games.vz.gay/play/mahjong-santuy
+- **Ringkasan ID**: Tumpukan 48 ubin bertingkat 3 lapis berikon kontras tinggi lengkap dengan Petunjuk, Undo, & Acak Ulang — Cocokkan pasangan ubin bebas di sisi kiri atau kanan pada piramida Mahjong 3 lapis tanpa batas waktu yang menekan. Dirancang khusus dengan simbol besar yang ramah mata dan lansia.
+- **Kategori**: `casual_relax` (Santai & Ramah Lansia) · **Segmen Usia**: `all_ages, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Cocokkan pasangan ubin bebas yang tidak terhimpit kiri dan kanan.
+- **Guide & Rules (EN)**: Match pairs of free tiles open on the left or right edge.
+
+#### 2. Studio Piksel Ceria (Cheerful Pixel Canvas)
+- **Slug & URL Kanonikal**: `kanvas-piksel` -> https://games.vz.gay/play/kanvas-piksel
+- **Ringkasan ID**: Lukis piksel 10×10 ramah anak & remaja dengan 4 pola panduan (Hati, Roket, Pohon, Kucing) & mode bebas — Latih kreativitas dan ketelitian warna pada kanvas 10×10. Ikuti panduan warna pola untuk mencapai akurasi 100%, atau beralih ke Mode Bebas untuk menggambar karya piksel sendiri.
+- **Kategori**: `casual_relax` (Santai & Ramah Lansia) · **Segmen Usia**: `kids, teens, all_ages` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Tiru pola warna contoh piksel demi piksel hingga akurasi 100%.
+- **Guide & Rules (EN)**: Recreate the sample pattern pixel by pixel for 100% accuracy.
+
+#### 3. Suit Nusantara Arena (Strategy Rock-Paper-Scissors)
+- **Slug & URL Kanonikal**: `batu-gunting-strategi` -> https://games.vz.gay/play/batu-gunting-strategi
+- **Ringkasan ID**: Duel kasual cepat Best-of-7 Batu-Gunting-Kertas plus kartu Perisai melawan Bot pembaca pola — Tantang Bot adaptif dalam duel suit cepat 7 babak. Gunakan jurus Perisai satu kali per laga untuk menahan serangan lawan sambil mengejar rantai kemenangan.
+- **Kategori**: `casual_relax` (Santai & Ramah Lansia) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Baca pola lawan dan pilih jurus batu, gunting, kertas, atau perisai.
+- **Guide & Rules (EN)**: Read your opponent pattern and pick rock, paper, scissors, or shield.
+
+#### 4. Gelembung Warna Pop (Cheerful Bubble Pop)
+- **Slug & URL Kanonikal**: `bubble-pop-ceria` -> https://games.vz.gay/play/bubble-pop-ceria
+- **Ringkasan ID**: Puzzle kasual 8×8 pecahkan gugus gelembung sewarna dengan gravitasi runtuh & bonus kombo kuadrat — Ketuk kelompok 2 atau lebih gelembung berwarna sama untuk meletuskannya. Semakin besar kelompok dalam satu ketukan, semakin berlipat skor kombo yang diraih tanpa tekanan timer.
+- **Kategori**: `casual_relax` (Santai & Ramah Lansia) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Pecahkan kelompok gelembung warna sama untuk meraih kombo besar.
+- **Guide & Rules (EN)**: Pop clusters of matching bubbles to score big combos.
+
+#### 5. Ular Tangga Nusantara (2P) (Snakes & Ladders Nusantara)
+- **Slug & URL Kanonikal**: `ular-tangga-nusantara` -> https://games.vz.gay/play/ular-tangga-nusantara
+- **Ringkasan ID**: Papan 10×10 klasik (1–100) dengan tangga naik, ular turun, dadu 6 ekstra — vs Bot, Lokal & Online 2P — Nostalgia permainan papan keluarga 1 hingga 100! Lempar dadu menuju petak puncak sambil memanjat tangga pintas dan menghindari ular. Mendukung dadu terverifikasi server untuk Room Online 2P.
+- **Kategori**: `casual_relax` (Santai & Ramah Lansia) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 2P)
+- **Panduan & Aturan (ID)**: Lempar dadu, naiki tangga, hindari ular, dan capai petak 100 duluan.
+- **Guide & Rules (EN)**: Roll the dice, climb ladders, dodge snakes, and reach tile 100 first.
+
+#### 6. Ludo Mini Nusantara (2P) (Mini Ludo Nusantara)
+- **Slug & URL Kanonikal**: `ludo-mini-nusantara` -> https://games.vz.gay/play/ludo-mini-nusantara
+- **Ringkasan ID**: Balapan 2 pion melintasi 28 petak, bintang aman, & tendang pion lawan — vs Bot, Lokal & Online 2P — Versi cepat dan seru Ludo klasik dengan 2 pion per pemain, zona bintang aman, mekanik tangkap pion lawan kembali ke markas, serta dukungan penuh Online Room 2P dan Lokal 2P.
+- **Kategori**: `casual_relax` (Santai & Ramah Lansia) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 2P)
+- **Panduan & Aturan (ID)**: Keluarkan pion saat dadu 6 dan bawa pulang seluruh pion ke tujuan.
+- **Guide & Rules (EN)**: Deploy tokens on a 6 and race all tokens safely home.
+
+#### 7. Pancing Laguna Tropis (2–6P) (Tropical Lagoon Fishing)
+- **Slug & URL Kanonikal**: `pancing-laguna-santai` -> https://games.vz.gay/play/pancing-laguna-santai
+- **Ringkasan ID**: Triple Mode Kasual: derby memancing 5 ronde di 4 zona kedalaman laut — Solo, Lokal & Online Room — Pilih spot memancing antara Karang Dangkal, Arus Selat Hangat, Palung Samudra Biru, atau Gua Mutiara mengikuti pasang surut air laut untuk menangkap Marlin Biru dan Mutiara Emas!
+- **Kategori**: `casual_relax` (Santai & Ramah Lansia) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 6P)
+- **Panduan & Aturan (ID)**: Pilih umpan dan kedalaman air untuk memancing tangkapan langka.
+- **Guide & Rules (EN)**: Pick bait and depth to reel in rare lagoon catches.
+
+#### 8. Taman Mozaik & Batik (5 Bahasa) (Mosaic & Batik Courtyard)
+- **Slug & URL Kanonikal**: `taman-mozaik-batik` -> https://games.vz.gay/play/taman-mozaik-batik
+- **Ringkasan ID**: Kasual & Santai · Susun ubin Zellige, Batik Parang, & Mekar Sabit untuk harmoni — 5 Bahasa & Triple Mode — Permainan santai merangkai halaman taman dengan ubin bintang Zellige, Batik Parang, dan Mekar Sabit! Susun motif kembar (+30) atau paduan harmonis 3 motif sebaris (+55) dalam 5 bahasa dan Triple Mode 2–4P.
+- **Kategori**: `casual_relax` (Santai & Ramah Lansia) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 4P)
+- **Panduan & Aturan (ID)**: Pilih motif Zellige, Batik Parang, atau Mekar Sabit lalu pasang di taman. Motif kembar (+30) & paduan 3 motif (+55)!
+- **Guide & Rules (EN)**: Pick Zellige Star, Batik Parang, or Crescent Bloom and tile the courtyard. Matching pairs (+30) & 3-motif fusion (+55)!
+
+#### 9. Kedai Teh & Qahwa (5 Bahasa) (Spiced Tea & Qahwa House)
+- **Slug & URL Kanonikal**: `racik-teh-rempah` -> https://games.vz.gay/play/racik-teh-rempah
+- **Ringkasan ID**: Kasual & Santai · Racik 3 bahan minuman hangat Qahwa, Bandrek, & Teh Mint sesuai pesanan — 2–4P — Kelola kedai minuman hangat lintas budaya! Pilih tepat 3 bahan rempah dari 8 pilihan untuk menyajikan Qahwa Arab Safron, Bandrek Sunda, Wedang Jahe, dan Teh Mint Maghrib dalam 5 bahasa.
+- **Kategori**: `casual_relax` (Santai & Ramah Lansia) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 4P)
+- **Panduan & Aturan (ID)**: Racik pesanan tamu dengan memilih 3 bahan yang tepat sesuai resep Nusantara & Timur Tengah!
+- **Guide & Rules (EN)**: Brew each guest order by selecting the exact 3 ingredients of Nusantara & Middle Eastern drinks!
+
+#### 10. Kolam Koi & Teratai (5 Bahasa) (Lotus & Koi Sanctuary)
+- **Slug & URL Kanonikal**: `kolam-koi-teratai` -> https://games.vz.gay/play/kolam-koi-teratai
+- **Ringkasan ID**: Kasual & Santai · Tata bunga Teratai, Ikan Koi, & Lentera Air di kolam zen 4×4 — 2–4P — Susun taman kolam zen yang menenangkan! Letakkan Ikan Koi di samping Teratai untuk bonus harmoni dan Lentera Air di sudut kolam sambil bermain santai dalam 5 bahasa di mode Solo, Lokal, atau Online.
+- **Kategori**: `casual_relax` (Santai & Ramah Lansia) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 4P)
+- **Panduan & Aturan (ID)**: Susun Teratai, Ikan Koi (+25 di sebelah Teratai), dan Lentera Batu (+35 di sudut) pada kolam 4×4!
+- **Guide & Rules (EN)**: Arrange Lotus blooms, Koi fish (+25 next to Lotus), and Stone Lanterns (+35 in corners) on the 4×4 pond!
+
+---
+
+### Kategori: Aksi, Pertahanan & Taktis (`action_shooter` — 8 Game)
+
+#### 1. Penjaga Galaksi 2D (Galaxy Defender)
+- **Slug & URL Kanonikal**: `penjaga-galaksi` -> https://games.vz.gay/play/penjaga-galaksi
+- **Ringkasan ID**: Action shooter antariksa 60fps dengan 3 arketipe musuh, power-up Triple Shot & Perisai, plus kontrol sentuh — Kendalikan pesawat tempur galaksi melewati gelombang Scout zig-zag, Cruiser berlapis baja, dan penyerang cepat. Tangkap kapsul Triple Shot serta Perisai untuk bertahan di gelombang tinggi.
+- **Kategori**: `action_shooter` (Aksi, Pertahanan & Taktis) · **Segmen Usia**: `all_ages, kids, teens, adults` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Kendalikan pesawat tempur dan tembak armada musuh antariksa.
+- **Guide & Rules (EN)**: Pilot your starfighter and blast incoming alien waves.
+
+#### 2. Arena Bertahan Top-Down (Action Survival Arena)
+- **Slug & URL Kanonikal**: `arena-bertahan-aksi` -> https://games.vz.gay/play/arena-bertahan-aksi
+- **Ringkasan ID**: Action roguelite 360° dengan Dash kebal, 3 arketipe musuh (Swarmer, Penembak, Charger), & upgrade level — Bertahan hidup di arena 60fps melawan gelombang musuh beragam perilaku. Kumpulkan kristal XP untuk memilih peningkatan senjata (Tembak Cepat, Peluru Ganda, Sepatu Turbo, atau Medkit).
+- **Kategori**: `action_shooter` (Aksi, Pertahanan & Taktis) · **Segmen Usia**: `teens, adults, all_ages` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Hindari serangan dan kumpulkan penguat daya untuk bertahan selama mungkin.
+- **Guide & Rules (EN)**: Dodge incoming threats and gather boosts to survive longer.
+
+#### 3. Penjinak Labirin Bom (Tactical Bomber Arena)
+- **Slug & URL Kanonikal**: `bom-taktis-arena` -> https://games.vz.gay/play/bom-taktis-arena
+- **Ringkasan ID**: Aksi arcade labirin Bomberman 9×11: tanam bom berjangka, ledakkan peti, kumpulkan power-up & kalahkan bot — Jelajahi labirin taktis, hancurkan peti kayu dengan ledakan 4 arah untuk membuka jalur dan mengumpulkan power-up Jangkauan Api & Bom Ekstra sambil menghindari robot patroli.
+- **Kategori**: `action_shooter` (Aksi, Pertahanan & Taktis) · **Segmen Usia**: `all_ages, kids, teens, adults` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: 1P Interaktif + Skor Langsung
+- **Panduan & Aturan (ID)**: Pasang bom untuk membuka jalur dan kalahkan lawan tanpa terkena ledakan.
+- **Guide & Rules (EN)**: Place bombs to clear blocks and outsmart rivals safely.
+
+#### 4. Duel Tank Taktis PvP (2–4P) (Tactical Tank Duel PvP)
+- **Slug & URL Kanonikal**: `tank-taktis-pvp` -> https://games.vz.gay/play/tank-taktis-pvp
+- **Ringkasan ID**: Pertempuran tank 7×7 hingga 4 komandan dengan dinding bata hancur, meriam laser, & perisai energi — Kendalikan tank tempur di medan 7×7 untuk hingga 4 pemain sekaligus! Hancurkan tembok bata dengan tembakan meriam, aktifkan perisai penahan serangan, dan jadilah komandan terakhir yang bertahan di mode Online PvP (2–4P), Lokal, atau vs Bot.
+- **Kategori**: `action_shooter` (Aksi, Pertahanan & Taktis) · **Segmen Usia**: `all_ages, kids, teens, adults` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 4P)
+- **Panduan & Aturan (ID)**: Atur bidikan, perisai, dan tembakan untuk melumpuhkan tank lawan.
+- **Guide & Rules (EN)**: Manage aim, shields, and shots to disable rival tanks.
+
+#### 5. Duel Meriam Benteng (2–4P) (Artillery Cannon Duel)
+- **Slug & URL Kanonikal**: `duel-meriam-artileri` -> https://games.vz.gay/play/duel-meriam-artileri
+- **Ringkasan ID**: Triple Mode Action: tembak meriam 30°/65°, laser presisi, & perisai kubah dengan arah angin dinamis — Pertempuran artileri antar benteng! Perhitungkan arah angin Timur/Barat untuk meluncurkan Mortir Lengkung 65°, Meriam Datar 30°, Laser Presisi, atau Perisai Reparasi di mode Solo vs Bot, Lokal, dan Online Room 2–4P.
+- **Kategori**: `action_shooter` (Aksi, Pertahanan & Taktis) · **Segmen Usia**: `all_ages, kids, teens, adults` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 4P)
+- **Panduan & Aturan (ID)**: Pilih serangan presisi atau perbaiki benteng untuk menang duel.
+- **Guide & Rules (EN)**: Choose precision strikes or fort repairs to win the duel.
+
+#### 6. Benteng Gurun & Badai (5 Bahasa) (Desert Bastion Clash)
+- **Slug & URL Kanonikal**: `benteng-gurun-badai` -> https://games.vz.gay/play/benteng-gurun-badai
+- **Ringkasan ID**: Action & Aksi · Duel panah api, ketapel batu, & perisai pasir lintas budaya — ID, EN, Jawa, Sunda & Arab — Pertarungan benteng Nusantara dan Gurun! Baca arah angin untuk melepaskan Panah Api, Ketapel Lengkung penembus perisai, Hujan Panah Kembar, atau Perisai Pasir dalam 5 bahasa dan Triple Mode (Solo, Lokal, Online 2–4P).
+- **Kategori**: `action_shooter` (Aksi, Pertahanan & Taktis) · **Segmen Usia**: `all_ages, kids, teens, adults` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 4P)
+- **Panduan & Aturan (ID)**: Perhatikan arah angin gurun! Tembakkan Panah Api, Ketapel Batu, Hujan Panah, atau angkat Perisai Pasir.
+- **Guide & Rules (EN)**: Watch the desert wind! Unleash Fire Arrows, Stone Catapults, Twin Volleys, or raise a Sand Shield.
+
+#### 7. Panah Surya Oasis (5 Bahasa) (Sunbow Oasis Duel)
+- **Slug & URL Kanonikal**: `panah-surya-oasis` -> https://games.vz.gay/play/panah-surya-oasis
+- **Ringkasan ID**: Action & Aksi · Duel memanah 6 ronde membaca arah angin gurun — ID/EN/JV/SU/AR · 2–4P — Sesuaikan tarikan busur Rendah, Sedang, atau Tinggi melawan embusan angin oasis agar panah tepat menghantam cincin surya emas. Mendukung 5 bahasa in-game termasuk Arab RTL dan mode Solo, Lokal, serta Online 2–4P.
+- **Kategori**: `action_shooter` (Aksi, Pertahanan & Taktis) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 4P)
+- **Panduan & Aturan (ID)**: Sesuaikan tarikan busur (Rendah/Sedang/Tinggi) dengan arah angin gurun untuk tepat mengenai sasaran!
+- **Guide & Rules (EN)**: Match your bow draw (Low/Mid/High) against desert wind drift to hit the golden target ring!
+
+#### 8. Pinisi Pelintas Badai (5 Bahasa) (Pinisi Storm Armada)
+- **Slug & URL Kanonikal**: `kapal-pinisi-badai` -> https://games.vz.gay/play/kapal-pinisi-badai
+- **Ringkasan ID**: Action & Aksi · Duel armada kapal layar Pinisi: meriam lambung, layar badai, & reparasi — 2–4P — Pimpin kapal layar Pinisi dalam duel samudra penuh taktik! Pilih tembakan meriam lambung, kail serbu, layar badai pelindung, atau reparasi lambung dalam 5 bahasa lengkap (ID/EN/JV/SU/AR) untuk Solo, Lokal, dan Online.
+- **Kategori**: `action_shooter` (Aksi, Pertahanan & Taktis) · **Segmen Usia**: `all_ages, kids, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 4P)
+- **Panduan & Aturan (ID)**: Manuver kapal Pinisi, tembak meriam lambung, atau bentangkan layar badai untuk menang duel laut!
+- **Guide & Rules (EN)**: Maneuver your Pinisi schooner, fire broadsides, or raise storm sails to dominate the sea duel!
+
+---
+
+### Kategori: Cerita & Hikayat Interaktif (`narrative_interactive` — 5 Game)
+
+#### 1. Agen Penyusup: Kata Rahasia (3–8P) (Undercover Secret Word)
+- **Slug & URL Kanonikal**: `undercover-kata-rahasia` -> https://games.vz.gay/play/undercover-kata-rahasia
+- **Ringkasan ID**: Party deduksi sosial gaya Undercover / Among Us untuk 3–8 pemain — Buat Room SSO, Gabung cukup Kode Akses — Setiap agen mendapat kata rahasia yang hampir mirip, namun 1–2 Penyusup (Undercover) memegang kata berbeda! Berikan petunjuk 1 kata dan lakukan pemungutan suara untuk menemukan penyusup. Mendukung Room Online Durable Objects 3–8 pemain (otomatis dilengkapi Bot AI bila kurang dari 5 orang).
+- **Kategori**: `narrative_interactive` (Cerita & Hikayat Interaktif) · **Segmen Usia**: `all_ages, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 8P)
+- **Panduan & Aturan (ID)**: Berikan petunjuk kata dan temukan siapa agen penyamar dalam grup.
+- **Guide & Rules (EN)**: Give word clues and uncover the hidden undercover agent.
+
+#### 2. Sidang Dewan Kerajaan (2–8P) (Royal Council Assembly)
+- **Slug & URL Kanonikal**: `sidang-dewan-kerajaan` -> https://games.vz.gay/play/sidang-dewan-kerajaan
+- **Ringkasan ID**: Triple Mode Narasi: diplomasi & keputusan 4 babak krisis kerajaan — Solo, Lokal & Online Party 2–8P — Ambil keputusan strategis di meja Sidang Dewan Kerajaan! Seimbangkan antara kemakmuran kerajaan bersama dan perolehan Wibawa Dewan untuk menjadi Penasihat Utama di akhir masa sidang.
+- **Kategori**: `narrative_interactive` (Cerita & Hikayat Interaktif) · **Segmen Usia**: `all_ages, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 8P)
+- **Panduan & Aturan (ID)**: Pilih keputusan dewan terbaik untuk meraih wibawa tertinggi.
+- **Guide & Rules (EN)**: Vote on royal decrees to earn the highest council prestige.
+
+#### 3. Hikayat Dua Samudra (5 Bahasa) (Chronicles of Two Seas)
+- **Slug & URL Kanonikal**: `hikayat-dua-samudra` -> https://games.vz.gay/play/hikayat-dua-samudra
+- **Ringkasan ID**: Narasi & Interaktif · Diplomasi 4 babak pelayaran Nusantara–Teluk (Krama/Lemes & Arab RTL) — 2–8P — Kisah interaktif pelayaran dan diplomasi lintas dua samudra! Bersama para utusan, tentukan maklumat pada 4 babak penting yang menyeimbangkan Kebijaksanaan, Kemakmuran, Harmoni, dan Keberanian dalam 5 bahasa halus dan autentik.
+- **Kategori**: `narrative_interactive` (Cerita & Hikayat Interaktif) · **Segmen Usia**: `all_ages, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 8P)
+- **Panduan & Aturan (ID)**: Pimpin pelayaran & diplomasi lintas samudra selama 4 babak. Seimbangkan 4 pilar negeri sambil meraih Kehormatan Utusan.
+- **Guide & Rules (EN)**: Guide cross-sea voyages & diplomacy across 4 chapters. Balance all 4 realm pillars while earning Envoy Honor.
+
+#### 4. Musafir Seribu Kota (5 Bahasa) (Traveler of a Thousand Cities)
+- **Slug & URL Kanonikal**: `musafir-seribu-kota` -> https://games.vz.gay/play/musafir-seribu-kota
+- **Ringkasan ID**: Narasi & Interaktif · Ekspedisi 4 babak Malaka–Samarkand–Cirebon–Muscat (Krama/Lemes & Arab RTL) — 2–8P — Kisah pengembaraan interaktif melintasi empat kota pelabuhan dan oasis bersejarah! Tentukan pilihan kafilah bersama hingga 8 pemain dalam 5 bahasa halus untuk membentuk warisan perjalanan abadi.
+- **Kategori**: `narrative_interactive` (Cerita & Hikayat Interaktif) · **Segmen Usia**: `all_ages, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 8P)
+- **Panduan & Aturan (ID)**: Tentukan arah perjalanan kafilah di 4 kota bersejarah untuk menjaga Bekal, Reputasi, Ilmu, dan Kepercayaan.
+- **Guide & Rules (EN)**: Choose caravan paths across 4 storied cities to balance Provisions, Renown, Lore, and Trust.
+
+#### 5. Penjaga Pustaka Agung (5 Bahasa) (Keepers of the Grand Library)
+- **Slug & URL Kanonikal**: `sidang-penjaga-pustaka` -> https://games.vz.gay/play/sidang-penjaga-pustaka
+- **Ringkasan ID**: Narasi & Interaktif · Musyawarah 4 babak pelestarian naskah lontar & falak — ID/EN/JV/SU/AR · 2–8P — Jadilah Penjaga Pustaka Agung! Bermusyawarah dalam 4 babak untuk menyelamatkan naskah lontar kuno, katalog bintang, dan balai terjemahan 5 bahasa sambil menyeimbangkan Ilmu, Arsip, Literasi, dan Inovasi.
+- **Kategori**: `narrative_interactive` (Cerita & Hikayat Interaktif) · **Segmen Usia**: `all_ages, teens, adults, seniors` · **Versi**: `1.0.0`
+- **Bahasa & Voiceover**: 5 Bahasa (`id`, `en`, `jv`, `su`, `ar`) + Voiceover Neural Wanita/Pria
+- **Mode Permainan**: Triple-Mode (1P vs AI, 2P Lokal, Online Room WebSocket — mode: `online`, maks: 8P)
+- **Panduan & Aturan (ID)**: Putuskan kebijakan pelestarian naskah kuno (Lontar & Bayt al-Hikmah) di 4 babak demi peradaban ilmu.
+- **Guide & Rules (EN)**: Vote on manuscript preservation decrees (Lontar & Bayt al-Hikmah) across 4 chapters of scholarship.
+
+---
+
+## 4. HTML5 & PWA Creator Studio (`https://games.vz.gay/studio`)
+- **Mode Perutean Ganda**:
+  1. **In-Portal Mini-Game (`routingKind: "mini"`)**: Dipublikasikan langsung ke `https://games.vz.gay/play/<slug>`.
+  2. **Standalone Subdomain (`routingKind: "standalone"`)**: Dipublikasikan ke subdomain terisolasi `https://<slug>.game.vz.gay` dengan Content-Security-Policy ketat dan persetujuan whitelist pemilik/kreator.
+- **Jembatan Runtime (`window.vzGamesBridge`)**:
+  - `window.vzGamesBridge.reportScore(score, label)`: Mengirim skor ke papan peringkat global VZ Games.
+  - `window.vzGamesBridge.multiplayer`: Jembatan sinkronisasi gerakan dan state multiplayer real-time.
+  - `window.vzAudio`: Mesin synthesizer dan pemutar sampel audio multi-kanal (`master`, `ui`, `sfx`, `bgm`).
+- **Ekspor Paket PWA Mandiri**: Kreator dapat mengunduh paket ZIP/bundle aplikasi PWA siap pasang lengkap dengan `manifest.webmanifest`, `sw.js`, dan `index.html`.
+
+---
+
+## 5. Endpoint Publik & SEO
+- `GET https://games.vz.gay/`: Portal utama VZ Games (SSR SEO + JSON-LD 96 game).
+- `GET https://games.vz.gay/play/:slug`: Halaman arena bermain untuk masing-masing dari 96+ game (SSR SEO + JSON-LD `VideoGame` + `BreadcrumbList`).
+- `GET https://games.vz.gay/c/:shareCode`: Halaman publik playlist koleksi game yang dibagikan pengguna.
+- `GET https://games.vz.gay/robots.txt`: Kebijakan crawler mesin pencari & bot AI.
+- `GET https://games.vz.gay/sitemap.xml`: Peta situs XML dinamis dengan `<lastmod>`, `<changefreq>`, dan `<priority>`.
+- `GET https://games.vz.gay/llms.txt` (alias: `/llvm.txt`, `/.well-known/llms.txt`): Ringkasan terstruktur untuk LLM & agen AI.
+- `GET https://games.vz.gay/llms-full.txt` (alias: `/llvm-full.txt`, `/.well-known/llms-full.txt`): Referensi teknis lengkap & katalog 96 game.
+- `GET https://games.vz.gay/api/games`: Endpoint JSON katalog publik seluruh game yang dipublikasikan.
+- `GET https://games.vz.gay/api/scores`: Endpoint JSON papan skor global.
+- `GET https://games.vz.gay/api/health`: Status kesehatan layanan VZ Games.
+
+---
+
+## 6. Peta Lengkap Ekosistem Portal Utama vz.gay (PT Galeri Langkah Bahagia Yuwana)
+
+| Nama Layanan | Domain / Subdomain | URL Kanonikal | Kategori | Fungsi Utama |
+| :--- | :--- | :--- | :--- | :--- |
+| **Portal Utama vz.gay** | `vz.gay` | https://vz.gay | Portal Utama & Ekosistem | Gerbang utama ekosistem layanan web dan SaaS multi-fitur PT Galeri Langkah Bahagia Yuwana (galbay). |
+| **VZ Games** | `games.vz.gay` | https://games.vz.gay | Sosial, Media & Game | Portal 96+ mini-games berbasis browser (5 bahasa, voiceover neural, Triple-Mode Multiplayer) dan studio kreator HTML5/PWA ke *.game.vz.gay. |
+| **VZ Play** | `play.vz.gay` | https://play.vz.gay | Sosial, Media & Game | Direktori game ringan dan aplikasi utilitas web interaktif yang berjalan berdampingan dengan VZ Games. |
+| **VZ Search** | `search.vz.gay` | https://search.vz.gay | Utilitas & Produktivitas | Mesin pencari web utama di ekosistem vz.gay. |
+| **VZ Desk Suite** | `desk.vz.gay` | https://desk.vz.gay | Utilitas & Produktivitas | Suite meja kerja digital dengan 17 aplikasi produktivitas, dokumen, desain 3D, analitik, dan komunikasi. |
+| **VZ View & Pub** | `view.vz.gay` | https://view.vz.gay | Utilitas & Produktivitas | Subdomain publikasi hasil karya dan dokumen dari VZ Desk Suite (view.vz.gay & pub.vz.gay). |
+| **VZ Files** | `files.vz.gay` | https://files.vz.gay | Utilitas & Produktivitas | Layanan berbagi dan transfer file sementara berkecepatan tinggi (files.vz.gay & file.vz.gay). |
+| **VZ Mail** | `mail.vz.gay` | https://mail.vz.gay | Utilitas & Produktivitas | Klien email privat dengan tampilan gelembung percakapan yang menyimpan data secara lokal. |
+| **VZ Links** | `links.vz.gay` | https://links.vz.gay | Utilitas & Produktivitas | Pembuat halaman link-in-bio, pemendek URL, dan generator kode QR. |
+| **VZ Builder** | `builder.vz.gay` | https://builder.vz.gay | Web, Blog & Bisnis | Pembuat situs web instan berbasis cloud. |
+| **Go-Blog** | `go-blog.vz.gay` | https://go-blog.vz.gay | Web, Blog & Bisnis | Platform penerbitan blog dan manajemen artikel dengan editor Markdown/WYSIWYG (go-blog.vz.gay & goblog.vz.gay). |
+| **VZ Official Blog** | `blog.vz.gay` | https://blog.vz.gay | Web, Blog & Bisnis | Blog resmi untuk catatan rilis dan pembaruan produk ekosistem vz.gay. |
+| **VZ Business** | `business.vz.gay` | https://business.vz.gay | Web, Blog & Bisnis | Generator etalase toko online dan marketplace SaaS. |
+| **VZ AI** | `ai.vz.gay` | https://ai.vz.gay | Developer, AI & Cloud | Gerbang resmi layanan kecerdasan buatan ekosistem vz.gay (dengan portal percakapan penuh di chat.ai.vz.gay). |
+| **VZ Codeplace** | `codeplace.vz.gay` | https://codeplace.vz.gay | Developer, AI & Cloud | Pusat distribusi template aplikasi dan source code siap pakai. |
+| **VZ App Hub** | `app.vz.gay` | https://app.vz.gay | Developer, AI & Cloud | Peluncur pusat untuk berbagai aplikasi web utilitas harian. |
+| **WonderPlace** | `wonderplace.vz.gay` | https://wonderplace.vz.gay | Sosial, Media & Game | Platform jejaring sosial komunitas inklusif. |
+| **MyAccount SSO** | `accounts.vz.gay` | https://accounts.vz.gay | Sistem & Identitas | Portal manajemen akun SSO terpadu (myaccount.vz.gay / accounts.vz.gay) untuk seluruh layanan vz.gay. |
+| **VZ Support** | `support.vz.gay` | https://support.vz.gay | Sistem & Identitas | Pusat layanan bantuan dan tiket dukungan teknis ekosistem vz.gay. |
